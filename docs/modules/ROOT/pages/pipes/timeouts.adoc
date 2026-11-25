@@ -27,8 +27,10 @@ Three timeout settings bound a parse, and each answers a different question:
   including all of its embedded documents. Default: `3600000` (1 hour).
 
 * **`progressTimeoutMillis`** -- How long may the parse go *silent* before it is
-  considered hung and killed. Default: `120000` (2 minutes). To turn stall detection
-  off and keep only the total deadline, set it equal to `totalTaskTimeoutMillis`.
+  considered hung and killed. Default: `120000` (2 minutes). It is never more
+  than `totalTaskTimeoutMillis`: a larger value, the default included, is treated as equal
+  to the total, so a parse that goes silent is killed no later than the total. Setting only
+  a short total (`-T 20000` on the command line) is therefore enough to bound a hung parse.
   Don't use `0` (rejected when the total is positive) or `Long.MAX_VALUE` (it also
   removes the pipes client's backstop for a wedged server).
 
@@ -107,6 +109,11 @@ remaining embedded documents, then filter and emit a `PARTIAL_TIMEOUT` result --
 actually run once the deadline is hit, rather than the hard kill landing on top of it at
 the same instant. A wind-down that itself hangs is still caught, just via the ordinary
 stall detector (`progressTimeoutMillis` of silence) rather than the total-timeout path.
+
+Because the progress timeout is capped at the total, the hard watchdog fires no later
+than twice `totalTaskTimeoutMillis`. A parse that goes silent is killed at the total; one
+that keeps reporting progress but never finishes is killed at the total plus the progress
+timeout.
 
 === Reading a timeout message
 
@@ -306,9 +313,9 @@ the rest are safe by construction.
 |Warned
 |Allowed because a per-request override may raise the total for individual documents; with these values as-is the parser can never receive its full budget. Warned once per task, when the oversized request is first budgeted — per-parser configs and `TimeoutLimits` are not cross-validated at load time.
 
-|`progressTimeoutMillis` ≥ `totalTaskTimeoutMillis`
-|Warned
-|Stall detection is effectively disabled, since the total deadline always arrives first. Warned at task start. This is also the supported way to make stall detection inert.
+|`progressTimeoutMillis` > `totalTaskTimeoutMillis`
+|Capped
+|The progress timeout is treated as equal to the total. Warned at config load when it was set explicitly; the default above a short total is capped silently. Equal values are the way to make stall detection inert: nothing is killed for silence before the total.
 
 |`totalTaskTimeoutMillis` or `progressTimeoutMillis` above zero but under one second
 |Warned

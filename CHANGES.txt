@@ -803,6 +803,11 @@ Release 4.2.0 - 10/25/2026
 
   SERVER, PIPES AND OPERATIONS
 
+   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
+     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
+     parse is killed at the total instead of at the 2 minute progress default; the hard
+     watchdog fires no later than twice the total (TIKA-5081).
+
    * The file-system emitter can gzip its output ("compression": "GZIP"); tika-eval reads
      .json.gz extracts and measures them uncompressed (TIKA-4989).
 
