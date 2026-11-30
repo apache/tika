@@ -366,7 +366,7 @@
     <commons.math3.version>3.6.1</commons.math3.version>
     <ctakes.version>6.0.0</ctakes.version>
     <cxf.version>4.2.4</cxf.version>
-    <ddplist.version>1.30</ddplist.version>
+    <ddplist.version>1.31</ddplist.version>
     <dl4j.version>1.0.0-M2.1</dl4j.version>
     <fakeload.version>0.7.0</fakeload.version>
     <fastutil.version>8.5.18</fastutil.version>
