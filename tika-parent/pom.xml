@@ -346,7 +346,7 @@
     <ctakes.version>5.1.0</ctakes.version>
     <!-- tika-server overrides this; 4.1+ requires jdk17 -->
     <cxf.version>4.0.11</cxf.version>
-    <ddplist.version>1.30</ddplist.version>
+    <ddplist.version>1.31</ddplist.version>
     <dl4j.version>1.0.0-M2.1</dl4j.version>
     <fakeload.version>0.7.0</fakeload.version>
     <fastutil.version>8.5.19</fastutil.version>
