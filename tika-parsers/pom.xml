@@ -76,7 +76,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-checkstyle-plugin</artifactId>
-        <version>${checkstyle.plugin.version}</version>
+        <configLocation>${checkstyle.configLocation}</configLocation>
         <dependencies>
           <dependency>
             <groupId>com.puppycrawl.tools</groupId>
