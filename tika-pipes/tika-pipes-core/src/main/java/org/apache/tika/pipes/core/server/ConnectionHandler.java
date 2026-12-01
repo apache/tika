@@ -423,8 +423,8 @@ public class ConnectionHandler implements Runnable, Closeable {
      * itself: the cooperative deadline path (skip remaining embedded docs, emit a
      * PARTIAL_TIMEOUT result) only starts once ParseTimeout's identically-anchored deadline
      * is reached, so killing the JVM at that instant would leave the wind-down no time to
-     * run. The grace window stays bounded: {@link #checkProgressTimeout} still fires
-     * independently, so a wind-down that hangs is caught via the stall path instead.
+     * run. {@link #checkProgressTimeout} still fires independently, so a wind-down that goes
+     * silent can be killed sooner.
      */
     private boolean checkTotalTimeout(long startNanos, long totalTaskTimeoutMillis, long graceMillis, String id) {
         long elapsed = (System.nanoTime() - startNanos) / 1_000_000L;

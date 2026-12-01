@@ -29,10 +29,11 @@ Three timeout settings bound a parse, and each answers a different question:
 * **`progressTimeoutMillis`** -- How long may the parse go *silent* before it is
   considered hung and killed. Default: `120000` (2 minutes). It is never more
   than `totalTaskTimeoutMillis`: a larger value, the default included, is treated as equal
-  to the total, so a parse that goes silent is killed no later than the total. Setting only
-  a short total (`-T 20000` on the command line) is therefore enough to bound a hung parse.
-  Don't use `0` (rejected when the total is positive) or `Long.MAX_VALUE` (it also
-  removes the pipes client's backstop for a wedged server).
+  to the total, so a parse that is silent from the start is killed at the total. Setting only
+  a short total (`-T 20000` in tika-app's `-i`/`-o` mode) is therefore enough to bound a
+  hung parse. Don't use `0` (rejected when the total is positive). `Long.MAX_VALUE` together
+  with a `Long.MAX_VALUE` total leaves nothing to stop a wedged parse, the pipes client's
+  backstop included.
 
 * **Per-parser timeouts** (e.g., `tesseract-ocr-parser.timeoutMillis`) -- How long may
   *one call* to that parser's external process or service take.
@@ -108,12 +109,13 @@ period has elapsed, not at `totalTaskTimeoutMillis` itself. The grace period is
 does not depend on either timeout. That gap exists to give the cooperative path -- skip
 remaining embedded documents, then filter and emit a `PARTIAL_TIMEOUT` result -- room to
 actually run once the deadline is hit, rather than the hard kill landing on top of it at
-the same instant. A wind-down that itself hangs is still caught, just via the ordinary
-stall detector (`progressTimeoutMillis` of silence) rather than the total-timeout path.
+the same instant. A wind-down that itself hangs is killed when the grace period ends, or
+sooner if it stays silent for `progressTimeoutMillis`.
 
-So the longest any task can run is `totalTaskTimeoutMillis + timeoutGraceMillis`. A parse
-that goes silent is killed at the total, because the progress timeout is capped there; one
-that keeps reporting progress but never finishes is killed when the grace period ends.
+So the longest any task can run is `totalTaskTimeoutMillis + timeoutGraceMillis`. With only
+a short total set, a parse that is silent from the start is killed at the total, because the
+progress timeout is capped there; one that goes silent partway through, or keeps reporting
+progress but never finishes, is killed when the grace period ends at the latest.
 Raise `timeoutGraceMillis` if `PARTIAL_TIMEOUT` results are being lost to `TIMEOUT`
 because emitting them is slow.
 
@@ -317,7 +319,7 @@ the rest are safe by construction.
 
 |`progressTimeoutMillis` > `totalTaskTimeoutMillis`
 |Capped
-|The progress timeout is treated as equal to the total. Warned at config load when it was set explicitly; the default above a short total is capped silently. Equal values are the way to make stall detection inert: nothing is killed for silence before the total.
+|The progress timeout is treated as equal to the total. Warned when the limits are loaded (config load, or each request that supplies its own) unless the value is the `120000` default; the default above a short total is capped silently. Equal values are the way to make stall detection inert: nothing is killed for silence before the total.
 
 |`totalTaskTimeoutMillis` or `progressTimeoutMillis` above zero but under one second
 |Warned
