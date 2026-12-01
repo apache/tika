@@ -177,7 +177,7 @@ Release 4.3.0 - ???
      (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
      sharing a numbering definition counted on from the one before, and a lettered list
      could begin at "aa)" (TIKA-5088).
-     
+
    * A \binN payload in an Outlook message's RTF body is read as binary rather than as
      RTF, and a backslash before a digit or line break no longer fails the file.
      Pictures and objects in a message's RTF body are extracted once, not twice

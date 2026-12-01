@@ -78,10 +78,6 @@ public class XWPFNumberingShim {
     }
 
     /**
-     * Build override level tuples array for a given numId with the specified length.
-     * Returns null if there are no overrides for this numId.
-     */
-    /**
      * @return the w:startOverride of this numId at this level, or -1 if it has none
      */
     public int getStartOverride(int numId, int ilvl) {
@@ -90,6 +86,10 @@ public class XWPFNumberingShim {
         return start == null ? -1 : start;
     }
 
+    /**
+     * Build override level tuples array for a given numId with the specified length.
+     * Returns null if there are no overrides for this numId.
+     */
     public LevelTuple[] getOverrideLevels(int numId, int length) {
         Map<Integer, LevelTuple> overrides = overrideLevels.get(numId);
         if (overrides == null || overrides.isEmpty()) {
