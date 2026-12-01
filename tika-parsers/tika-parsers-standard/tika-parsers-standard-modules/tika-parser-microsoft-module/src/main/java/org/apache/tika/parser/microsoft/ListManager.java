@@ -102,8 +102,11 @@ public class ListManager extends AbstractListManager {
         if (overrideTuples == null) {
             overrideTuples = buildOverrideTuples(paragraph, lc.getNumberOfLevels());
         }
+        int startAt = startAt(currNumId, paragraph.getIlvl());
+        int restartAt = startAt >= 0
+                && restarted.add(((long) currNumId << 32) | paragraph.getIlvl()) ? startAt : -1;
         String formattedString = lc.incrementLevel(paragraph.getIlvl(), overrideTuples,
-                restartAt(currNumId, paragraph.getIlvl()));
+                restartAt, startAt);
 
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
@@ -112,11 +115,12 @@ public class ListManager extends AbstractListManager {
 
     /**
      * Lists that share an lsid share its count. An LFOLVL with a start-at value and no
-     * formatting restarts it where its list begins, not on every paragraph of that list.
+     * formatting restarts it where its list begins, not on every paragraph of that list,
+     * and is the start again each time a higher level resets the count.
      *
-     * @return the number to restart at, or -1 to go on counting
+     * @return the start-at override of this list at this level, or -1
      */
-    private int restartAt(int ilfo, int ilvl) {
+    private int startAt(int ilfo, int ilvl) {
         ListFormatOverrideLevel[] overrides;
         try {
             overrides = listTables.getLfoData(ilfo).getRgLfoLvl();
@@ -126,7 +130,7 @@ public class ListManager extends AbstractListManager {
         for (ListFormatOverrideLevel override : overrides) {
             if (override != null && override.getLevelNum() == ilvl && override.isStartAt()
                     && !override.isFormatting() && override.getIStartAt() >= 0) {
-                return restarted.add(((long) ilfo << 32) | ilvl) ? override.getIStartAt() : -1;
+                return override.getIStartAt();
             }
         }
         return -1;

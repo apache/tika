@@ -217,6 +217,48 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testListRestartSublevel() throws Exception {
+        // w:startOverride of 5 on the second level
+        String xml = getXML("testWORD_listRestartSublevel.docx").xml;
+        assertContains("<p>1. one</p>", xml);
+        assertContains("<p>1.5. two</p>", xml);
+        assertContains("<p>1.6. three</p>", xml);
+        assertContains("<p>2. four</p>", xml);
+        // the override is the start again after the higher level moved on
+        assertContains("<p>2.5. five</p>", xml);
+    }
+
+    @Test
+    public void testStyleNumbering() throws Exception {
+        // numbering comes from the paragraph style, not from the paragraph
+        String xml = getXML("testWORD_styleNumbering.docx").xml;
+        assertContains("<h1>1. Intro</h1>", xml);
+        assertContains("<h2>1.1. Scope</h2>", xml);
+        // inherited through basedOn
+        assertContains("<p class=\"sub_Heading\">1.2. Detail</p>", xml);
+        assertContains("<h1>2. Next</h1>", xml);
+        // numId 0 on the paragraph or on a derived style turns it off
+        assertContains("<h1>Direct off</h1>", xml);
+        assertContains("<p class=\"no_Number\">Style off</p>", xml);
+        assertContains("\u00b7 bullet</p>", xml);
+        assertContains("<p>plain</p>", xml);
+        // no level names the style, so the style's own w:ilvl is used
+        assertContains("i) roman</p>", xml);
+        // a paragraph's w:numId with no w:ilvl is level 0; "roman" skipped that level, and
+        // Word counts a skipped level as used (see testWORD_numbered_list.docx, "A ii 2")
+        assertContains("<p>b) letter</p>", xml);
+        // a paragraph's w:ilvl with no w:numId is that level of the style's list
+        assertContains("i) own level</p>", xml);
+        // a start override still applies to a list reached through a style
+        assertContains("e) restart</p>", xml);
+        // w:numStyleLink points at the abstractNum that has the levels
+        assertContains("I. linked</p>", xml);
+        // w:numPr in w:pPrChange is what the paragraph had before a tracked change
+        assertContains("<h1>3. Changed</h1>", xml);
+        assertContains("<h2>3.1. Last</h2>", xml);
+    }
+
+    @Test
     public void testBoldHyperlink() throws Exception {
         String xml = getXML("testWORD_boldHyperlink.docx").xml;
         xml = xml.replaceAll("\\s+", " ");
