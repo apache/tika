@@ -20,7 +20,9 @@ package org.apache.tika.parser.microsoft.ooxml;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.util.ArrayDeque;
 import java.util.Date;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -53,7 +55,12 @@ public class OOXMLTikaBodyPartHandler
     private final boolean includeMoveFromText;
     private final boolean includeCharacterStyleClasses;
     private final RunProperties effectiveRunProperties = new RunProperties();
+    // ArrayDeque takes no nulls
+    private static final String NO_STYLE = "";
+
     private final XWPFStylesShim styles;
+    // per open paragraph: the paragraph style its runs take bold and italics from
+    private final Deque<String> paragraphFontStyles = new ArrayDeque<>();
     private final Metadata metadata;
 
     private int pDepth = 0; //paragraph depth
@@ -138,25 +145,38 @@ public class OOXMLTikaBodyPartHandler
             return;
         }
         String styleId = runProperties.getStyleID();
-        if (styleId == null || styles == null) {
+        String paragraphStyleId = paragraphFontStyles.peek();
+        if (NO_STYLE.equals(paragraphStyleId)) {
+            paragraphStyleId = null;
+        }
+        if (styles == null || (styleId == null && paragraphStyleId == null)) {
             formattingTags.applyFormatting(runProperties);
         } else {
             effectiveRunProperties.copyFrom(runProperties);
             if (!runProperties.isBoldSet()) {
-                effectiveRunProperties.bold = styles.isBold(styleId);
+                effectiveRunProperties.bold = fromStyles(styles.getBold(styleId),
+                        styles.getBold(paragraphStyleId));
             }
             if (!runProperties.isItalicsSet()) {
-                effectiveRunProperties.italics = styles.isItalics(styleId);
+                effectiveRunProperties.italics = fromStyles(styles.getItalics(styleId),
+                        styles.getItalics(paragraphStyleId));
             }
-            if (!runProperties.isVerticalAlignSet()) {
+            if (styleId != null && !runProperties.isVerticalAlignSet()) {
                 String styleVertAlign = styles.getVerticalAlign(styleId);
                 if (styleVertAlign != null) {
                     effectiveRunProperties.setVerticalAlign(styleVertAlign);
                 }
             }
-            formattingTags.applyFormatting(effectiveRunProperties, getSpanClass(styleId));
+            formattingTags.applyFormatting(effectiveRunProperties,
+                    styleId == null ? null : getSpanClass(styleId));
         }
         xhtml.characters(contents);
+    }
+
+    // Word toggles between the two style types: both on is off, and a character style
+    // that says off leaves the paragraph style's value alone
+    private static boolean fromStyles(Boolean characterStyle, Boolean paragraphStyle) {
+        return Boolean.TRUE.equals(characterStyle) ^ Boolean.TRUE.equals(paragraphStyle);
     }
 
     private String getSpanClass(String styleId) {
@@ -195,6 +215,7 @@ public class OOXMLTikaBodyPartHandler
             xhtml.characters(NEWLINE, 0, 1);
         }
 
+        boolean heading = false;
         if (pDepth == 0 && tableDepth == 0 && sdtDepth == 0) {
             paragraphTag = P;
             String styleClass = null;
@@ -206,6 +227,7 @@ public class OOXMLTikaBodyPartHandler
                             WordExtractor.buildParagraphTagAndStyle(styleName, false);
                     paragraphTag = tas.getTag();
                     styleClass = tas.getStyleClass();
+                    heading = tas.isHeading();
                 }
             }
 
@@ -219,6 +241,13 @@ public class OOXMLTikaBodyPartHandler
         }
 
         writeParagraphNumber(paragraphProperties);
+        // a heading's tag carries its emphasis, as in .doc
+        String fontStyleId = null;
+        if (!heading && styles != null) {
+            fontStyleId = paragraphProperties.getStyleID() != null
+                    ? paragraphProperties.getStyleID() : styles.getDefaultParagraphStyleId();
+        }
+        paragraphFontStyles.push(fontStyleId == null ? NO_STYLE : fontStyleId);
         pDepth++;
     }
 
@@ -242,6 +271,7 @@ public class OOXMLTikaBodyPartHandler
         if (tableCellDepth > 0) {
             pWithinCell++;
         }
+        paragraphFontStyles.poll();
         pDepth--;
     }
 

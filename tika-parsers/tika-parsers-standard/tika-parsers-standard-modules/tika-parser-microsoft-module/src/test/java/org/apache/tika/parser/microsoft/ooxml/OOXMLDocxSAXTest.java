@@ -217,6 +217,30 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testParagraphStyleFormatting() throws Exception {
+        // expectations are what Word shows for these combinations
+        String xml = getXML("testWORD_paragraphStyleFormatting.docx").xml;
+        assertContains("<p class=\"bold_Para\"><b>paraBold</b></p>", xml);
+        // the run's own property is absolute
+        assertContains("<p class=\"bold_Para\">directOff</p>", xml);
+        assertContains("<p class=\"bold_Para\"><b>charOnDirectOn</b></p>", xml);
+        // paragraph style and character style toggle: both on is off
+        assertContains("<p class=\"bold_Para\">charOn</p>", xml);
+        // a character style that says off does not turn the paragraph style's bold off
+        assertContains("<p class=\"bold_Para\"><b>charOff</b></p>", xml);
+        // within a basedOn chain the nearest style that says either way wins
+        assertContains("<p class=\"child_Silent\"><b>childSilent</b></p>", xml);
+        assertContains("<p class=\"child_Again\"><b>childAgain</b></p>", xml);
+        assertContains("<p class=\"child_Off\">childOff</p>", xml);
+        assertContains("<p class=\"italic_Para\"><i>paraItalic</i></p>", xml);
+        assertContains("<p class=\"bold_Italic_Para\"><b>italicChar</b></p>", xml);
+        assertContains("<p class=\"bold_Italic_Para\"><i>boldChar</i></p>", xml);
+        // a heading's tag carries its emphasis
+        assertContains("<h1>Heading</h1>", xml);
+        assertContains("<td><b>inCell</b></td>", xml);
+    }
+
+    @Test
     public void testListRestartSublevel() throws Exception {
         // w:startOverride of 5 on the second level
         String xml = getXML("testWORD_listRestartSublevel.docx").xml;
@@ -278,8 +302,7 @@ public class OOXMLDocxSAXTest extends TikaTest {
         assertContains("<p>cycle</p>", xml);
         assertContains("<p>tableOnly</p>", xml);
         assertContains("<p>unknownStyle</p>", xml);
-        // paragraph-level formatting is conveyed by the paragraph's class, not <b>
-        assertContains("<p class=\"bold_Para\">boldParaText</p>", xml);
+        assertContains("<p class=\"bold_Para\"><b>boldParaText</b></p>", xml);
         assertNotContained("<span", xml);
     }
 

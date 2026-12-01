@@ -85,14 +85,22 @@ public class XWPFStylesShim {
      * either way, sets bold; false if none does
      */
     public boolean isBold(String styleId) {
-        StyleInfo info = styles.get(styleId);
+        return Boolean.TRUE.equals(getBold(styleId));
+    }
+
+    /**
+     * @return what the style, or the nearest style it is based on that says either way,
+     * says about bold; null if none does
+     */
+    public Boolean getBold(String styleId) {
+        StyleInfo info = styleId == null ? null : styles.get(styleId);
         for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
             if (info.bold != null) {
                 return info.bold;
             }
             info = info.basedOn == null ? null : styles.get(info.basedOn);
         }
-        return false;
+        return null;
     }
 
     /**
@@ -100,14 +108,22 @@ public class XWPFStylesShim {
      * either way, sets italics; false if none does
      */
     public boolean isItalics(String styleId) {
-        StyleInfo info = styles.get(styleId);
+        return Boolean.TRUE.equals(getItalics(styleId));
+    }
+
+    /**
+     * @return what the style, or the nearest style it is based on that says either way,
+     * says about italics; null if none does
+     */
+    public Boolean getItalics(String styleId) {
+        StyleInfo info = styleId == null ? null : styles.get(styleId);
         for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
             if (info.italics != null) {
                 return info.italics;
             }
             info = info.basedOn == null ? null : styles.get(info.basedOn);
         }
-        return false;
+        return null;
     }
 
     /**
@@ -188,13 +204,13 @@ public class XWPFStylesShim {
         }
 
         @Override
-        public boolean isBold(String styleId) {
-            return false;
+        public Boolean getBold(String styleId) {
+            return null;
         }
 
         @Override
-        public boolean isItalics(String styleId) {
-            return false;
+        public Boolean getItalics(String styleId) {
+            return null;
         }
 
         @Override
