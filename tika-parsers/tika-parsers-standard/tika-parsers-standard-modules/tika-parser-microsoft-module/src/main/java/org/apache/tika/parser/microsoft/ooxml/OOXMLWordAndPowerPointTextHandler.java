@@ -103,6 +103,11 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String M_NS =
             "http://schemas.openxmlformats.org/officeDocument/2006/math";
     private final static String O_MATH = "oMath";
+    private final static String M_D = "d";
+    private final static String M_E = "e";
+    private final static String M_BEG_CHR = "begChr";
+    private final static String M_END_CHR = "endChr";
+    private final static String M_SEP_CHR = "sepChr";
     private final static String OFFICE_DOC_RELATIONSHIP_NS =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private final static char[] TAB_CHAR = new char[]{'\t'};
@@ -183,6 +188,11 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private int hyperlinkElementDepth = 0;
     private boolean inInstrText = false;
     private int mathDepth = 0;
+    // depth of m: elements below m:oMath, to tell an m:d's own m:e from a nested one
+    private int mathElementDepth = 0;
+    // open m:d delimiters, innermost last
+    private final Deque<MathDelimiter> mathDelimiters = new ArrayDeque<>();
+    private final RunProperties plainRunProperties = new RunProperties();
     private EditType editType =
             EditType.NONE;
 
@@ -276,6 +286,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         //these are sorted descending by frequency within docx files
         //in our regression corpus.
         //yes, I know, likely premature optimization...
+        if (mathDepth > 0 && M_NS.equals(uri) && !O_MATH.equals(localName)) {
+            startMathElement(localName, atts);
+        }
         if (RPR.equals(localName)) {
             inRPr = true;
             if (inR && DRAWING_MAIN_NS.equals(uri)) {
@@ -568,6 +581,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inTextBox = false;
             return;
         }
+        if (mathDepth > 0 && M_NS.equals(uri) && !O_MATH.equals(localName)) {
+            endMathElement(localName);
+        }
         if (PIC.equals(localName)) { //PIC_NS
             pictureTracker.endPicture();
             return;
@@ -575,6 +591,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inRPr = false;
         } else if (O_MATH.equals(localName) && M_NS.equals(uri)) {
             if (mathDepth > 0 && --mathDepth == 0) {
+                mathElementDepth = 0;
+                mathDelimiters.clear();
                 bodyContentsHandler.endMath();
             }
         } else if (R.equals(localName)) {
@@ -648,6 +666,63 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
                 bodyContentsHandler.run(currRunProperties, " (" + rubyBuffer.toString() + ")");
             }
             rubyBuffer.setLength(0);
+        }
+    }
+
+    /**
+     * The brackets of an m:d are properties, not text: m:begChr, m:endChr and m:sepChr in
+     * its m:dPr, defaulting to "(", ")" and "|". Write them around and between its m:e
+     * elements so that f(x) does not flatten to fx.
+     */
+    private void startMathElement(String localName, Attributes atts) throws SAXException {
+        mathElementDepth++;
+        if (M_D.equals(localName)) {
+            mathDelimiters.addLast(new MathDelimiter(mathElementDepth));
+            return;
+        }
+        MathDelimiter d = mathDelimiters.peekLast();
+        if (d == null) {
+            return;
+        }
+        if (mathElementDepth == d.depth + 2 && d.elements == 0) {
+            String val = firstCodePoint(atts.getValue(M_NS, "val"));
+            if (M_BEG_CHR.equals(localName)) {
+                d.begin = val;
+            } else if (M_END_CHR.equals(localName)) {
+                d.end = val;
+            } else if (M_SEP_CHR.equals(localName)) {
+                d.separator = val;
+            }
+        } else if (mathElementDepth == d.depth + 1 && M_E.equals(localName)) {
+            bodyContentsHandler.run(plainRunProperties, d.elements++ == 0 ? d.begin : d.separator);
+        }
+    }
+
+    private void endMathElement(String localName) throws SAXException {
+        MathDelimiter d = mathDelimiters.peekLast();
+        if (d != null && mathElementDepth == d.depth && M_D.equals(localName)) {
+            mathDelimiters.removeLast();
+            bodyContentsHandler.run(plainRunProperties, d.elements == 0 ? d.begin + d.end : d.end);
+        }
+        if (mathElementDepth > 0) {
+            mathElementDepth--;
+        }
+    }
+
+    // ST_Char is at most one character; an absent or empty val means no character
+    private static String firstCodePoint(String val) {
+        return val == null || val.isEmpty() ? "" : val.substring(0, val.offsetByCodePoints(0, 1));
+    }
+
+    private static class MathDelimiter {
+        private final int depth;
+        private String begin = "(";
+        private String end = ")";
+        private String separator = "|";
+        private int elements = 0;
+
+        MathDelimiter(int depth) {
+            this.depth = depth;
         }
     }
 

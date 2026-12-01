@@ -154,6 +154,14 @@ public class OOXMLDocxSAXTest extends TikaTest {
         assertContains("<p><span class=\"omml\">a</span><a href=\"#eq\"><span class=\"omml\">b</span></a>"
                 + "<span class=\"omml\">c</span></p>", xml);
         assertContains("<p>empty</p>", xml);
+        // m:d brackets are properties: default ( ), nested, explicit [ ; ], an empty begChr
+        assertContains("<p><span class=\"omml\">f(x)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">g((a+b)c)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">[1;2]</span></p>", xml);
+        assertContains("<p><span class=\"omml\">y|</span></p>", xml);
+        // the m:e of a nested m:sSup is not an element of the delimiter
+        assertContains("<p><span class=\"omml\">(r2)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">()</span></p>", xml);
     }
 
     @Test
