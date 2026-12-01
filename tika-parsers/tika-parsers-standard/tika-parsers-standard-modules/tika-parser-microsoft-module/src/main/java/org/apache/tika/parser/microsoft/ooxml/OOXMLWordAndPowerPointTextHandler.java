@@ -59,6 +59,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String P_STYLE = "pStyle";
     private final static String R_STYLE = "rStyle";
     private final static String PPR = "pPr";
+    private final static String PPR_CHANGE = "pPrChange";
     private final static String T = "t";
     private final static String TAB = "tab";
     private final static String B = "b";
@@ -161,6 +162,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private boolean inT = false;
     private boolean inRPr = false;
     private boolean inNumPr = false;
+    // the paragraph's properties before a tracked change; not its current ones
+    private boolean inPPrChange = false;
     private boolean inRt = false;
     //mechanism used to determine when to
     //signal the start of the p, and still
@@ -266,6 +269,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             throws SAXException {
         //TODO: checkBox, textBox, sym, headerReference, footerReference, commentRangeEnd
 
+        if (PPR_CHANGE.equals(localName)) {
+            inPPrChange = true;
+        }
         if (lastStartElementWasP && PPR.equals(localName)) {
             // pPr is the first child of <p> — this is a paragraph-level pPr.
             // Defer startParagraph until </pPr> so properties (style, numbering) are set first.
@@ -333,8 +339,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         } else if (TC.equals(localName)) {
             bodyContentsHandler.startTableCell();
         } else if (P_STYLE.equals(localName)) {
-            String styleId = atts.getValue(W_NS, "val");
-            currPProperties.setStyleID(styleId);
+            if (!inPPrChange) {
+                currPProperties.setStyleID(atts.getValue(W_NS, "val"));
+            }
         } else if (R_STYLE.equals(localName)) {
             if (inR && inRPr) {
                 currRunProperties.setStyleID(atts.getValue(W_NS, "val"));
@@ -359,7 +366,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         } else if (TR.equals(localName)) {
             bodyContentsHandler.startTableRow();
         } else if (NUM_PR.equals(localName)) {
-            inNumPr = true;
+            inNumPr = !inPPrChange;
         } else if (ILVL.equals(localName)) {
             if (inNumPr) {
                 currPProperties.setIlvl(getIntVal(atts));
@@ -612,7 +619,11 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             handleEndOfRun();
         } else if (T.equals(localName)) {
             inT = false;
-        } else if (PPR.equals(localName) && inParagraphLevelPPr) {
+        } else if (NUM_PR.equals(localName)) {
+            inNumPr = false;
+        } else if (PPR_CHANGE.equals(localName)) {
+            inPPrChange = false;
+        } else if (PPR.equals(localName) && inParagraphLevelPPr && !inPPrChange) {
             // Only process as paragraph properties if this pPr was a direct child of <p>.
             // pPr inside other elements (e.g., <a:fld> fields) must be ignored.
             if (!isCurrentParagraphStarted()) {
