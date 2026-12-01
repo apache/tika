@@ -201,6 +201,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final Deque<MathFrame> mathFrames = new ArrayDeque<>();
     // "subscript" or "superscript" for each open m:sub, m:sup, m:deg and m:lim, innermost last
     private final Deque<String> mathScripts = new ArrayDeque<>();
+    // a space is owed after an m:fName, unless the argument opens with a bracket: sin x, sin(x)
+    private boolean functionSpacePending = false;
     private final RunProperties plainRunProperties = new RunProperties();
     private EditType editType =
             EditType.NONE;
@@ -603,6 +605,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
                 mathElementDepth = 0;
                 mathFrames.clear();
                 mathScripts.clear();
+                functionSpacePending = false;
                 bodyContentsHandler.endMath();
             }
         } else if (R.equals(localName)) {
@@ -693,7 +696,11 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             f.property(localName, firstCodePoint(atts.getValue(M_NS, "val")),
                     atts.getValue(M_NS, "val"));
         } else if (below == 1 && !localName.endsWith("Pr")) {
-            mathText(f.beforeChild(localName));
+            String before = f.beforeChild(localName);
+            if (f.kind == MathKind.DELIMITER && f.children == 0 && !before.isEmpty()) {
+                functionSpacePending = false;
+            }
+            mathText(before);
             f.children++;
         } else if (below == 2 && f.kind == MathKind.MATRIX && M_E.equals(localName)) {
             mathText(f.cells++ == 0 ? "" : " ");
@@ -723,6 +730,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             }
         } else if (f != null && mathElementDepth == f.depth + 1 && !localName.endsWith("Pr")) {
             mathText(f.afterChild(localName));
+            if (f.kind == MathKind.FUNCTION && M_FNAME.equals(localName)) {
+                functionSpacePending = true;
+            }
         }
         if (mathElementDepth > 0) {
             mathElementDepth--;
@@ -731,6 +741,10 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
 
     private void mathText(String text) throws SAXException {
         if (!text.isEmpty() && !mathTextSuppressed()) {
+            if (functionSpacePending) {
+                functionSpacePending = false;
+                text = " " + text;
+            }
             plainRunProperties.reset();
             applyMathScript(plainRunProperties);
             bodyContentsHandler.run(plainRunProperties, text);
@@ -833,9 +847,6 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             if (kind == MathKind.FRACTION) {
                 return ")";
             }
-            if (kind == MathKind.FUNCTION) {
-                return M_FNAME.equals(localName) ? " " : "";
-            }
             // the index of a root is written raised, before the sign
             return kind == MathKind.RADICAL && M_DEG.equals(localName) ? sign() : "";
         }
@@ -867,6 +878,10 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private void handleEndOfRun() throws SAXException {
         if (mathDepth > 0) {
             applyMathScript(currRunProperties);
+            if (functionSpacePending && runBuffer.length() > 0) {
+                functionSpacePending = false;
+                runBuffer.insert(0, ' ');
+            }
         }
         bodyContentsHandler.run(currRunProperties, runBuffer.toString());
         inR = false;

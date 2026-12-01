@@ -178,7 +178,9 @@ public class OOXMLDocxSAXTest extends TikaTest {
                 + "\u03C3<sub>2006,2008</sub>\n\u03C3<sub>2006,2007</sub> \u03C3<sub>2007</sub> "
                 + "\u03C3<sub>2007,2008</sub>\n\u03C3<sub>2006,2008</sub> \u03C3<sub>2007,2008</sub> "
                 + "\u03C3<sub>2008</sub>)</span></p>", xml);
+        // a function name is followed by a space, unless its argument opens with a bracket
         assertContains("<p><span class=\"omml\">sin x</span></p>", xml);
+        assertContains("<p><span class=\"omml\">cos(y)</span></p>", xml);
         assertContains("<p><span class=\"omml\">lim<sub>n\u2192\u221E</sub> a</span></p>", xml);
         assertContains("<p><span class=\"omml\">b<sup>c</sup></span></p>", xml);
         // the accent is m:chr, a combining circumflex when absent
