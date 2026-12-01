@@ -17,6 +17,7 @@
 package org.apache.tika.server.core;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -46,6 +47,7 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.pipes.core.PipesConfig;
 import org.apache.tika.pipes.core.config.ConfigMerger;
 import org.apache.tika.pipes.core.config.ConfigOverrides;
+import org.apache.tika.pipes.core.config.DefaultPluginsDir;
 
 public class TikaServerConfig {
 
@@ -524,17 +526,29 @@ public class TikaServerConfig {
     }
 
     /**
-     * The config file with {@link #getPresets()} folded in: the file itself when there are
-     * none, else a temp copy, for components that load their configuration from a path.
+     * The config file with {@link #getPresets()} and, when it names no {@code plugin-roots},
+     * the default ones folded in: the file itself when neither applies, else a temp copy, for
+     * components that load their configuration from a path.
      */
     @com.fasterxml.jackson.annotation.JsonIgnore
-    public Path getConfigPathWithPresets() throws IOException {
-        if (presets.isEmpty()) {
+    public Path getConfigPathWithDefaults() throws IOException {
+        boolean defaultPluginRoots = configPath == null || !Files.exists(configPath)
+                || DefaultPluginsDir.needsDefault(TikaObjectMapperFactory.getMapper()
+                        .readTree(configPath.toFile()).get("plugin-roots"));
+        if (presets.isEmpty() && !defaultPluginRoots) {
             return configPath;
         }
         ConfigOverrides.Builder overrides = ConfigOverrides.builder();
         presets.forEach(overrides::addPreset);
+        if (defaultPluginRoots) {
+            addDefaultPluginRoots(overrides);
+        }
         return ConfigMerger.mergeOrCreate(configPath, overrides.build()).configPath();
+    }
+
+    static void addDefaultPluginRoots(ConfigOverrides.Builder overrides) {
+        overrides.setPluginRoots(DefaultPluginsDir.resolve(TikaServerConfig.class));
+        DefaultPluginsDir.extraRoots().forEach(overrides::addPluginRoot);
     }
 
     @com.fasterxml.jackson.annotation.JsonIgnore

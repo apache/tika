@@ -65,18 +65,52 @@ Release 4.3.0 - ???
      BoilerpipeContentHandler (tika-handler-boilerpipe) is deprecated (TIKA-5054).
 
   SERVER, PIPES AND OPERATIONS
+   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
+     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
+     parse is killed at the total instead of at the 2 minute progress default. The hard
+     watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
+     default) instead of the total plus the progress timeout; raise it if a slow emit
+     turns PARTIAL_TIMEOUT results into TIMEOUT (TIKA-5081).
+
+   * Forked pipes JVMs default to the parent's own Java (java.home) instead of java on
+     the PATH, so tika-app, tika-server and PipesForkParser run from a bundled or jlink
+     runtime with no Java installed. pipes.javaPath still overrides (TIKA-5080).
+
+   * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
+     tk:chunks to a Qdrant collection as points, with one named vector per inference
+     binding, through the Qdrant REST API (TIKA-XXXX).
+
    * New temp-limits setting: tika-pipes bounds the bytes a task holds at once in the
      temp files Tika itself writes (maxTempBytes, 50 GiB by default, -1 for none;
      in-process there is no default, and AutoDetectParser applies it only when a
      TempLimits is in the ParseContext):
-     spooled streams, parsers' own temp files, and a document a fetcher downloads to
-     temp. Reaching it stops that file with a
-     TempLimitReachedException (unchecked) as its container exception, keeping what
-     was parsed before it, and the fork keeps running; a fetched document larger than
-     the limit now fails. The default is a backstop: it does not stop one document
-     from writing several gigabytes. Temp files written inside third-party libraries
-     or by external programs (tesseract, unrar, ...) are not counted, so it is not a
-     bound on disk use (TIKA-5075).
+     spooled streams, parsers' own temp files, a document a fetcher downloads to
+     temp, and the files and zip UNPACK stages on disk until it emits them. Reaching it
+     fails that file with the new status TEMP_LIMIT_REACHED (a task exception;
+     tika-server returns a 422): nothing is emitted or passed back, and the fork
+     keeps running; a fetched document larger than the limit now fails.
+     In-process it is a TempLimitReachedException (unchecked). The default is a
+     backstop: it does not stop one document from writing several gigabytes.
+     Temp files written inside third-party libraries or by external programs
+     (tesseract, unrar, ...) are not counted, so it is not a bound on disk use
+     (TIKA-5075).
+
+   * Reaching unpack-config's maxUnpackBytes now fails the file instead of
+     silently truncating, with the new status UNPACK_LIMIT_REACHED (a task
+     exception; tika-server returns a 422): nothing is emitted or passed back,
+     only the cause. With includeOriginal, the original counts toward the limit.
+     REGULAR output without zipEmbeddedFiles now stages its files in temp and
+     emits them after the parse, so a file that reaches a limit, or times out
+     or crashes in the parse, leaves nothing behind; a failed emit of one of
+     them now fails the file with EMIT_EXCEPTION, where it was logged and
+     skipped, and so does a failure to stage one (a full disk). maxUnpackBytes
+     must be positive, or -1 for no limit: 0 and anything below -1 are rejected
+     when the config is read. Reporters with an includes list need the two new
+     statuses added (TIKA-5075).
+
+   * tika-server /unpack's 422 for a parse exception is now JSON, like its other
+     failures: {"status": "PARSE_EXCEPTION_NO_EMIT", "message": <the exception>}.
+     It was plain text (TIKA-5075).
 
    * A pipes fork that times out, crashes or runs out of memory is killed and its temp
      directory deleted at once, not when that client's next request arrives; an idle
@@ -146,6 +180,37 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * docx equations (OMML) are no longer flattened to a run of letters. Written out:
+     delimiter brackets and separators, the n-ary operator (sum, integral), the radical
+     sign, a fraction as (numerator)/(denominator), matrix cells (space between cells, a
+     new line between rows), an accent, a space after a function name (sin x), and
+     subscripts, superscripts and limits as <sub>/<sup>. f(x) was extracted as fx. The same
+     applies to equations in pptx (TIKA-5087).
+     
+   * doc and docx list numbers restart where Word restarts them: a start override
+     (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
+     sharing a numbering definition counted on from the one before, and a lettered list
+     could begin at "aa)" (TIKA-5088).
+
+   * A \binN payload in an Outlook message's RTF body is read as binary rather than as
+     RTF, and a backslash before a digit or line break no longer fails the file.
+     Pictures and objects in a message's RTF body are extracted once, not twice
+     (TIKA-5084).
+
+   * RTF: a \binN payload over the embedded-object size limit is skipped rather than
+     parsed as text, and its declared length is no longer used to allocate (TIKA-5084).
+
+   * .msg files report the body format they declare as native in mapi:native-body
+     (PidTagNativeBody). It is metadata only: the body extracted is still the first of
+     html, rtf, text. OfficeParserConfig.extractAllAlternativesFromMSG (default false),
+     dropped in 4.0.0, is restored: every body present is extracted as its own
+     embedded document, as in 3.x (TIKA-5076).
+
+   * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
+     rich text and in a cell's own font. An xlsx inline string's phonetic reading now
+     follows a space, as in shared strings, and is left out when phonetic runs are off
+     (TIKA-5071).
+
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .ppt (TIKA-5072).
 
    * PDFParser can write superscript and subscript as <sup>/<sub> in XHTML (experimental),
@@ -153,6 +218,12 @@ Release 4.3.0 - ???
      in runs of three characters or fewer. Off by default: set detectSuperscriptSubscript.
      Tagged PDFs are covered too: sup and sub sit inside the
      elements the structure tree gives (TIKA-5073).
+
+   * A repeated \pict or \objdata in one group of an Outlook message's RTF body no
+     longer leaves a temp file and an open stream behind for each repeat (TIKA-5089).
+
+   * A tagged PDF paragraph with an artifact (a running header, a page number) drawn inside it
+     no longer gets a second space where the artifact was cut out (TIKA-5077).
    
    * Comic book archives in RAR, 7z and tar (.cbr, .cb7, .cbt; application/vnd.comicbook-rar,
      application/x-cb7, application/x-cbt, all new) have their first page in name order
@@ -618,6 +689,15 @@ Release 4.3.0 - ???
      (TIKA-5046).
 
   OTHER CHANGES
+
+   * Pipes plugin zips can be built from Maven Central: each plugin jar lists the jars its
+     zip holds, with checksums, and tika-plugin-maven-plugin:assemble fetches them and
+     writes the zip. The zips no longer carry classes/META-INF; a plugin's extensions.idx
+     is read from its jar in lib/ (TIKA-5079).
+
+   * The tika-server Docker images load pipes plugin zips from /tika-plugins. tika-server
+     adds the directories in the tika.plugins.extraRoots system property to its default
+     plugin-roots, and /async now gets the default plugin-roots as /pipes does (TIKA-5079).
 
    * The file-to-markdown-docker agent skill turns OCR off with an empty text-recognizers
      list and a server block (its tesseract-ocr-parser config failed to load since 4.2.0),

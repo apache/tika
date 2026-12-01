@@ -44,7 +44,7 @@
      <dependency>
         <groupId>com.google.api.grpc</groupId>
         <artifactId>proto-google-common-protos</artifactId>
-        <version>2.81.0</version>
+        <version>2.82.0</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -570,7 +570,7 @@
             <id>validate</id>
             <phase>validate</phase>
             <configuration>
-              <configLocation>checkstyle.xml</configLocation>
+              <configLocation>${checkstyle.configLocation}</configLocation>
               <inputEncoding>UTF-8</inputEncoding>
               <consoleOutput>true</consoleOutput>
               <logViolationsToConsole>true</logViolationsToConsole>
