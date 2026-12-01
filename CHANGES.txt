@@ -169,9 +169,10 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
-   * docx list numbers restart where Word restarts them: a w:startOverride was not read,
-     so every list sharing a numbering definition counted on from the one before, and a
-     lettered list could begin at "aa)" (TIKA-5088).
+   * doc and docx list numbers restart where Word restarts them: a start override
+     (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
+     sharing a numbering definition counted on from the one before, and a lettered list
+     could begin at "aa)" (TIKA-5088).
 
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
      rich text and in a cell's own font. An xlsx inline string's phonetic reading now

@@ -16,7 +16,9 @@
  */
 package org.apache.tika.parser.microsoft;
 
+import java.util.HashSet;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.model.ListData;
@@ -36,6 +38,8 @@ import org.apache.poi.hwpf.usermodel.Paragraph;
  */
 public class ListManager extends AbstractListManager {
     private final ListTables listTables;
+    // ilfo and ilvl of each start-at override already applied
+    private final Set<Long> restarted = new HashSet<>();
 
     /**
      * Ordinary constructor for a new list reader
@@ -98,11 +102,34 @@ public class ListManager extends AbstractListManager {
         if (overrideTuples == null) {
             overrideTuples = buildOverrideTuples(paragraph, lc.getNumberOfLevels());
         }
-        String formattedString = lc.incrementLevel(paragraph.getIlvl(), overrideTuples);
+        String formattedString = lc.incrementLevel(paragraph.getIlvl(), overrideTuples,
+                restartAt(currNumId, paragraph.getIlvl()));
 
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
         return formattedString;
+    }
+
+    /**
+     * Lists that share an lsid share its count. An LFOLVL with a start-at value and no
+     * formatting restarts it where its list begins, not on every paragraph of that list.
+     *
+     * @return the number to restart at, or -1 to go on counting
+     */
+    private int restartAt(int ilfo, int ilvl) {
+        ListFormatOverrideLevel[] overrides;
+        try {
+            overrides = listTables.getLfoData(ilfo).getRgLfoLvl();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+        for (ListFormatOverrideLevel override : overrides) {
+            if (override != null && override.getLevelNum() == ilvl && override.isStartAt()
+                    && !override.isFormatting() && override.getIStartAt() >= 0) {
+                return restarted.add(((long) ilfo << 32) | ilvl) ? override.getIStartAt() : -1;
+            }
+        }
+        return -1;
     }
 
     private LevelTuple buildTuple(int i, ListLevel listLevel) {
