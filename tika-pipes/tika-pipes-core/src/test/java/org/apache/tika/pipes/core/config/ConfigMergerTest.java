@@ -383,6 +383,22 @@ public class ConfigMergerTest {
     }
 
     @Test
+    public void testOnlyExtraRootsMissingFromPluginRootsAreReported() throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        String a = tempDir.resolve("a").toString();
+        String b = tempDir.resolve("b").toString();
+        List<String> extras = List.of(a, b);
+
+        assertEquals(List.of(), ConfigMerger.unusedExtraRoots(
+                mapper.readTree(mapper.writeValueAsString(List.of("plugins", b, a + "/."))),
+                extras));
+        assertEquals(List.of(b), ConfigMerger.unusedExtraRoots(
+                mapper.readTree(mapper.writeValueAsString(a)), extras));
+        assertEquals(extras, ConfigMerger.unusedExtraRoots(
+                mapper.readTree("\"user-plugins\""), extras));
+    }
+
+    @Test
     public void testPluginRootsNotOverriddenIfExists() throws IOException {
         // Create config with existing plugin-roots
         String existingConfig = """
