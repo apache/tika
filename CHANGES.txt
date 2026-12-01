@@ -172,8 +172,9 @@ Release 4.3.0 - ???
    * docx equations (OMML) are no longer flattened to a run of letters. Written out:
      delimiter brackets and separators, the n-ary operator (sum, integral), the radical
      sign, a fraction as (numerator)/(denominator), matrix cells (space between cells, a
-     new line between rows), and subscripts and superscripts as <sub>/<sup>. f(x) was
-     extracted as fx (TIKA-5087).
+     new line between rows), an accent, a space after a function name (sin x), and
+     subscripts, superscripts and limits as <sub>/<sup>. f(x) was extracted as fx. The same
+     applies to equations in pptx (TIKA-5087).
 
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
      rich text and in a cell's own font. An xlsx inline string's phonetic reading now

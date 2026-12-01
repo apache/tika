@@ -108,6 +108,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String M_SUP = "sup";
     private final static String M_DEG = "deg";
     private final static String M_DEN = "den";
+    private final static String M_LIM = "lim";
+    private final static String M_FNAME = "fName";
     private final static String M_CHR = "chr";
     private final static String M_TYPE = "type";
     private final static String M_BEG_CHR = "begChr";
@@ -195,9 +197,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private int mathDepth = 0;
     // depth of m: elements below m:oMath, to tell a structure's own children from nested ones
     private int mathElementDepth = 0;
-    // open m:d, m:f, m:rad, m:nary, m:m and m:eqArr, innermost last
+    // open structures that have a MathKind, innermost last
     private final Deque<MathFrame> mathFrames = new ArrayDeque<>();
-    // "subscript" or "superscript" for each open m:sub, m:sup and m:deg, innermost last
+    // "subscript" or "superscript" for each open m:sub, m:sup, m:deg and m:lim, innermost last
     private final Deque<String> mathScripts = new ArrayDeque<>();
     private final RunProperties plainRunProperties = new RunProperties();
     private EditType editType =
@@ -703,6 +705,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             mathScripts.addLast(M_SUB.equals(localName) ? "subscript" : "superscript");
         } else if (M_SUP.equals(localName)) {
             mathScripts.addLast("superscript");
+        } else if (M_LIM.equals(localName)) {
+            mathScripts.addLast(f != null && f.kind == MathKind.LIMIT_LOWER ? "subscript" : "superscript");
         }
     }
 
@@ -711,7 +715,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         if (f != null && mathElementDepth == f.depth) {
             mathFrames.removeLast();
             mathText(f.atEnd());
-        } else if (M_SUB.equals(localName) || M_SUP.equals(localName) || M_DEG.equals(localName)) {
+        } else if (M_SUB.equals(localName) || M_SUP.equals(localName) || M_DEG.equals(localName)
+                || M_LIM.equals(localName)) {
             mathScripts.pollLast();
             if (f != null && mathElementDepth == f.depth + 1) {
                 mathText(f.afterChild(localName));
@@ -725,14 +730,20 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     }
 
     private void mathText(String text) throws SAXException {
-        if (!text.isEmpty()) {
+        if (!text.isEmpty() && !mathTextSuppressed()) {
             plainRunProperties.reset();
             applyMathScript(plainRunProperties);
             bodyContentsHandler.run(plainRunProperties, text);
         }
     }
 
-    // m:sub, m:sup and m:deg content is lowered or raised; the innermost wins
+    // where characters() drops the equation's letters, drop its structure too
+    private boolean mathTextSuppressed() throws SAXException {
+        return (!includeTextBox && inTextBox)
+                || (editType == EditType.MOVE_FROM && !bodyContentsHandler.isIncludeMoveFromText());
+    }
+
+    // m:sub, m:sup, m:deg and m:lim content is lowered or raised; the innermost wins
     private void applyMathScript(RunProperties properties) {
         if (!mathScripts.isEmpty()) {
             properties.setVerticalAlign(mathScripts.peekLast());
@@ -745,7 +756,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     }
 
     private enum MathKind {
-        DELIMITER("d"), FRACTION("f"), RADICAL("rad"), NARY("nary"), MATRIX("m"), EQUATION_ARRAY("eqArr");
+        DELIMITER("d"), FRACTION("f"), RADICAL("rad"), NARY("nary"), MATRIX("m"), EQUATION_ARRAY("eqArr"),
+        FUNCTION("func"), LIMIT_LOWER("limLow"), LIMIT_UPPER("limUpp"), ACCENT("acc");
 
         private final String localName;
 
@@ -772,14 +784,15 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         private String begin = "(";
         private String end = ")";
         private String separator = "|";
-        // m:nary operator; an integral unless m:chr says otherwise
-        private String operator = "\u222B";
+        // m:chr: the n-ary operator, an integral by default; the accent, a combining circumflex
+        private String operator;
         private boolean bar = true;
         private boolean signWritten = false;
 
         MathFrame(MathKind kind, int depth) {
             this.kind = kind;
             this.depth = depth;
+            this.operator = kind == MathKind.ACCENT ? "\u0302" : "\u222B";
         }
 
         void property(String localName, String chr, String val) {
@@ -789,7 +802,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
                 end = chr;
             } else if (kind == MathKind.DELIMITER && M_SEP_CHR.equals(localName)) {
                 separator = chr;
-            } else if (kind == MathKind.NARY && M_CHR.equals(localName)) {
+            } else if ((kind == MathKind.NARY || kind == MathKind.ACCENT) && M_CHR.equals(localName)) {
                 operator = chr;
             } else if (kind == MathKind.FRACTION && M_TYPE.equals(localName)) {
                 bar = !"noBar".equals(val);
@@ -820,6 +833,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             if (kind == MathKind.FRACTION) {
                 return ")";
             }
+            if (kind == MathKind.FUNCTION) {
+                return M_FNAME.equals(localName) ? " " : "";
+            }
             // the index of a root is written raised, before the sign
             return kind == MathKind.RADICAL && M_DEG.equals(localName) ? sign() : "";
         }
@@ -832,6 +848,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
                     return sign() + (children == 0 ? "" : ")");
                 case NARY:
                     return children == 0 ? operator : "";
+                case ACCENT:
+                    return operator;
                 default:
                     return "";
             }
