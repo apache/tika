@@ -148,7 +148,7 @@ public class OOXMLDocxSAXTest extends TikaTest {
     @Test
     public void testOmmlMath() throws Exception {
         String xml = getXML("testWORD_omml.docx").xml;
-        assertContains("<p>area <span class=\"omml\">A=<b>π</b>rr2</span> done</p>", xml);
+        assertContains("<p>area <span class=\"omml\">A=<b>π</b>rr<sup>2</sup></span> done</p>", xml);
         assertContains("<p><span class=\"omml\">x+y</span></p>", xml);
         assertContains("<p><b>bold</b> <span class=\"omml\">z</span> <b>after</b></p>", xml);
         assertContains("<p><span class=\"omml\">a</span><a href=\"#eq\"><span class=\"omml\">b</span></a>"
@@ -160,8 +160,19 @@ public class OOXMLDocxSAXTest extends TikaTest {
         assertContains("<p><span class=\"omml\">[1;2]</span></p>", xml);
         assertContains("<p><span class=\"omml\">y|</span></p>", xml);
         // the m:e of a nested m:sSup is not an element of the delimiter
-        assertContains("<p><span class=\"omml\">(r2)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">(r<sup>2</sup>)</span></p>", xml);
         assertContains("<p><span class=\"omml\">()</span></p>", xml);
+        assertContains("<p><span class=\"omml\">x<sub>0</sub></span></p>", xml);
+        // a fraction is (numerator)/(denominator); a noBar stack has no slash
+        assertContains("<p><span class=\"omml\">(x+y)/(2)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">(n) (k)</span></p>", xml);
+        // the n-ary operator is m:chr, an integral when absent
+        assertContains("<p><span class=\"omml\">\u2211<sub>i</sub><sup>n</sup>a</span></p>", xml);
+        assertContains("<p><span class=\"omml\">\u222Bt</span></p>", xml);
+        assertContains("<p><span class=\"omml\">\u221A(u)</span></p>", xml);
+        assertContains("<p><span class=\"omml\"><sup>3</sup>\u221A(v)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">a b\nc d</span></p>", xml);
+        assertContains("<p><span class=\"omml\">p\nq</span></p>", xml);
     }
 
     @Test
