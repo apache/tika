@@ -169,6 +169,9 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * RTF: a \binN payload over the embedded-object size limit is skipped rather than
+     parsed as text, and its declared length is no longer used to allocate (TIKA-5084).
+
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
      rich text and in a cell's own font. An xlsx inline string's phonetic reading now
      follows a space, as in shared strings, and is left out when phonetic runs are off

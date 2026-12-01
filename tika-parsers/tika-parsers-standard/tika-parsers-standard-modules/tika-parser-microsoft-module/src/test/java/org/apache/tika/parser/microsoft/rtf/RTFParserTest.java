@@ -588,4 +588,23 @@ public class RTFParserTest extends TikaTest {
         assertContains("<b><sup>h</sup></b></p>", xml);
         assertContains("<b><sup>i</sup></b>", xml);
     }
+
+    @Test
+    public void testBinOverMemoryLimitIsSkipped() throws Exception {
+        // a declined \bin payload must still be consumed, not parsed as text
+        RTFParser.Config config = new RTFParser.Config();
+        config.memoryLimitInKb = 1;
+        // binary that would close the pict and print if it were read as RTF
+        StringBuilder payload = new StringBuilder("}leaked\\par ");
+        while (payload.length() < 4096) {
+            payload.append('x');
+        }
+        String rtf = "{\\rtf1\\ansi\\pard {\\pict\\bin4096 " + payload + "}after\\par}";
+        try (TikaInputStream tis = TikaInputStream.get(
+                rtf.getBytes(StandardCharsets.US_ASCII))) {
+            String text = getText(tis, new RTFParser(config));
+            assertContains("after", text);
+            assertNotContained("leaked", text);
+        }
+    }
 }
