@@ -180,6 +180,13 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * docx equations (OMML) are no longer flattened to a run of letters. Written out:
+     delimiter brackets and separators, the n-ary operator (sum, integral), the radical
+     sign, a fraction as (numerator)/(denominator), matrix cells (space between cells, a
+     new line between rows), an accent, a space after a function name (sin x), and
+     subscripts, superscripts and limits as <sub>/<sup>. f(x) was extracted as fx. The same
+     applies to equations in pptx (TIKA-5087).
+     
    * doc and docx list numbers restart where Word restarts them: a start override
      (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
      sharing a numbering definition counted on from the one before, and a lettered list
