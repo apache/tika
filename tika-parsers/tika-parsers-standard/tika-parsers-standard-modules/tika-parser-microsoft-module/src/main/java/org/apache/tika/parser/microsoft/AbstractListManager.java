@@ -59,6 +59,16 @@ public abstract class AbstractListManager {
          * @return the new formatted number string for this level
          */
         public String incrementLevel(int levelNumber, LevelTuple[] overrideLevelTuples) {
+            return incrementLevel(levelNumber, overrideLevelTuples, -1);
+        }
+
+        /**
+         * @param restartAt the number this paragraph takes if it restarts the level's count,
+         *                  as the first paragraph of a list with a start override does; -1 to
+         *                  go on counting
+         */
+        public String incrementLevel(int levelNumber, LevelTuple[] overrideLevelTuples,
+                                     int restartAt) {
 
             for (int i = lastLevel + 1; i < levelNumber; i++) {
                 if (i >= counts.size()) {
@@ -71,6 +81,16 @@ public abstract class AbstractListManager {
                         counts.set(i, count);
                     }
                 }
+            }
+
+            if (restartAt >= 0) {
+                while (counts.size() <= levelNumber) {
+                    counts.add(NOT_SEEN_YET);
+                }
+                resetAfter(levelNumber, overrideLevelTuples);
+                counts.set(levelNumber, restartAt);
+                lastLevel = levelNumber;
+                return format(levelNumber, overrideLevelTuples);
             }
 
             if (levelNumber < counts.size()) {
