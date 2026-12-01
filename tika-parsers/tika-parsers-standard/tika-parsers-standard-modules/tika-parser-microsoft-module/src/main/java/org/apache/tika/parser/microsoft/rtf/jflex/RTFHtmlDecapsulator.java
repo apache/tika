@@ -39,8 +39,8 @@ import org.apache.tika.parser.ParseContext;
  * (as indicated by the {@code \fromhtml1} control word), using a JFlex-based tokenizer
  * and shared {@link RTFState} for font/codepage tracking.
  *
- * <p>Embedded objects and pictures are extracted in the same pass via
- * {@link RTFEmbeddedHandler}.</p>
+ * <p>Embedded objects and pictures are extracted in a second pass via
+ * {@link RTFEmbeddedHandler}, and only when HTML was found.</p>
  */
 public class RTFHtmlDecapsulator {
 
@@ -68,7 +68,7 @@ public class RTFHtmlDecapsulator {
      * Embedded objects are extracted only when HTML is returned: on null the caller
      * hands the whole body, objects included, to the RTF parser.
      */
-    public String extract(byte[] rtfBytes) throws IOException, SAXException, TikaException {
+    public String extract(byte[] rtfBytes) throws IOException, SAXException {
         if (rtfBytes == null || rtfBytes.length == 0) {
             return null;
         }
@@ -130,7 +130,8 @@ public class RTFHtmlDecapsulator {
                 }
             } else if (rangeDepth == -1 && startsEmbedded(tok)) {
                 rangeDepth = depth;
-                rangeStart = depth == 0 ? 0 : groupStarts[depth];
+                // outside any group there is no group to re-read, only what follows
+                rangeStart = depth == 0 ? tokenizer.getOffset() : groupStarts[depth];
             }
 
             RTFGroupState group = state.getCurrentGroup();

@@ -259,6 +259,21 @@ public class RTFEmbeddedHandlerTest {
     }
 
     @Test
+    public void testEmbeddedOutsideAnyGroupIsNotReadTwice() throws Exception {
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        // a pict after the document's closing brace must not pull in the one before it
+        byte[] rtf = ("{\\rtf1\\ansi\\fromhtml1 {\\*\\htmltag <p>hi</p>}"
+                + "{\\pict\\pngblip 8950}}"
+                + "\\pict\\pngblip 89504e}").getBytes(StandardCharsets.US_ASCII);
+        decapsulator.extract(rtf);
+        assertEquals(2, extracted.size());
+        assertEquals("2", extracted.get(0).get("Content-Length"));
+        assertEquals("3", extracted.get(1).get("Content-Length"));
+    }
+
+    @Test
     public void testOffsetPassMatchesFullPass() throws Exception {
         // real RTF with objects and picts: the second pass, reading only the
         // recorded groups, must find what one pass over the whole file finds

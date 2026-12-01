@@ -592,14 +592,14 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
                         new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
                                 chunk.getValue());
                 byte[] rtfData = rtf.getData();
-                // Try to extract encapsulated HTML + embedded objects in one pass
+                // Encapsulated HTML, and with it the body's embedded objects
                 RTFHtmlDecapsulator decapsulator =
                         new RTFHtmlDecapsulator(xhtml, parseContext,
                                 officeParserConfig.getRtfEmbeddedMaxBytesInKb());
                 String html = null;
                 try {
                     html = decapsulator.extract(rtfData);
-                } catch (IOException | TikaException e) {
+                } catch (IOException e) {
                     // the RTF parser below is more lenient; let it try
                     EmbeddedDocumentUtil.recordException(e, parentMetadata, parseContext);
                 }
