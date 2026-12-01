@@ -110,10 +110,17 @@ public class RTFEmbeddedHandler implements Closeable {
                         break;
                     case "objdata":
                         metadata = Metadata.newInstance(context);
+                        // a repeat in one group would orphan the open parser
+                        if (objParser != null) {
+                            objParser.close();
+                        }
                         objParser = new RTFObjDataStreamParser(maxBytes, context);
                         break;
                     case "pict":
                         metadata = Metadata.newInstance(context);
+                        if (pictParser != null) {
+                            pictParser.close();
+                        }
                         pictParser = new RTFPictStreamParser(maxBytes, context);
                         break;
                     case "sn":
