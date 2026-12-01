@@ -230,9 +230,9 @@ public class OfficeParserConfig implements Serializable {
     /**
      * A .msg file can carry its body as html, rtf and/or text.  By default only
      * the first available of those (in that order) is extracted.  Set this to
-     * <code>true</code> to extract every body that is present; the content is
-     * usually duplicative, and embedded objects in the rtf body are extracted
-     * even when an html body is present.  Each body extracted is recorded in
+     * <code>true</code> to extract every body that is present, each as its own
+     * embedded document (html-body, rtf-body, text-body) and none inline; the
+     * content is usually duplicative.  Each body extracted is recorded in
      * {@link org.apache.tika.metadata.MAPI#BODY_TYPES_PROCESSED}.
      * <p/>
      * Default: <code>false</code>

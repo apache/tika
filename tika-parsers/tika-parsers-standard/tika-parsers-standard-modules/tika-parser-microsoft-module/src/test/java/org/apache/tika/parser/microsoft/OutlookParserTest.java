@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.xml.sax.ContentHandler;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.config.loader.TikaLoader;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.MAPI;
@@ -44,6 +45,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.RTFMetadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.Parser;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.BodyContentHandler;
 import org.apache.tika.utils.XMLReaderUtils;
@@ -460,16 +462,22 @@ public class OutlookParserTest extends TikaTest {
 
     @Test
     public void testExtractAllAlternatives() throws Exception {
-        ParseContext parseContext = new ParseContext();
-        OfficeParserConfig officeParserConfig = new OfficeParserConfig();
-        officeParserConfig.setExtractAllAlternativesFromMSG(true);
-        parseContext.set(OfficeParserConfig.class, officeParserConfig);
-        Metadata metadata = new Metadata();
-        String content = getText("testMSG_nativeBodyRtf.msg", metadata, parseContext);
+        Parser parser = TikaLoader.load(getConfigPath(OutlookParserTest.class,
+                "tika-config-extract-all-alternatives-msg.json")).loadAutoDetectParser();
+        List<Metadata> metadataList = getRecursiveMetadata("testMSG_nativeBodyRtf.msg", parser);
+        assertEquals(4, metadataList.size());
         assertArrayEquals(new String[]{"HTML", "RTF", "TEXT"},
-                metadata.getValues(MAPI.BODY_TYPES_PROCESSED));
-        assertContains("Native HTML body", content);
-        assertContains("Converted RTF body", content);
-        assertContains("Original plain body", content);
+                metadataList.get(0).getValues(MAPI.BODY_TYPES_PROCESSED));
+        //each body is its own embedded document, none inline
+        String[][] expected = {{"html-body", "Native HTML body"}, {"rtf-body", "Converted RTF body"},
+                {"text-body", "Original plain body"}};
+        for (String[] e : expected) {
+            assertNotContained(e[1], metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        }
+        for (int i = 0; i < expected.length; i++) {
+            Metadata body = metadataList.get(i + 1);
+            assertEquals(expected[i][0], body.get(TikaCoreProperties.RESOURCE_NAME_KEY));
+            assertContains(expected[i][1], body.get(TikaCoreProperties.TIKA_CONTENT));
+        }
     }
 }

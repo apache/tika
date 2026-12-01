@@ -80,6 +80,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.RTFMetadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.html.JSoupParser;
 import org.apache.tika.parser.microsoft.msg.ExtendedMetadataExtractor;
@@ -585,84 +586,97 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
     private void handleBodyChunks(Chunk htmlChunk, Chunk rtfChunk, Chunk textChunk,
                                   XHTMLContentHandler xhtml, Set<String> contentIdNames)
             throws SAXException, IOException, TikaException {
+        if (officeParserConfig.isExtractAllAlternativesFromMSG()) {
+            extractAllAlternatives(htmlChunk, rtfChunk, textChunk, xhtml, contentIdNames);
+            return;
+        }
         // Priority: a) HTML chunk, b) HTML extracted from RTF, c) raw RTF, d) text
-        boolean all = officeParserConfig.isExtractAllAlternativesFromMSG();
-        if (handleHtmlChunk(htmlChunk, xhtml, contentIdNames) && !all) {
-            return;
+        if (htmlChunk != null) {
+            byte[] data = getValue(htmlChunk);
+            if (data != null) {
+                parseHtmlBody(data, xhtml, contentIdNames);
+                parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.HTML.name());
+                return;
+            }
         }
-        if (handleRtfChunk(rtfChunk, xhtml, contentIdNames) && !all) {
-            return;
+        if (rtfChunk != null) {
+            ByteChunk chunk = (ByteChunk) rtfChunk;
+            //avoid buffer underflow TIKA-2530
+            if (chunk.getValue() != null && chunk.getValue().length > 0) {
+                MAPIRtfAttribute rtf =
+                        new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
+                                chunk.getValue());
+                byte[] rtfData = rtf.getData();
+                // Try to extract encapsulated HTML + embedded objects in one pass
+                RTFHtmlDecapsulator decapsulator =
+                        new RTFHtmlDecapsulator(xhtml, parseContext,
+                                officeParserConfig.getRtfEmbeddedMaxBytesInKb());
+                String html = decapsulator.extract(rtfData);
+                if (html != null) {
+                    parseHtmlString(html, xhtml, contentIdNames);
+                    parentMetadata.add(MAPI.BODY_TYPES_PROCESSED,
+                            BODY_TYPES_PROCESSED.RTF.name());
+                    parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, "true");
+                    return;
+                }
+                // Fall back to parsing as raw RTF
+                RTFParser rtfParser = (RTFParser) EmbeddedDocumentUtil
+                        .tryToFindExistingLeafParser(RTFParser.class, parseContext);
+                if (rtfParser == null) {
+                    rtfParser = new RTFParser();
+                }
+                Metadata rtfMetadata = Metadata.newInstance(context);
+                try (TikaInputStream tis = TikaInputStream.get(rtfData)) {
+                    rtfParser.parseInline(tis, xhtml, rtfMetadata, parseContext);
+                }
+                // Scan raw RTF bytes for cid: references
+                extractContentIdNames(rtfData, contentIdNames);
+                parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.RTF.name());
+                parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, "false");
+                return;
+            }
         }
-        handleTextChunk(textChunk, xhtml, contentIdNames);
+        if (textChunk != null) {
+            String s = ((StringChunk) textChunk).getValue();
+            xhtml.element("p", s);
+            extractContentIdNamesFromText(s, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.TEXT.name());
+        }
     }
 
-    private boolean handleHtmlChunk(Chunk htmlChunk, XHTMLContentHandler xhtml,
-                                    Set<String> contentIdNames)
+    // Each body goes out as an embedded document, as the RFC822 parser does for alternatives.
+    private void extractAllAlternatives(Chunk htmlChunk, Chunk rtfChunk, Chunk textChunk,
+                                        XHTMLContentHandler xhtml, Set<String> contentIdNames)
             throws SAXException, IOException, TikaException {
-        if (htmlChunk == null) {
-            return false;
-        }
-        byte[] data = getValue(htmlChunk);
-        if (data == null) {
-            return false;
-        }
-        parseHtmlBody(data, xhtml, contentIdNames);
-        parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.HTML.name());
-        return true;
-    }
-
-    private boolean handleRtfChunk(Chunk rtfChunk, XHTMLContentHandler xhtml,
-                                   Set<String> contentIdNames)
-            throws SAXException, IOException, TikaException {
-        if (rtfChunk == null) {
-            return false;
-        }
-        ByteChunk chunk = (ByteChunk) rtfChunk;
-        //avoid buffer underflow TIKA-2530
-        if (chunk.getValue() == null || chunk.getValue().length == 0) {
-            return false;
-        }
-        MAPIRtfAttribute rtf =
-                new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
-                        chunk.getValue());
-        byte[] rtfData = rtf.getData();
-        // Try to extract encapsulated HTML + embedded objects in one pass
-        RTFHtmlDecapsulator decapsulator =
-                new RTFHtmlDecapsulator(xhtml, parseContext,
-                        officeParserConfig.getRtfEmbeddedMaxBytesInKb());
-        String html = decapsulator.extract(rtfData);
+        byte[] html = htmlChunk == null ? null : getValue(htmlChunk);
         if (html != null) {
-            parseHtmlString(html, xhtml, contentIdNames);
+            handleEmbeddedResource(TikaInputStream.get(html), "html-body", null,
+                    MediaType.TEXT_HTML.toString(), xhtml, true);
+            extractContentIdNames(html, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.HTML.name());
+        }
+        byte[] compressedRtf = rtfChunk == null ? null : ((ByteChunk) rtfChunk).getValue();
+        //avoid buffer underflow TIKA-2530
+        if (compressedRtf != null && compressedRtf.length > 0) {
+            byte[] rtf = new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
+                    compressedRtf).getData();
+            Metadata rtfMetadata = Metadata.newInstance(context);
+            handleEmbeddedResource(TikaInputStream.get(rtf), rtfMetadata, "rtf-body", null, null,
+                    "application/rtf", xhtml, true);
+            extractContentIdNames(rtf, contentIdNames);
             parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.RTF.name());
-            parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, "true");
-            return true;
+            String encapsulated = rtfMetadata.get(RTFMetadata.CONTAINS_ENCAPSULATED_HTML);
+            if (encapsulated != null) {
+                parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, encapsulated);
+            }
         }
-        // Fall back to parsing as raw RTF
-        RTFParser rtfParser = (RTFParser) EmbeddedDocumentUtil
-                .tryToFindExistingLeafParser(RTFParser.class, parseContext);
-        if (rtfParser == null) {
-            rtfParser = new RTFParser();
+        if (textChunk != null) {
+            String text = ((StringChunk) textChunk).getValue();
+            handleEmbeddedResource(TikaInputStream.get(text.getBytes(UTF_8)), "text-body", null,
+                    "text/plain; charset=UTF-8", xhtml, true);
+            extractContentIdNamesFromText(text, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.TEXT.name());
         }
-        Metadata rtfMetadata = Metadata.newInstance(context);
-        try (TikaInputStream tis = TikaInputStream.get(rtfData)) {
-            rtfParser.parseInline(tis, xhtml, rtfMetadata, parseContext);
-        }
-        // Scan raw RTF bytes for cid: references
-        extractContentIdNames(rtfData, contentIdNames);
-        parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.RTF.name());
-        parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, "false");
-        return true;
-    }
-
-    private void handleTextChunk(Chunk textChunk, XHTMLContentHandler xhtml,
-                                 Set<String> contentIdNames) throws SAXException {
-        if (textChunk == null) {
-            return;
-        }
-        String s = ((StringChunk) textChunk).getValue();
-        xhtml.element("p", s);
-        extractContentIdNamesFromText(s, contentIdNames);
-        parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.TEXT.name());
     }
 
     // Reported only: never used to choose which body is extracted.
