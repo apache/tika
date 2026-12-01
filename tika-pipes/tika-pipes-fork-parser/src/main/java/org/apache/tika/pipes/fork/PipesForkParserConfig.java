@@ -50,9 +50,8 @@ public class PipesForkParserConfig {
                 BasicContentHandlerFactory.HANDLER_TYPE.TEXT, -1);
         // Default to single client for simple fork parser use case
         this.pipesConfig.setNumClients(1);
-        // Unset, not defaulted: anything still null/-1 at merge time is left to the user
-        // config file (else PipesConfig's default); anything else was set in code and wins.
-        this.pipesConfig.setJavaPath(null);
+        // Unset, not defaulted: a null javaPath (PipesConfig's default) or -1 at merge time is
+        // left to the user config file; anything else was set in code and wins.
         this.pipesConfig.setSocketTimeoutMillis(-1);
     }
 

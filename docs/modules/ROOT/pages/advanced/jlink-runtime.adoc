@@ -31,7 +31,8 @@ the same Java as the parent by default, so they run from the bundled runtime wit
 
 == Recipe
 
-Start from the `tika-app` zip and a JDK for the platform you are building for.
+Start from the `tika-app` zip and a JDK, 21 or later, for the platform you are building
+for. JDK 17's `jlink` does not accept `--compress zip-6`; use `--compress=2` there.
 
 [source,bash]
 ----
@@ -90,6 +91,14 @@ for jar in tika/lib/*.jar tika/tika-app-<version>.jar; do
 done | tr ',' '\n' | grep -E '^(java|jdk)\.' | sort -u
 ----
 
+The loop reads the jars in `lib` only. Each zip under `tika/plugins` carries its own jars,
+loaded in the forked JVM, and they are not covered by the list above. The app zip ships
+only the file-system plugin; if you add others, unzip each and run the same `jdeps`
+command over its jars.
+
+The same recipe works for the `tika-server-standard` zip. Its jars add one module to the
+`jdeps` result, `jdk.management`, referenced by the metrics library; add it to the list.
+
 If you leave a needed module out, the failure is usually silent: text in an unsupported
 encoding comes out wrong, or a date in another language is not recognized. When in doubt,
 keep the module.
@@ -116,7 +125,8 @@ A full JDK is about 300 MB. `java.desktop` (AWT, which the PDF and image code ne
 
 A `jlink` runtime only runs on the operating system and CPU it was built for. Build one
 per target, either on that platform or by pointing `--module-path` at the `jmods`
-directory of a JDK downloaded for it. On Windows the launcher is `runtime\bin\java.exe`.
+directory of a JDK for it. Some JDK builds, Temurin 24 and later among them, ship
+`jmods` as a separate download. On Windows the launcher is `runtime\bin\java.exe`.
 
 If you sign or notarize your application, the native libraries inside the runtime need
 signing too.
@@ -140,11 +150,13 @@ Checked, on Linux x64, with no other Java on the machine's `PATH`:
 * Directory mode with one forked JVM: a file that runs the fork out of memory and a file
   that times out each caused a restart, and every other file in the directory was still
   extracted.
+* Tika Server started from the runtime, without `jdk.management`: the forks ran from the
+  bundled `java`, and a `.docx` and a `.pdf` were extracted through `/tika` and `/rmeta`.
 
 Not yet checked:
 
 * macOS and Windows.
 * Output compared against a full JDK over a large and varied set of files, including
   non-English text and legacy encodings. This is the check that would show a missing module.
-* Tika Server, shared server mode, OCR and other external tools.
+* Tika Server's metrics, shared server mode, OCR and other external tools.
 * JDK versions other than 25.

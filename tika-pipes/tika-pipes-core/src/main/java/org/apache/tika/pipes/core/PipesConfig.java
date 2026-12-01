@@ -374,6 +374,7 @@ public class PipesConfig {
         this.maxFilesProcessedPerProcess = maxFilesProcessedPerProcess;
     }
 
+    /** The configured javaPath, null when unset; {@link #resolveJavaPath()} is what the fork runs. */
     public String getJavaPath() {
         return javaPath;
     }
