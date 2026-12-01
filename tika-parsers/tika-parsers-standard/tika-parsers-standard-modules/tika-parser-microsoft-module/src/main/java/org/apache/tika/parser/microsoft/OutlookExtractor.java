@@ -596,7 +596,16 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
                 RTFHtmlDecapsulator decapsulator =
                         new RTFHtmlDecapsulator(xhtml, parseContext,
                                 officeParserConfig.getRtfEmbeddedMaxBytesInKb());
-                String html = decapsulator.extract(rtfData);
+                String html = null;
+                try {
+                    html = decapsulator.extract(rtfData);
+                } catch (IOException | TikaException e) {
+                    // the RTF parser below is more lenient; let it try
+                    EmbeddedDocumentUtil.recordException(e, parentMetadata, parseContext);
+                }
+                for (Exception warning : decapsulator.getWarnings()) {
+                    EmbeddedDocumentUtil.recordException(warning, parentMetadata, parseContext);
+                }
                 if (html != null) {
                     parseHtmlString(html, xhtml, contentIdNames);
                     parentMetadata.add(MAPI.BODY_TYPES_PROCESSED,

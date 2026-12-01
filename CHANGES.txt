@@ -169,6 +169,11 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * A \binN payload in an Outlook message's RTF body is read as binary rather than as
+     RTF, and a backslash before a digit or line break no longer fails the file.
+     Pictures and objects in a message's RTF body are extracted once, not twice
+     (TIKA-5084).
+
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
      rich text and in a cell's own font. An xlsx inline string's phonetic reading now
      follows a space, as in shared strings, and is left out when phonetic runs are off

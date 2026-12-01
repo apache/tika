@@ -105,6 +105,8 @@ public class RTFToken {
                 return "TEXT[" + ch + "]";
             case BIN:
                 return "\\bin" + parameter;
+            case BIN_DATA:
+                return "BIN_DATA[" + (int) ch + "]";
             case CRLF:
                 return "CRLF";
             case EOF:
