@@ -506,6 +506,18 @@ public class WordParserTest extends TikaTest {
     }
 
     @Test
+    public void testListRestart() throws Exception {
+        // Apache POI's Bug52311.doc: an LFOLVL start-at of 99 on a second list over the
+        // same lsid. Each heading's text is the number Word gives it.
+        String xml = getXML("testWORD_listRestart.doc").xml;
+        assertContains("2.3.1 <b>Header 2.3.1</b>", xml);
+        assertContains("2.99 <b>Header 2.99</b>", xml);
+        assertContains("2.99.1 <b>Header 2.99.1</b>", xml);
+        assertContains("2.100 <b>Header 2.100</b>", xml);
+        assertContains("2.101 <b>Header 2.101</b>", xml);
+    }
+
+    @Test
     public void testDOCOverrideParagraphNumbering() throws Exception {
         String xml = getXML("testWORD_override_list_numbering.doc").xml;
 

@@ -107,13 +107,13 @@ class ServerProtocolIOTest {
         ParseContext operator = new ParseContext();
         operator.set(TimeoutLimits.class, new TimeoutLimits(30_000, 10_000));
         ParseContext request = new ParseContext();
-        request.set(TimeoutLimits.class, new TimeoutLimits(5_000, 20_000));
+        request.set(TimeoutLimits.class, new TimeoutLimits(25_000, 20_000));
         ParseContext merged = overlay(operator, request);
 
         ServerProtocolIO.clampRequestTimeoutLimits(request, operator, merged, MAX);
 
         TimeoutLimits limits = merged.get(TimeoutLimits.class);
-        assertEquals(5_000, limits.getTotalTaskTimeoutMillis());
+        assertEquals(25_000, limits.getTotalTaskTimeoutMillis());
         assertEquals(10_000, limits.getProgressTimeoutMillis());
     }
 

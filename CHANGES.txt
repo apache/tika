@@ -65,6 +65,13 @@ Release 4.3.0 - ???
      BoilerpipeContentHandler (tika-handler-boilerpipe) is deprecated (TIKA-5054).
 
   SERVER, PIPES AND OPERATIONS
+   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
+     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
+     parse is killed at the total instead of at the 2 minute progress default. The hard
+     watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
+     default) instead of the total plus the progress timeout; raise it if a slow emit
+     turns PARTIAL_TIMEOUT results into TIMEOUT (TIKA-5081).
+
    * Forked pipes JVMs default to the parent's own Java (java.home) instead of java on
      the PATH, so tika-app, tika-server and PipesForkParser run from a bundled or jlink
      runtime with no Java installed. pipes.javaPath still overrides (TIKA-5080).
@@ -180,6 +187,11 @@ Release 4.3.0 - ???
      subscripts, superscripts and limits as <sub>/<sup>. f(x) was extracted as fx. The same
      applies to equations in pptx (TIKA-5087).
      
+   * doc and docx list numbers restart where Word restarts them: a start override
+     (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
+     sharing a numbering definition counted on from the one before, and a lettered list
+     could begin at "aa)" (TIKA-5088).
+
    * A \binN payload in an Outlook message's RTF body is read as binary rather than as
      RTF, and a backslash before a digit or line break no longer fails the file.
      Pictures and objects in a message's RTF body are extracted once, not twice
@@ -200,6 +212,9 @@ Release 4.3.0 - ???
      (TIKA-5071).
 
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .ppt (TIKA-5072).
+
+   * A repeated \pict or \objdata in one group of an Outlook message's RTF body no
+     longer leaves a temp file and an open stream behind for each repeat (TIKA-5089).
 
    * A tagged PDF paragraph with an artifact (a running header, a page number) drawn inside it
      no longer gets a second space where the artifact was cut out (TIKA-5077).

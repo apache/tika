@@ -202,6 +202,21 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testListRestart() throws Exception {
+        // three w:num share one abstractNum; the second and third carry a w:startOverride
+        String xml = getXML("testWORD_listRestart.docx").xml;
+        assertContains("<p>a) one</p>", xml);
+        assertContains("<p>b) two</p>", xml);
+        assertContains("<p>a) three</p>", xml);
+        // the count is the abstractNum's, so the first list goes on from the second
+        assertContains("<p>b) four</p>", xml);
+        // a start override applies once, where its list begins
+        assertContains("<p>c) five</p>", xml);
+        assertContains("<p>e) six</p>", xml);
+        assertContains("<p>f) seven</p>", xml);
+    }
+
+    @Test
     public void testBoldHyperlink() throws Exception {
         String xml = getXML("testWORD_boldHyperlink.docx").xml;
         xml = xml.replaceAll("\\s+", " ");

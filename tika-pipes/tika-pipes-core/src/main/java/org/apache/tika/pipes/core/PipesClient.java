@@ -501,7 +501,7 @@ public class PipesClient implements Closeable {
         if (limits == null) {
             limits = pipesConfig.getDefaultTimeoutLimits();
         }
-        long clientBackstopMillis = clientBackstopMillis(limits);
+        long clientBackstopMillis = clientBackstopMillis(limits, pipesConfig.getTimeoutGraceMillis());
         // nanoTime: the backstop must be immune to wall-clock steps
         long startNanos = System.nanoTime();
         // Separate anchor for the timing log: the backstop's is conceptually the deadline
@@ -623,19 +623,18 @@ public class PipesClient implements Closeable {
 
     /**
      * The server's watchdog (PipesServer/ConnectionHandler#checkTotalTimeout) self-terminates
-     * at {@code totalTaskTimeoutMillis + progressTimeoutMillis}, so the client must wait at
+     * at {@code totalTaskTimeoutMillis + pipes.timeoutGraceMillis}, so the client must wait at
      * least that long or it would restart a server still in its legitimate wind-down window.
-     * One more {@code progressTimeoutMillis} covers the server's exit and socket teardown
-     * propagating back as a read failure.
+     * One more grace period covers the server's exit and socket teardown propagating back as
+     * a read failure.
      */
-    private static long clientBackstopMillis(TimeoutLimits limits) {
+    private static long clientBackstopMillis(TimeoutLimits limits, long graceMillis) {
         long total = limits.getTotalTaskTimeoutMillis();
-        long progress = limits.getProgressTimeoutMillis();
         // Guard against overflow in both the doubling and the addition below.
-        if (progress > Long.MAX_VALUE / 2) {
+        if (graceMillis > Long.MAX_VALUE / 2) {
             return Long.MAX_VALUE;
         }
-        long grace = 2 * progress;
+        long grace = 2 * graceMillis;
         if (total >= Long.MAX_VALUE - grace) {
             return Long.MAX_VALUE;
         }

@@ -277,6 +277,22 @@ public class RTFHtmlDecapsulatorTest {
         assertTrue(leaked.isEmpty(), "temp files left behind: " + leaked);
     }
 
+    /** A repeated \\pict or \\objdata in one group starts a new temp file; the old one must go. */
+    @Test
+    public void testRepeatedPictAndObjdataLeaveNoTempFile() throws Exception {
+        // OLE 1.0 header up to the payload, where the objdata temp file is created
+        String objdata = "0105000002000000" + "0100000000" + "0100000000" + "0100000000"
+                + "04000000aa";
+        String rtf = "{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0"
+                + "{\\pict\\pict\\pict\\wmetafile8 0102}"
+                + "{\\object{\\*\\objdata " + objdata + "\\objdata " + objdata + "\\objdata 01}}}";
+        Set<String> before = tikaTempEntries();
+        extract(rtf.getBytes(US_ASCII));
+        Set<String> leaked = tikaTempEntries();
+        leaked.removeAll(before);
+        assertTrue(leaked.isEmpty(), "temp files left behind: " + leaked);
+    }
+
     private static Set<String> tikaTempEntries() throws IOException {
         Set<String> names = new HashSet<>();
         Path tmpDir = Paths.get(System.getProperty("java.io.tmpdir"));
