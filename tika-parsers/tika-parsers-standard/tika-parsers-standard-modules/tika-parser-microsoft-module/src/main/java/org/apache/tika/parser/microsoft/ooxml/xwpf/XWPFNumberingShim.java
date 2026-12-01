@@ -47,6 +47,8 @@ public class XWPFNumberingShim {
     private final Map<Integer, LevelTuple[]> abstractNumLevels = new HashMap<>();
     // numId -> abstractNumId
     private final Map<Integer, Integer> numToAbstractNum = new HashMap<>();
+    // numId -> ilvl -> w:startOverride
+    private final Map<Integer, Map<Integer, Integer>> startOverrides = new HashMap<>();
     // numId -> override LevelTuples (indexed by ilvl), null entries for non-overridden levels
     private final Map<Integer, Map<Integer, LevelTuple>> overrideLevels = new HashMap<>();
 
@@ -79,6 +81,15 @@ public class XWPFNumberingShim {
      * Build override level tuples array for a given numId with the specified length.
      * Returns null if there are no overrides for this numId.
      */
+    /**
+     * @return the w:startOverride of this numId at this level, or -1 if it has none
+     */
+    public int getStartOverride(int numId, int ilvl) {
+        Map<Integer, Integer> starts = startOverrides.get(numId);
+        Integer start = starts == null ? null : starts.get(ilvl);
+        return start == null ? -1 : start;
+    }
+
     public LevelTuple[] getOverrideLevels(int numId, int length) {
         Map<Integer, LevelTuple> overrides = overrideLevels.get(numId);
         if (overrides == null || overrides.isEmpty()) {
@@ -110,6 +121,11 @@ public class XWPFNumberingShim {
         @Override
         public LevelTuple[] getOverrideLevels(int numId, int length) {
             return null;
+        }
+
+        @Override
+        public int getStartOverride(int numId, int ilvl) {
+            return -1;
         }
     }
 
@@ -171,6 +187,15 @@ public class XWPFNumberingShim {
                     lvlText = null;
                     lvlNumFmt = null;
                     lvlIsLegal = false;
+                    break;
+                case "startOverride":
+                    if (inNum && inLvlOverride && currentNumId >= 0 && currentIlvl >= 0) {
+                        int start = getIntAttr(atts, W_NS, "val", -1);
+                        if (start >= 0) {
+                            startOverrides.computeIfAbsent(currentNumId, k -> new HashMap<>())
+                                    .put(currentIlvl, start);
+                        }
+                    }
                     break;
                 case "start":
                     if (inLvl) {

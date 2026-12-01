@@ -17,6 +17,8 @@
 package org.apache.tika.parser.microsoft.ooxml;
 
 import java.math.BigInteger;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 
@@ -33,6 +35,8 @@ public class XWPFListManager extends AbstractListManager {
     public final static XWPFListManager EMPTY_LIST = new EmptyListManager();
 
     private final XWPFNumberingShim numbering;
+    // numId and ilvl of each start override already applied
+    private final Set<Long> restarted = new HashSet<>();
 
     public XWPFListManager(XWPFNumberingShim numbering) {
         this.numbering = numbering;
@@ -70,7 +74,13 @@ public class XWPFListManager extends AbstractListManager {
             overrideTuples = numbering.getOverrideLevels(currNumId, lc.getNumberOfLevels());
         }
 
-        String formattedString = lc.incrementLevel(iLvl, overrideTuples);
+        // lists that share an abstractNum share its count; a w:startOverride restarts it
+        // where its list begins, not on every paragraph of that list
+        int restartAt = numbering.getStartOverride(currNumId, iLvl);
+        if (restartAt >= 0 && !restarted.add(((long) currNumId << 32) | iLvl)) {
+            restartAt = -1;
+        }
+        String formattedString = lc.incrementLevel(iLvl, overrideTuples, restartAt);
 
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
