@@ -57,6 +57,17 @@ public class TikaPipesConfigTest extends TikaTest {
     }
 
     @Test
+    void testTimeoutGraceMillis() throws Exception {
+        assertEquals(PipesConfig.DEFAULT_TIMEOUT_GRACE_MILLIS,
+                new PipesConfig().getTimeoutGraceMillis());
+        PipesConfig loaded = PipesConfig.load(TikaJsonConfig.load(new ByteArrayInputStream(
+                "{\"pipes\":{\"timeoutGraceMillis\":2500}}".getBytes(StandardCharsets.UTF_8))));
+        assertEquals(2500, loaded.getTimeoutGraceMillis());
+        assertThrows(IllegalArgumentException.class,
+                () -> new PipesConfig().setTimeoutGraceMillis(-1));
+    }
+
+    @Test
     void testMaxIpcPayloadBytesDefault() {
         PipesConfig config = new PipesConfig();
         assertEquals(PipesConfig.DEFAULT_MAX_IPC_PAYLOAD_BYTES, config.getMaxIpcPayloadBytes());

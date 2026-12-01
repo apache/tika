@@ -102,18 +102,20 @@ There are two families of outcome:
 === The hard watchdog
 
 In Pipes mode, a hard external watchdog backs up the cooperative `PARTIAL_TIMEOUT` path
-above rather than racing it: it does not fire until
-`totalTaskTimeoutMillis + progressTimeoutMillis` has elapsed, not at
-`totalTaskTimeoutMillis` itself. That gap exists to give the cooperative path -- skip
+above rather than racing it: it does not fire until `totalTaskTimeoutMillis` plus a grace
+period has elapsed, not at `totalTaskTimeoutMillis` itself. The grace period is
+`pipes.timeoutGraceMillis` (default `5000`, 5 seconds); it is a setting of its own and
+does not depend on either timeout. That gap exists to give the cooperative path -- skip
 remaining embedded documents, then filter and emit a `PARTIAL_TIMEOUT` result -- room to
 actually run once the deadline is hit, rather than the hard kill landing on top of it at
 the same instant. A wind-down that itself hangs is still caught, just via the ordinary
 stall detector (`progressTimeoutMillis` of silence) rather than the total-timeout path.
 
-Because the progress timeout is capped at the total, the hard watchdog fires no later
-than twice `totalTaskTimeoutMillis`. A parse that goes silent is killed at the total; one
-that keeps reporting progress but never finishes is killed at the total plus the progress
-timeout.
+So the longest any task can run is `totalTaskTimeoutMillis + timeoutGraceMillis`. A parse
+that goes silent is killed at the total, because the progress timeout is capped there; one
+that keeps reporting progress but never finishes is killed when the grace period ends.
+Raise `timeoutGraceMillis` if `PARTIAL_TIMEOUT` results are being lost to `TIMEOUT`
+because emitting them is slow.
 
 === Reading a timeout message
 

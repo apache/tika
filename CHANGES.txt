@@ -65,6 +65,12 @@ Release 4.3.0 - ???
      BoilerpipeContentHandler (tika-handler-boilerpipe) is deprecated (TIKA-5054).
 
   SERVER, PIPES AND OPERATIONS
+   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
+     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
+     parse is killed at the total instead of at the 2 minute progress default. The hard
+     watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
+     default) instead of the total plus the progress timeout (TIKA-5081).
+
    * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
      tk:chunks to a Qdrant collection as points, with one named vector per inference
      binding, through the Qdrant REST API (TIKA-XXXX).
@@ -802,11 +808,6 @@ Release 4.2.0 - 10/25/2026
      with the reason (TIKA-4994).
 
   SERVER, PIPES AND OPERATIONS
-
-   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
-     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
-     parse is killed at the total instead of at the 2 minute progress default; the hard
-     watchdog fires no later than twice the total (TIKA-5081).
 
    * The file-system emitter can gzip its output ("compression": "GZIP"); tika-eval reads
      .json.gz extracts and measures them uncompressed (TIKA-4989).

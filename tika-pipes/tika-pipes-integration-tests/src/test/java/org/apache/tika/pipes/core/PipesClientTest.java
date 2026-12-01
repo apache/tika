@@ -42,6 +42,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -348,6 +350,48 @@ public class PipesClientTest {
         PipesResult result = processShared(checkpointedSleepDoc, parseContext);
         assertEquals(PipesResult.RESULT_STATUS.PARSE_SUCCESS, result.status(),
                 "A 6s checkpointing wait must not trip a 3000ms progress timeout");
+    }
+
+    /**
+     * TIKA-5081: a parse that keeps reporting progress past its total is killed at
+     * total + pipes.timeoutGraceMillis, not at a multiple of either timeout.
+     */
+    @Test
+    public void testHardWatchdogFiresAtTotalPlusGrace(@TempDir Path tmp) throws Exception {
+        Path inputDir = tmp.resolve("input");
+        Files.createDirectories(inputDir);
+        String testFile = "mock-checkpointed-sleep-30s.xml";
+        Files.writeString(inputDir.resolve(testFile), "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>" +
+                "<mock>" +
+                "<write element=\"p\">main_content</write>" +
+                "<checkpointedSleep millis=\"30000\" intervalMillis=\"100\"/>" +
+                "</mock>", StandardCharsets.UTF_8);
+
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(tmp, inputDir, tmp.resolve("output"));
+        // the fork reads the grace from the config file
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = (ObjectNode) mapper.readTree(tikaConfigPath.toFile());
+        ObjectNode pipes = root.has("pipes") ? (ObjectNode) root.get("pipes") : root.putObject("pipes");
+        pipes.put("timeoutGraceMillis", 8000);
+        mapper.writeValue(tikaConfigPath.toFile(), root);
+        PipesConfig pipesConfig = PipesConfig.load(TikaJsonConfig.load(tikaConfigPath));
+
+        try (PipesClient pipesClient = new PipesClient(pipesConfig, tikaConfigPath)) {
+            ParseContext parseContext = new ParseContext();
+            parseContext.set(TimeoutLimits.class, new TimeoutLimits(2000, 2000));
+
+            long start = System.nanoTime();
+            PipesResult result = pipesClient.process(
+                    new FetchEmitTuple(testFile, new FetchKey(fetcherName, testFile),
+                            new EmitKey(), new Metadata(), parseContext,
+                            FetchEmitTuple.ON_PARSE_EXCEPTION.SKIP));
+            long elapsed = (System.nanoTime() - start) / 1_000_000L;
+
+            assertEquals(PipesResult.RESULT_STATUS.TIMEOUT, result.status());
+            // total + grace = 10s; total + progress would be 4s, the sleep itself 30s
+            assertTrue(elapsed >= 9500, "killed before total + grace: " + elapsed + "ms");
+            assertTrue(elapsed < 25000, "not killed by the hard watchdog: " + elapsed + "ms");
+        }
     }
 
     @Test
@@ -1032,8 +1076,10 @@ public class PipesClientTest {
         TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
         PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
 
+        pipesConfig.setTimeoutGraceMillis(400);
+
         ParseContext parseContext = new ParseContext();
-        // clientBackstopMillis = total + 2*progress = 1000 + 2*400 = 1800ms
+        // clientBackstopMillis = total + 2*grace = 1000 + 2*400 = 1800ms
         parseContext.set(TimeoutLimits.class, new TimeoutLimits(1000, 400));
 
         try (ChattyNeverFinishingServerManager fakeServerManager = new ChattyNeverFinishingServerManager();

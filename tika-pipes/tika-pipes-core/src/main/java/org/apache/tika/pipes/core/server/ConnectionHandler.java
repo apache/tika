@@ -409,7 +409,7 @@ public class ConnectionHandler implements Runnable, Closeable {
             }
 
             // Check timeouts
-            if (checkTotalTimeout(startNanos, totalTaskTimeoutMillis, progressTimeoutMillis, fetchEmitTuple.getId())) {
+            if (checkTotalTimeout(startNanos, totalTaskTimeoutMillis, pipesConfig.getTimeoutGraceMillis(), fetchEmitTuple.getId())) {
                 return;
             }
             if (checkProgressTimeout(parseTimeout, progressTimeoutMillis, fetchEmitTuple.getId())) {
@@ -419,17 +419,17 @@ public class ConnectionHandler implements Runnable, Closeable {
     }
 
     /**
-     * Fires at {@code totalTaskTimeoutMillis + progressTimeoutMillis}, not at the deadline
+     * Fires at {@code totalTaskTimeoutMillis + pipes.timeoutGraceMillis}, not at the deadline
      * itself: the cooperative deadline path (skip remaining embedded docs, emit a
      * PARTIAL_TIMEOUT result) only starts once ParseTimeout's identically-anchored deadline
      * is reached, so killing the JVM at that instant would leave the wind-down no time to
      * run. The grace window stays bounded: {@link #checkProgressTimeout} still fires
      * independently, so a wind-down that hangs is caught via the stall path instead.
      */
-    private boolean checkTotalTimeout(long startNanos, long totalTaskTimeoutMillis, long progressTimeoutMillis, String id) {
+    private boolean checkTotalTimeout(long startNanos, long totalTaskTimeoutMillis, long graceMillis, String id) {
         long elapsed = (System.nanoTime() - startNanos) / 1_000_000L;
-        long graceDeadline = (totalTaskTimeoutMillis >= Long.MAX_VALUE - progressTimeoutMillis)
-                ? Long.MAX_VALUE : totalTaskTimeoutMillis + progressTimeoutMillis;
+        long graceDeadline = (totalTaskTimeoutMillis >= Long.MAX_VALUE - graceMillis)
+                ? Long.MAX_VALUE : totalTaskTimeoutMillis + graceMillis;
         if (elapsed > graceDeadline) {
             handleCrash(PipesMessageType.TIMEOUT, id,
                     new RuntimeException("Server-side total task timeout after " + elapsed + "ms (limit: " + totalTaskTimeoutMillis + "ms)"));

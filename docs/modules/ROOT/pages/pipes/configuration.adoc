@@ -143,6 +143,10 @@ See also xref:pipes/timeouts.adoc[Timeouts] for the full timeout model.
 |`60000`
 |Socket read timeout (ms) applied to a freshly-connected fork until it completes its READY handshake, after which `socketTimeoutMillis` takes over. Raise it if plugin loading in the fork is slow. It does *not* bound how long the parent waits for the fork to connect in the first place — that wait is fixed at 60 s.
 
+|`timeoutGraceMillis`
+|`5000`
+|How long (ms) past `totalTaskTimeoutMillis` a task may run before its fork is killed. It gives a parse that reached the deadline time to wind down and emit a partial result. See xref:pipes/timeouts.adoc[Timeouts].
+
 |`maxTotalTaskTimeoutMillis`
 |`3600000`
 |Ceiling for *request-supplied* timeout limits, on top of the operator's own: a per-request `timeout-limits` override can never raise `totalTaskTimeoutMillis` or `progressTimeoutMillis` above the operator's value or this one (values over are clamped with a warning). Limits set in the server's own `parse-context` — or in a preset a request selects — are trusted and not subject to this cap.
