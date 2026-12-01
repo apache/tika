@@ -16,6 +16,7 @@
  */
 package org.apache.tika.parser.microsoft.rtf;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -166,13 +167,18 @@ class RTFEmbObjHandler {
         if (len < 0) {
             throw new TikaException("Requesting I read < 0 bytes ?!");
         }
-        if (len > memoryLimitInKb * 1024) {
-            throw new TikaMemoryLimitException(len, (memoryLimitInKb * 1024));
+        // len is declared by the document: use it to decline, never to allocate
+        long limit = memoryLimitInKb * 1024L;
+        // negative means no limit, as in RTFObjDataParser
+        if (memoryLimitInKb > -1 && os.size() + (long) len > limit) {
+            // consume the payload so it isn't parsed as RTF
+            IOUtils.skip(is, len);
+            throw new TikaMemoryLimitException(os.size() + (long) len, limit);
         }
-
-        byte[] bytes = new byte[len];
-        IOUtils.readFully(is, bytes);
-        os.write(bytes);
+        long copied = IOUtils.copyLarge(is, os, 0, len);
+        if (copied < len) {
+            throw new EOFException("\\bin" + len + " payload truncated after " + copied + " bytes");
+        }
     }
 
     /**

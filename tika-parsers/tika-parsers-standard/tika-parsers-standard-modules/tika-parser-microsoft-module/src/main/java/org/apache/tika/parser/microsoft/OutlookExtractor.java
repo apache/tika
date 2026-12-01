@@ -80,6 +80,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.RTFMetadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.html.JSoupParser;
 import org.apache.tika.parser.microsoft.msg.ExtendedMetadataExtractor;
@@ -100,6 +101,15 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
     public enum BODY_TYPES_PROCESSED {
         HTML, RTF, TEXT;
     }
+
+    /**
+     * Values of PidTagNativeBody (MS-OXCMSG 2.2.1.56.2), in wire order.
+     */
+    public enum NATIVE_BODY {
+        UNDEFINED, TEXT, RTF, HTML, CLEAR_SIGNED;
+    }
+
+    private static final int NATIVE_BODY_ID = 0x1016;
 
     private static final Metadata EMPTY_METADATA = new Metadata();
     private static final MAPIProperty[] LITERAL_TIME_MAPI_PROPERTIES = new MAPIProperty[] {
@@ -293,6 +303,7 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
             }
         }
 
+        handleNativeBody(msg);
         Set<String> contentIdNames = new HashSet<>();
         handleBodyChunks(htmlChunk, rtfChunk, textChunk, xhtml, contentIdNames);
 
@@ -575,6 +586,10 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
     private void handleBodyChunks(Chunk htmlChunk, Chunk rtfChunk, Chunk textChunk,
                                   XHTMLContentHandler xhtml, Set<String> contentIdNames)
             throws SAXException, IOException, TikaException {
+        if (officeParserConfig.isExtractAllAlternativesFromMSG()) {
+            extractAllAlternatives(htmlChunk, rtfChunk, textChunk, xhtml, contentIdNames);
+            return;
+        }
         // Priority: a) HTML chunk, b) HTML extracted from RTF, c) raw RTF, d) text
         if (htmlChunk != null) {
             byte[] data = getValue(htmlChunk);
@@ -592,11 +607,20 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
                         new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
                                 chunk.getValue());
                 byte[] rtfData = rtf.getData();
-                // Try to extract encapsulated HTML + embedded objects in one pass
+                // Encapsulated HTML, and with it the body's embedded objects
                 RTFHtmlDecapsulator decapsulator =
                         new RTFHtmlDecapsulator(xhtml, parseContext,
                                 officeParserConfig.getRtfEmbeddedMaxBytesInKb());
-                String html = decapsulator.extract(rtfData);
+                String html = null;
+                try {
+                    html = decapsulator.extract(rtfData);
+                } catch (IOException e) {
+                    // the RTF parser below is more lenient; let it try
+                    EmbeddedDocumentUtil.recordException(e, parentMetadata, parseContext);
+                }
+                for (Exception warning : decapsulator.getWarnings()) {
+                    EmbeddedDocumentUtil.recordException(warning, parentMetadata, parseContext);
+                }
                 if (html != null) {
                     parseHtmlString(html, xhtml, contentIdNames);
                     parentMetadata.add(MAPI.BODY_TYPES_PROCESSED,
@@ -626,6 +650,65 @@ public class OutlookExtractor extends AbstractPOIFSExtractor {
             xhtml.element("p", s);
             extractContentIdNamesFromText(s, contentIdNames);
             parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.TEXT.name());
+        }
+    }
+
+    // Each body goes out as an embedded document, as the RFC822 parser does for alternatives.
+    private void extractAllAlternatives(Chunk htmlChunk, Chunk rtfChunk, Chunk textChunk,
+                                        XHTMLContentHandler xhtml, Set<String> contentIdNames)
+            throws SAXException, IOException, TikaException {
+        byte[] html = htmlChunk == null ? null : getValue(htmlChunk);
+        if (html != null) {
+            handleEmbeddedResource(TikaInputStream.get(html), "html-body", null,
+                    MediaType.TEXT_HTML.toString(), xhtml, true);
+            extractContentIdNames(html, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.HTML.name());
+        }
+        byte[] compressedRtf = rtfChunk == null ? null : ((ByteChunk) rtfChunk).getValue();
+        //avoid buffer underflow TIKA-2530
+        if (compressedRtf != null && compressedRtf.length > 0) {
+            byte[] rtf = new MAPIRtfAttribute(MAPIProperty.RTF_COMPRESSED, Types.BINARY.getId(),
+                    compressedRtf).getData();
+            Metadata rtfMetadata = Metadata.newInstance(context);
+            handleEmbeddedResource(TikaInputStream.get(rtf), rtfMetadata, "rtf-body", null, null,
+                    "application/rtf", xhtml, true);
+            extractContentIdNames(rtf, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.RTF.name());
+            String encapsulated = rtfMetadata.get(RTFMetadata.CONTAINS_ENCAPSULATED_HTML);
+            if (encapsulated != null) {
+                parentMetadata.set(RTFMetadata.CONTAINS_ENCAPSULATED_HTML, encapsulated);
+            }
+        }
+        if (textChunk != null) {
+            String text = ((StringChunk) textChunk).getValue();
+            handleEmbeddedResource(TikaInputStream.get(text.getBytes(UTF_8)), "text-body", null,
+                    "text/plain; charset=UTF-8", xhtml, true);
+            extractContentIdNamesFromText(text, contentIdNames);
+            parentMetadata.add(MAPI.BODY_TYPES_PROCESSED, BODY_TYPES_PROCESSED.TEXT.name());
+        }
+    }
+
+    // Reported only: never used to choose which body is extracted.
+    private void handleNativeBody(MAPIMessage msg) {
+        Map<MAPIProperty, List<PropertyValue>> props = msg.getMainChunks().getProperties();
+        if (props == null) {
+            return;
+        }
+        for (Map.Entry<MAPIProperty, List<PropertyValue>> e : props.entrySet()) {
+            // POI has no constant for PidTagNativeBody
+            if (e.getKey().id != NATIVE_BODY_ID || e.getValue() == null) {
+                continue;
+            }
+            for (PropertyValue v : e.getValue()) {
+                if (v instanceof PropertyValue.LongPropertyValue) {
+                    int val = ((PropertyValue.LongPropertyValue) v).getValue();
+                    NATIVE_BODY[] types = NATIVE_BODY.values();
+                    parentMetadata.set(MAPI.NATIVE_BODY,
+                            val >= 0 && val < types.length ? types[val].name() :
+                                    Integer.toString(val));
+                    return;
+                }
+            }
         }
     }
 

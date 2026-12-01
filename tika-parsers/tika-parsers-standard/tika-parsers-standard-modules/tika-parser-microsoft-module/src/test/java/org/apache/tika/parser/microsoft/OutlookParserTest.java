@@ -16,12 +16,22 @@
  */
 package org.apache.tika.parser.microsoft;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.StringWriter;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -31,10 +41,14 @@ import javax.xml.transform.sax.SAXTransformerFactory;
 import javax.xml.transform.sax.TransformerHandler;
 import javax.xml.transform.stream.StreamResult;
 
+import org.apache.poi.poifs.filesystem.DirectoryNode;
+import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.ContentHandler;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.config.loader.TikaLoader;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.MAPI;
@@ -43,6 +57,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.RTFMetadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.Parser;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.BodyContentHandler;
 import org.apache.tika.utils.XMLReaderUtils;
@@ -443,4 +458,84 @@ public class OutlookParserTest extends TikaTest {
         }
     }
 
+    @Test
+    public void testNativeBodyIsMetadataOnly() throws Exception {
+        //TIKA-5076: declares RTF as native; each body has different text
+        Metadata metadata = new Metadata();
+        String content = getText("testMSG_nativeBodyRtf.msg", metadata);
+        assertEquals("RTF", metadata.get(MAPI.NATIVE_BODY));
+        assertArrayEquals(new String[]{"HTML"}, metadata.getValues(MAPI.BODY_TYPES_PROCESSED));
+        assertContains("Native HTML body", content);
+        assertNotContained("Converted RTF body", content);
+
+        assertNull(getXML("test-outlook.msg").metadata.get(MAPI.NATIVE_BODY));
+    }
+
+    @Test
+    public void testExtractAllAlternatives() throws Exception {
+        Parser parser = TikaLoader.load(getConfigPath(OutlookParserTest.class,
+                "tika-config-extract-all-alternatives-msg.json")).loadAutoDetectParser();
+        List<Metadata> metadataList = getRecursiveMetadata("testMSG_nativeBodyRtf.msg", parser);
+        assertEquals(4, metadataList.size());
+        assertArrayEquals(new String[]{"HTML", "RTF", "TEXT"},
+                metadataList.get(0).getValues(MAPI.BODY_TYPES_PROCESSED));
+        //each body is its own embedded document, none inline
+        String[][] expected = {{"html-body", "Native HTML body"}, {"rtf-body", "Converted RTF body"},
+                {"text-body", "Original plain body"}};
+        for (String[] e : expected) {
+            assertNotContained(e[1], metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        }
+        for (int i = 0; i < expected.length; i++) {
+            Metadata body = metadataList.get(i + 1);
+            assertEquals(expected[i][0], body.get(TikaCoreProperties.RESOURCE_NAME_KEY));
+            assertContains(expected[i][1], body.get(TikaCoreProperties.TIKA_CONTENT));
+        }
+    }
+
+    @Test
+    public void testRtfBodyObjectsAreExtractedOnce(@TempDir Path tmp) throws Exception {
+        String pict = "{\\pict\\pngblip 89504e470d0a1a0a}";
+        // encapsulated HTML: the decapsulator extracts the pict
+        List<Metadata> metadataList = getRecursiveMetadata(msgWithRtfBody(tmp,
+                "{\\rtf1\\ansi\\fromhtml1 {\\*\\htmltag <p>hello html</p>}" + pict + "}"), true);
+        assertEquals(2, metadataList.size());
+        assertEquals("true", metadataList.get(0).get(RTFMetadata.CONTAINS_ENCAPSULATED_HTML));
+        assertContains("hello html", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+
+        // \fromhtml but no HTML, and plain RTF: the RTF parser extracts it, and only it
+        for (String rtf : new String[]{
+                "{\\rtf1\\ansi\\fromhtml1 \\pard hello rtf\\par " + pict + "}",
+                "{\\rtf1\\ansi\\pard hello rtf\\par " + pict + "}"}) {
+            metadataList = getRecursiveMetadata(msgWithRtfBody(tmp, rtf), true);
+            assertEquals(2, metadataList.size(), rtf);
+            assertEquals("false",
+                    metadataList.get(0).get(RTFMetadata.CONTAINS_ENCAPSULATED_HTML));
+            assertContains("hello rtf", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        }
+    }
+
+    /** testMSG.msg with its compressed-RTF body replaced by the given RTF. */
+    private Path msgWithRtfBody(Path dir, String rtf) throws Exception {
+        byte[] raw = rtf.getBytes(StandardCharsets.US_ASCII);
+        // LZFu using literals only: a zero flag byte before every 8 bytes
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (int i = 0; i < raw.length; i += 8) {
+            body.write(0);
+            body.write(raw, i, Math.min(8, raw.length - i));
+        }
+        ByteBuffer bb = ByteBuffer.allocate(16 + body.size()).order(ByteOrder.LITTLE_ENDIAN);
+        bb.putInt(body.size() + 12).putInt(raw.length).putInt(0x75465A4C).putInt(0);
+        bb.put(body.toByteArray());
+
+        Path msg = Files.createTempFile(dir, "rtf-body", ".msg");
+        try (InputStream is = getResourceAsStream("/test-documents/testMSG.msg");
+                POIFSFileSystem fs = new POIFSFileSystem(is);
+                OutputStream os = Files.newOutputStream(msg)) {
+            DirectoryNode root = fs.getRoot();
+            root.getEntry("__substg1.0_10090102").delete();
+            root.createDocument("__substg1.0_10090102", new ByteArrayInputStream(bb.array()));
+            fs.writeFilesystem(os);
+        }
+        return msg;
+    }
 }

@@ -23,13 +23,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.pipes.core.config.DefaultPluginsDir;
 import org.apache.tika.server.core.resource.MetadataResource;
 
 public class TikaServerProcessTest {
@@ -48,6 +53,25 @@ public class TikaServerProcessTest {
         assertEquals(5000, TikaServerProcess.maxInFlightRequestBytes(config, 3));
         config.setMaxInFlightRequestBytes(-1);
         assertTrue(TikaServerProcess.maxInFlightRequestBytes(config, 3) < 0);
+    }
+
+    @Test
+    public void extraPluginRootsReachTheForkConfig(@TempDir Path tmp) throws Exception {
+        Path extra = Files.createDirectories(tmp.resolve("extra-plugins"));
+        String before = System.getProperty(DefaultPluginsDir.EXTRA_ROOTS_PROPERTY);
+        System.setProperty(DefaultPluginsDir.EXTRA_ROOTS_PROPERTY, extra.toString());
+        try {
+            JsonNode roots = TikaServerProcess.createServerConfig(null, tmp, null, List.of())
+                    .getRootNode().get("plugin-roots");
+            assertEquals(2, roots.size());
+            assertEquals(extra.toAbsolutePath().toString(), roots.get(1).asText());
+        } finally {
+            if (before == null) {
+                System.clearProperty(DefaultPluginsDir.EXTRA_ROOTS_PROPERTY);
+            } else {
+                System.setProperty(DefaultPluginsDir.EXTRA_ROOTS_PROPERTY, before);
+            }
+        }
     }
 
     private static TikaServerConfig config(boolean allowPipes, String... endpoints) {
