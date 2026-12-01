@@ -71,6 +71,10 @@ Release 4.3.0 - ???
      watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
      default) instead of the total plus the progress timeout (TIKA-5081).
 
+   * Forked pipes JVMs default to the parent's own Java (java.home) instead of java on
+     the PATH, so tika-app, tika-server and PipesForkParser run from a bundled or jlink
+     runtime with no Java installed. pipes.javaPath still overrides (TIKA-5080).
+
    * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
      tk:chunks to a Qdrant collection as points, with one named vector per inference
      binding, through the Qdrant REST API (TIKA-XXXX).
@@ -175,12 +179,32 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * A \binN payload in an Outlook message's RTF body is read as binary rather than as
+     RTF, and a backslash before a digit or line break no longer fails the file.
+     Pictures and objects in a message's RTF body are extracted once, not twice
+     (TIKA-5084).
+
+   * RTF: a \binN payload over the embedded-object size limit is skipped rather than
+     parsed as text, and its declared length is no longer used to allocate (TIKA-5084).
+
+   * .msg files report the body format they declare as native in mapi:native-body
+     (PidTagNativeBody). It is metadata only: the body extracted is still the first of
+     html, rtf, text. OfficeParserConfig.extractAllAlternativesFromMSG (default false),
+     dropped in 4.0.0, is restored: every body present is extracted as its own
+     embedded document, as in 3.x (TIKA-5076).
+
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
      rich text and in a cell's own font. An xlsx inline string's phonetic reading now
      follows a space, as in shared strings, and is left out when phonetic runs are off
      (TIKA-5071).
 
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .ppt (TIKA-5072).
+
+   * A repeated \pict or \objdata in one group of an Outlook message's RTF body no
+     longer leaves a temp file and an open stream behind for each repeat (TIKA-5089).
+
+   * A tagged PDF paragraph with an artifact (a running header, a page number) drawn inside it
+     no longer gets a second space where the artifact was cut out (TIKA-5077).
    
    * Comic book archives in RAR, 7z and tar (.cbr, .cb7, .cbt; application/vnd.comicbook-rar,
      application/x-cb7, application/x-cbt, all new) have their first page in name order
@@ -646,6 +670,15 @@ Release 4.3.0 - ???
      (TIKA-5046).
 
   OTHER CHANGES
+
+   * Pipes plugin zips can be built from Maven Central: each plugin jar lists the jars its
+     zip holds, with checksums, and tika-plugin-maven-plugin:assemble fetches them and
+     writes the zip. The zips no longer carry classes/META-INF; a plugin's extensions.idx
+     is read from its jar in lib/ (TIKA-5079).
+
+   * The tika-server Docker images load pipes plugin zips from /tika-plugins. tika-server
+     adds the directories in the tika.plugins.extraRoots system property to its default
+     plugin-roots, and /async now gets the default plugin-roots as /pipes does (TIKA-5079).
 
    * The file-to-markdown-docker agent skill turns OCR off with an empty text-recognizers
      list and a server block (its tesseract-ocr-parser config failed to load since 4.2.0),

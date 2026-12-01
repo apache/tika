@@ -26,6 +26,7 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -65,6 +66,17 @@ public class TikaPipesConfigTest extends TikaTest {
         assertEquals(2500, loaded.getTimeoutGraceMillis());
         assertThrows(IllegalArgumentException.class,
                 () -> new PipesConfig().setTimeoutGraceMillis(-1));
+    }
+
+    @Test
+    void testJavaPathDefaultsToRunningJvm() {
+        PipesConfig config = new PipesConfig();
+        Path resolved = Paths.get(config.resolveJavaPath());
+        assertEquals(Paths.get(System.getProperty("java.home"), "bin"), resolved.getParent());
+        assertTrue(Files.isRegularFile(resolved), resolved.toString());
+
+        config.setJavaPath("/opt/jdk/bin/java");
+        assertEquals("/opt/jdk/bin/java", config.resolveJavaPath());
     }
 
     @Test

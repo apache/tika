@@ -24,9 +24,28 @@ package org.apache.tika.parser.microsoft.rtf.jflex;
 %unicode
 %type RTFToken
 %char
+%xstate BIN_DATA
+/* never throw java.lang.Error on malformed input */
+%scanerror java.io.IOException
 
 %{
     private final RTFToken token = new RTFToken();
+
+    // raw chars still owed to the current \binN
+    private int binRemaining;
+
+    // input ended before a \binN payload did
+    private boolean binTruncated;
+
+    /** True if the input ended inside a {@code \binN} payload. */
+    public boolean isBinTruncated() {
+        return binTruncated;
+    }
+
+    /** Offset of the current token in the input, in chars. */
+    public long getOffset() {
+        return yychar;
+    }
 
     /**
      * Returns the reusable token instance. Callers must copy data
@@ -93,7 +112,16 @@ package org.apache.tika.parser.microsoft.rtf.jflex;
         if (yycharat(len - 1) == ' ') {
             len--;
         }
-        int count = parseIntFromBuffer(4, len);
+        // saturate: a count past int range means "the rest of the input"
+        long parsed = 0;
+        for (int i = 4; i < len && parsed <= Integer.MAX_VALUE; i++) {
+            parsed = parsed * 10 + (yycharat(i) - '0');
+        }
+        int count = (int) Math.min(parsed, Integer.MAX_VALUE);
+        if (count > 0) {
+            binRemaining = count;
+            yybegin(BIN_DATA);
+        }
         token.set(RTFTokenType.BIN, null, count, true);
         return token;
     }
@@ -128,12 +156,19 @@ ControlWord = "\\" [a-zA-Z]+ " "?
 HexEscape = "\\'" [0-9a-fA-F]{2}
 UnicodeEscape = "\\u" "-"? [0-9]+ " "?
 BinControl = "\\bin" [0-9]+ " "?
-ControlSymbol = "\\" [^a-zA-Z0-9\r\n]
+ControlSymbol = "\\" [^a-zA-Z]
 GroupOpen = "{"
 GroupClose = "}"
 CrLf = \r\n | \r | \n
 
 %%
+
+/* \binN payload is raw: N chars that must not be tokenized as RTF */
+<BIN_DATA> {
+    [^]                  { if (--binRemaining <= 0) { yybegin(YYINITIAL); }
+                           token.setChar(RTFTokenType.BIN_DATA, yycharat(0)); return token; }
+    <<EOF>>              { binTruncated = true; token.reset(RTFTokenType.EOF); return token; }
+}
 
 /* Order matters: more specific rules first */
 
@@ -149,5 +184,8 @@ CrLf = \r\n | \r | \n
 
 /* Text: one char at a time. Uses yycharat(0) to avoid String allocation. */
 [^\\\{\}\r\n]            { token.setChar(RTFTokenType.TEXT, yycharat(0)); return token; }
+
+/* fallback: a lone backslash at EOF, or anything the rules above miss */
+[^]                      { }
 
 <<EOF>>                  { token.reset(RTFTokenType.EOF); return token; }
