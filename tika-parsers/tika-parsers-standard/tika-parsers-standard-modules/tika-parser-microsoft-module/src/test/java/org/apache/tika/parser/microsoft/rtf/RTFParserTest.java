@@ -588,4 +588,47 @@ public class RTFParserTest extends TikaTest {
         assertContains("<b><sup>h</sup></b></p>", xml);
         assertContains("<b><sup>i</sup></b>", xml);
     }
+
+    @Test
+    public void testBinOverMemoryLimitIsSkipped() throws Exception {
+        // a declined \bin payload must still be consumed, not parsed as text
+        RTFParser.Config config = new RTFParser.Config();
+        config.memoryLimitInKb = 1;
+        // binary that would close the pict and print if it were read as RTF
+        StringBuilder payload = new StringBuilder("}leaked\\par ");
+        while (payload.length() < 4096) {
+            payload.append('x');
+        }
+        String rtf = "{\\rtf1\\ansi\\pard {\\pict\\bin4096 " + payload + "}after\\par}";
+        try (TikaInputStream tis = TikaInputStream.get(
+                rtf.getBytes(StandardCharsets.US_ASCII))) {
+            String text = getText(tis, new RTFParser(config));
+            assertContains("after", text);
+            assertNotContained("leaked", text);
+        }
+    }
+
+    @Test
+    public void testBinWithNoMemoryLimit() throws Exception {
+        RTFParser.Config config = new RTFParser.Config();
+        config.memoryLimitInKb = -1;
+        String rtf = "{\\rtf1\\ansi\\pard {\\pict\\pngblip\\bin4 \u0089PNG}after\\par}";
+        List<Metadata> metadataList = getRecursiveMetadata(
+                TikaInputStream.get(rtf.getBytes(StandardCharsets.ISO_8859_1)),
+                new RTFParser(config), true);
+        assertEquals(2, metadataList.size());
+        assertEquals("4", metadataList.get(1).get(HttpHeaders.CONTENT_LENGTH));
+        assertNull(metadataList.get(0).get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+    }
+
+    @Test
+    public void testTruncatedBinIsRecorded() throws Exception {
+        String rtf = "{\\rtf1\\ansi\\pard before\\par {\\pict\\bin4096 xx";
+        List<Metadata> metadataList = getRecursiveMetadata(
+                TikaInputStream.get(rtf.getBytes(StandardCharsets.US_ASCII)),
+                new RTFParser(), true);
+        assertEquals(1, metadataList.size());
+        assertContains("before", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        assertContains("truncated", metadataList.get(0).get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+    }
 }

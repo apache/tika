@@ -173,6 +173,9 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * RTF: a \binN payload over the embedded-object size limit is skipped rather than
+     parsed as text, and its declared length is no longer used to allocate (TIKA-5084).
+     
    * .msg files report the body format they declare as native in mapi:native-body
      (PidTagNativeBody). It is metadata only: the body extracted is still the first of
      html, rtf, text. OfficeParserConfig.extractAllAlternativesFromMSG (default false),
