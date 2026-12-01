@@ -341,6 +341,64 @@ public class ConfigMergerTest {
     }
 
     @Test
+    public void testExtraPluginRootsFollowTheDefault() throws IOException {
+        ConfigOverrides overrides = ConfigOverrides.builder()
+                .setPluginRoots("default-plugins")
+                .addPluginRoot("extra-plugins")
+                .build();
+
+        ConfigMerger.MergeResult result = ConfigMerger.mergeOrCreate(null, overrides);
+        JsonNode root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals(2, root.get("plugin-roots").size());
+        assertEquals("default-plugins", root.get("plugin-roots").get(0).asText());
+        assertEquals("extra-plugins", root.get("plugin-roots").get(1).asText());
+        Files.deleteIfExists(result.configPath());
+
+        // a config's own plugin-roots replaces the default and the extras alike
+        Path existingPath = tempDir.resolve("config-with-roots.json");
+        Files.writeString(existingPath, "{ \"plugin-roots\": \"mine\" }");
+        result = ConfigMerger.mergeOrCreate(existingPath, overrides);
+        root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals("mine", root.get("plugin-roots").asText());
+        Files.deleteIfExists(result.configPath());
+    }
+
+    @Test
+    public void testExtraPluginRootsAloneAndRepeated() throws IOException {
+        ConfigMerger.MergeResult result = ConfigMerger.mergeOrCreate(null,
+                ConfigOverrides.builder().addPluginRoot("extra-plugins").build());
+        JsonNode root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals("extra-plugins", root.get("plugin-roots").asText());
+        Files.deleteIfExists(result.configPath());
+
+        // an extra that repeats the default would load every plugin in it twice
+        result = ConfigMerger.mergeOrCreate(null, ConfigOverrides.builder()
+                .setPluginRoots("plugins").addPluginRoot("plugins").addPluginRoot("more")
+                .build());
+        root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals(2, root.get("plugin-roots").size());
+        assertEquals("plugins", root.get("plugin-roots").get(0).asText());
+        assertEquals("more", root.get("plugin-roots").get(1).asText());
+        Files.deleteIfExists(result.configPath());
+    }
+
+    @Test
+    public void testOnlyExtraRootsMissingFromPluginRootsAreReported() throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        String a = tempDir.resolve("a").toString();
+        String b = tempDir.resolve("b").toString();
+        List<String> extras = List.of(a, b);
+
+        assertEquals(List.of(), ConfigMerger.unusedExtraRoots(
+                mapper.readTree(mapper.writeValueAsString(List.of("plugins", b, a + "/."))),
+                extras));
+        assertEquals(List.of(b), ConfigMerger.unusedExtraRoots(
+                mapper.readTree(mapper.writeValueAsString(a)), extras));
+        assertEquals(extras, ConfigMerger.unusedExtraRoots(
+                mapper.readTree("\"user-plugins\""), extras));
+    }
+
+    @Test
     public void testPluginRootsNotOverriddenIfExists() throws IOException {
         // Create config with existing plugin-roots
         String existingConfig = """
