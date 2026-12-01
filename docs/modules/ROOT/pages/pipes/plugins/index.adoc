@@ -30,8 +30,8 @@ Many plugins implement more than one (e.g., the S3 plugin provides fetcher, emit
 == Getting the plugin zips
 
 Tika loads a plugin from a zip in a xref:pipes/plugins/writing-a-plugin.adoc#plugin-roots[`plugin-roots`]
-directory. The `tika-app` and `tika-server` distributions carry the zips in `plugins/`, and
-they are on the https://tika.apache.org/download.html[Apache download page]. They are not on
+directory. The `tika-app` and `tika-server` distributions carry only `tika-pipes-file-system` in
+`plugins/`; every zip is on the https://tika.apache.org/download.html[Apache download page]. They are not on
 Maven Central: a zip is mostly third-party jars that Central already has.
 
 From 4.3.0 a build gets the zips through Maven instead. Each plugin jar on Central lists the
@@ -67,8 +67,9 @@ not components: `tika-pipes-s3` holds the S3 fetcher, emitter and iterator (see 
 below). The plugin version defaults to the Maven plugin's own version, and the library versions
 come from the plugin jar, so none of them depends on your project's dependency management.
 
-`<outputDirectory>` changes where the zips go, and `<tikaVersion>` builds the zips of a
-different release than the Maven plugin's own. A plugin of your own is named in full,
+`<outputDirectory>` changes where the zips go, and `<tikaVersion>` (`-Dtika.plugins.version`)
+builds the zips of a different release than the Maven plugin's own. The goals need Maven 3.9
+or later. A plugin of your own is named in full,
 `groupId:artifactId:version`, and needs a jar built with the
 xref:pipes/plugins/writing-a-plugin.adoc#_the_lib_list_and_the_zip[`lib-manifest` goal].
 
@@ -82,7 +83,10 @@ mvn org.apache.tika:tika-plugin-maven-plugin:{tika-version}:assemble \
 ----
 
 Every jar comes through Maven, so a repository manager caches it, and the build fails if a
-released jar does not match the checksum in the plugin jar.
+released jar does not match the checksum in the plugin jar. The plugin jar itself is the root
+of trust: it is fetched under Maven's own checksum policy, which `-C` (`--strict-checksums`)
+makes a failure rather than a warning. A snapshot is not checked, and a released plugin whose
+list names one is rejected.
 
 For the tika-server Docker images, see
 xref:using-tika/docker.adoc#_pipes_plugins[Docker: Pipes plugins].
@@ -92,6 +96,8 @@ xref:using-tika/docker.adoc#_pipes_plugins[Docker: Pipes plugins].
 There is no Gradle plugin, and none is needed: the list in the plugin jar is exact, so a build
 script fetches each line as a single artifact and zips the result. Each line of
 `META-INF/tika/plugin-lib.txt` is `groupId:artifactId:extension[:classifier]:version sha256`.
+Lines that start with `#` are not jars; the first, `# tika-plugin-lib 1`, is the format version,
+and a reader should stop at a number it does not know.
 
 [source,groovy,subs="+attributes"]
 ----
@@ -148,7 +154,7 @@ tasks.register('tikaPlugins') {
 
 `gradle tikaPlugins` writes the zips to `build/tika-plugins`. They hold the same files as the
 Maven-built zips but are not byte-for-byte the same file, so they do not match the `.sha512` of
-the zips on the download page; the Maven-built ones are meant to.
+the zips on the download page.
 
 == Plugin / Interface Matrix
 

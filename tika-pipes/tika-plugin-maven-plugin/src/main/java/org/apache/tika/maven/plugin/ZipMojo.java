@@ -44,7 +44,7 @@ public class ZipMojo extends AbstractPluginZipMojo {
      * The zip is not attached to the project, so {@code install} and {@code deploy} skip it;
      * this is for modules of the same build that depend on the zip.
      */
-    @Parameter(property = "tika.plugin.installZip", defaultValue = "false")
+    @Parameter(property = "tika.plugins.installZip", defaultValue = "false")
     private boolean installZip;
 
     @Override

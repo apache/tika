@@ -252,6 +252,9 @@ scope -- do not.
 </plugin>
 ----
 
+Maven runs the jar goal before `zip` because the packaging binds it first; if your pom also
+configures `maven-jar-plugin`, declare it above this plugin.
+
 `target/my-pipes-plugin-1.0.0.zip` has this layout:
 
 ----

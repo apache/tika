@@ -22,8 +22,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -250,15 +252,25 @@ public class ConfigMerger {
         }
 
         // Apply plugin roots if not already set
-        if (overrides.getPluginRoots() != null && DefaultPluginsDir.needsDefault(root.get("plugin-roots"))) {
-            if (overrides.getExtraPluginRoots().isEmpty()) {
-                root.put("plugin-roots", overrides.getPluginRoots());
+        Set<String> defaultRoots = new LinkedHashSet<>();
+        if (overrides.getPluginRoots() != null) {
+            defaultRoots.add(overrides.getPluginRoots());
+        }
+        defaultRoots.addAll(overrides.getExtraPluginRoots());
+        if (!defaultRoots.isEmpty()) {
+            if (!DefaultPluginsDir.needsDefault(root.get("plugin-roots"))) {
+                if (!overrides.getExtraPluginRoots().isEmpty()) {
+                    LOG.warn("the config sets plugin-roots {}, which replaces the defaults: "
+                                    + "plugins in {} load only if plugin-roots names them",
+                            root.get("plugin-roots"), overrides.getExtraPluginRoots());
+                }
+            } else if (defaultRoots.size() == 1) {
+                root.put("plugin-roots", defaultRoots.iterator().next());
             } else {
                 ArrayNode roots = root.putArray("plugin-roots");
-                roots.add(overrides.getPluginRoots());
-                overrides.getExtraPluginRoots().forEach(roots::add);
+                defaultRoots.forEach(roots::add);
             }
-            LOG.debug("Set plugin-roots: {}", root.get("plugin-roots"));
+            LOG.debug("plugin-roots: {}", root.get("plugin-roots"));
         }
 
         // Apply timeout limits to parse-context section

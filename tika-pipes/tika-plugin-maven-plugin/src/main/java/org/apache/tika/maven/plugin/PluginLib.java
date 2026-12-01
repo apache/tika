@@ -29,11 +29,18 @@ import java.util.regex.Pattern;
 /**
  * The list of jars that belong in a plugin's {@code lib/}, carried inside the plugin jar.
  * One line per jar: {@code groupId:artifactId:extension[:classifier]:version sha256}.
- * The plugin's own jar is not listed.
+ * The plugin's own jar is not listed. The first line is {@code # tika-plugin-lib <version>}.
  */
-public final class PluginLib {
+final class PluginLib {
 
-    public static final String PATH = "META-INF/tika/plugin-lib.txt";
+    static final String PATH = "META-INF/tika/plugin-lib.txt";
+
+    /**
+     * Format version, written as the first line. A reader skips other {@code #} lines, so a
+     * later version may add those; anything else it adds needs a higher number.
+     */
+    static final int VERSION = 1;
+    static final String VERSION_PREFIX = "# tika-plugin-lib ";
 
     private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9._+-]+");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
@@ -41,10 +48,10 @@ public final class PluginLib {
     private PluginLib() {
     }
 
-    public record Entry(String groupId, String artifactId, String extension, String classifier,
+    record Entry(String groupId, String artifactId, String extension, String classifier,
                         String version, String sha256) {
 
-        public Entry {
+        Entry {
             classifier = classifier == null ? "" : classifier;
             requireSegment("groupId", groupId);
             requireSegment("artifactId", artifactId);
@@ -58,34 +65,36 @@ public final class PluginLib {
             }
         }
 
-        public String coordinates() {
+        String coordinates() {
             return groupId + ":" + artifactId + ":" + extension
                     + (classifier.isEmpty() ? "" : ":" + classifier) + ":" + version;
         }
 
-        public String fileName() {
+        String fileName() {
             return libFileName(artifactId, version, classifier, extension);
         }
 
-        public boolean isSnapshot() {
+        boolean isSnapshot() {
             return version.endsWith("-SNAPSHOT");
         }
     }
 
-    public static String libFileName(String artifactId, String version, String classifier,
+    static String libFileName(String artifactId, String version, String classifier,
                                      String extension) {
-        return artifactId + "-" + version
-                + (classifier == null || classifier.isEmpty() ? "" : "-" + classifier)
+        return artifactId + "-" + version + (classifier.isEmpty() ? "" : "-" + classifier)
                 + "." + extension;
     }
 
-    public static List<Entry> parse(InputStream is) throws IOException {
+    static List<Entry> parse(InputStream is) throws IOException {
         List<Entry> entries = new ArrayList<>();
         BufferedReader reader =
                 new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
         String line;
         while ((line = reader.readLine()) != null) {
             line = line.strip();
+            if (line.startsWith(VERSION_PREFIX)) {
+                requireReadable(line);
+            }
             if (line.isEmpty() || line.startsWith("#")) {
                 continue;
             }
@@ -109,10 +118,11 @@ public final class PluginLib {
         return entries;
     }
 
-    public static String format(List<Entry> entries) {
+    static String format(List<Entry> entries) {
         List<Entry> sorted = new ArrayList<>(entries);
         sorted.sort(Comparator.comparing(Entry::coordinates));
         StringBuilder sb = new StringBuilder();
+        sb.append(VERSION_PREFIX).append(VERSION).append('\n');
         sb.append("# groupId:artifactId:extension[:classifier]:version sha256\n");
         for (Entry e : sorted) {
             sb.append(e.coordinates()).append(' ').append(e.sha256()).append('\n');
@@ -120,8 +130,27 @@ public final class PluginLib {
         return sb.toString();
     }
 
+    private static void requireReadable(String versionLine) throws IOException {
+        String version = versionLine.substring(VERSION_PREFIX.length()).strip();
+        boolean newer;
+        try {
+            newer = Integer.parseInt(version) > VERSION;
+        } catch (NumberFormatException e) {
+            throw new IOException("bad lib list version: " + versionLine, e);
+        }
+        if (newer) {
+            throw new IOException("lib list format " + version + " is newer than this "
+                    + "tika-plugin-maven-plugin reads (" + VERSION + "); use the "
+                    + "tika-plugin-maven-plugin version the plugin was built with");
+        }
+    }
+
+    static boolean isSegment(String value) {
+        return value != null && SEGMENT.matcher(value).matches();
+    }
+
     private static void requireSegment(String name, String value) {
-        if (value == null || !SEGMENT.matcher(value).matches()) {
+        if (!isSegment(value)) {
             throw new IllegalArgumentException("bad " + name + ": " + value);
         }
     }

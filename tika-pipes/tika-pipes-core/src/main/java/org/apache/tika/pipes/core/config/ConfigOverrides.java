@@ -404,8 +404,11 @@ public class ConfigOverrides {
         }
 
         /**
-         * Add a plugin root that goes in after {@link #setPluginRoots(String)}. Like it, used
-         * only when the config names no {@code plugin-roots} of its own.
+         * Add a default plugin root, after the one from {@link #setPluginRoots(String)} if
+         * that is set. Like it, used only when the config names no {@code plugin-roots}.
+         *
+         * @param pluginRoot the plugin root directory
+         * @return this builder
          */
         public Builder addPluginRoot(String pluginRoot) {
             this.extraPluginRoots.add(pluginRoot);

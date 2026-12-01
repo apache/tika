@@ -55,15 +55,15 @@ public final class DefaultPluginsDir {
     // tokens the example configs shown in the docs carry for plugin-roots
     private static final Set<String> PLACEHOLDERS = Set.of("PLUGINS_PATHS", "PLUGIN_ROOTS");
 
-    private DefaultPluginsDir() {
-    }
-
     /**
      * System property naming more default plugin roots, comma-separated: directories an
      * install sets aside for plugins added after the fact (the Docker image's
-     * {@code /tika-plugins}).
+     * {@code /tika-plugins}). Read by tika-server only.
      */
     public static final String EXTRA_ROOTS_PROPERTY = "tika.plugins.extraRoots";
+
+    private DefaultPluginsDir() {
+    }
 
     /**
      * @return the directories {@value #EXTRA_ROOTS_PROPERTY} names that exist, as absolute paths

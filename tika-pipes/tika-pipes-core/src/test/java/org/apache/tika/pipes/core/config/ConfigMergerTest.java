@@ -364,6 +364,25 @@ public class ConfigMergerTest {
     }
 
     @Test
+    public void testExtraPluginRootsAloneAndRepeated() throws IOException {
+        ConfigMerger.MergeResult result = ConfigMerger.mergeOrCreate(null,
+                ConfigOverrides.builder().addPluginRoot("extra-plugins").build());
+        JsonNode root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals("extra-plugins", root.get("plugin-roots").asText());
+        Files.deleteIfExists(result.configPath());
+
+        // an extra that repeats the default would load every plugin in it twice
+        result = ConfigMerger.mergeOrCreate(null, ConfigOverrides.builder()
+                .setPluginRoots("plugins").addPluginRoot("plugins").addPluginRoot("more")
+                .build());
+        root = new ObjectMapper().readTree(result.configPath().toFile());
+        assertEquals(2, root.get("plugin-roots").size());
+        assertEquals("plugins", root.get("plugin-roots").get(0).asText());
+        assertEquals("more", root.get("plugin-roots").get(1).asText());
+        Files.deleteIfExists(result.configPath());
+    }
+
+    @Test
     public void testPluginRootsNotOverriddenIfExists() throws IOException {
         // Create config with existing plugin-roots
         String existingConfig = """

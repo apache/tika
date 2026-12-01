@@ -76,7 +76,8 @@ public class ThreadSafeUnzipper {
             throw new IOException("cannot unzip " + source.getFileName() + ": plugin root "
                     + root + " is not writable by this process, and a plugin zip is "
                     + "unzipped beside itself. Make the directory writable, or unzip the "
-                    + "plugin into it yourself and remove the zip");
+                    + "plugin yourself into " + destination.getFileName() + "/ there and "
+                    + "remove the zip");
         }
 
         // Destination exists but has no completion marker. Possible causes:

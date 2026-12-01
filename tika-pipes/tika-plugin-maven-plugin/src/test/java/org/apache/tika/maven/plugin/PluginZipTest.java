@@ -63,8 +63,33 @@ public class PluginZipTest {
         assertEquals(text, PluginLib.format(parsed));
     }
 
+    // released jars carry this text: a change here breaks every assembler already published
+    @Test
+    public void libListFormatIsPinned() throws IOException {
+        String text = "# tika-plugin-lib 1\n"
+                + "# groupId:artifactId:extension[:classifier]:version sha256\n"
+                + "g:dep:jar:2.0 " + SHA + "\n"
+                + "g:dep:jar:tests:2.0 " + SHA + "\n";
+        List<PluginLib.Entry> entries = List.of(
+                new PluginLib.Entry("g", "dep", "jar", "tests", "2.0", SHA),
+                new PluginLib.Entry("g", "dep", "jar", "", "2.0", SHA));
+        assertEquals(text, PluginLib.format(entries));
+        assertEquals(List.of(entries.get(1), entries.get(0)), PluginLib.parse(
+                new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @Test
+    public void newerLibListFormatIsRejectedByName() {
+        byte[] bytes = ("# tika-plugin-lib 2\ng:dep:jar:2.0 " + SHA + " extra\n")
+                .getBytes(StandardCharsets.UTF_8);
+        IOException e = assertThrows(IOException.class,
+                () -> PluginLib.parse(new ByteArrayInputStream(bytes)));
+        assertTrue(e.getMessage().contains("newer"), e.getMessage());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
+            "# tika-plugin-lib one",
             "g:../../evil:jar:1.0 SHA",
             "g:a:jar:1.0/../x SHA",
             "g:a\\b:jar:1.0 SHA",
@@ -89,6 +114,55 @@ public class PluginZipTest {
                 && e.getMessage().contains(SHA), e.getMessage());
 
         PluginZip.verify(new PluginLib.Entry("g", "dep", "jar", "", "2.0-SNAPSHOT", SHA), jar);
+    }
+
+    @Test
+    public void libsAreCheckedAgainstTheList() throws IOException {
+        Path dep = Files.write(tmp.resolve("dep.jar"), new byte[]{1, 2, 3});
+        String sha = PluginZip.sha256(dep);
+
+        Path good = pluginJar("good.jar", "g:dep:jar:2.0 " + sha + "\n");
+        assertEquals(Map.of("dep-2.0.jar", dep), PluginZip.libs(good, "1.0", all(dep)));
+
+        Path tampered = pluginJar("tampered.jar", "g:dep:jar:2.0 " + SHA + "\n");
+        assertThrows(IOException.class, () -> PluginZip.libs(tampered, "1.0", all(dep)));
+
+        // same file name from two groups
+        Path twice = pluginJar("twice.jar",
+                "g:dep:jar:2.0 " + sha + "\nh:dep:jar:2.0 " + sha + "\n");
+        IOException e = assertThrows(IOException.class,
+                () -> PluginZip.libs(twice, "1.0", all(dep)));
+        assertTrue(e.getMessage().contains("dep-2.0.jar"), e.getMessage());
+
+        // a snapshot is not checked, so a release may not list one
+        Path snapshot = pluginJar("snapshot.jar", "g:dep:jar:2.0-SNAPSHOT " + SHA + "\n");
+        assertThrows(IOException.class, () -> PluginZip.libs(snapshot, "1.0", all(dep)));
+        assertEquals(Map.of("dep-2.0-SNAPSHOT.jar", dep),
+                PluginZip.libs(snapshot, "1.0-SNAPSHOT", all(dep)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "g:", ":a", "g::1.0", "g:a:1.0:x", "../a", "a/b", "g:a:1 0"})
+    public void badPluginSpecsAreRejected(String spec) {
+        assertThrows(IllegalArgumentException.class, () -> AssembleMojo.parseSpec(spec, "9"));
+    }
+
+    @Test
+    public void pluginSpecDefaultsGroupAndVersion() {
+        assertArrayEquals(new String[]{"org.apache.tika", "tika-pipes-s3", "9"},
+                AssembleMojo.parseSpec(" tika-pipes-s3 ", "9"));
+        assertArrayEquals(new String[]{"g", "a", "9"}, AssembleMojo.parseSpec("g:a", "9"));
+        assertArrayEquals(new String[]{"g", "a", "1.0"}, AssembleMojo.parseSpec("g:a:1.0", "9"));
+    }
+
+    @Test
+    public void failedWriteLeavesNoZip() throws IOException {
+        Path jar = pluginJar("p.jar", true);
+        Path zip = tmp.resolve("x.zip");
+        assertThrows(IOException.class, () -> PluginZip.write(jar, "p-1.0.jar",
+                Map.of("dep-2.0.jar", tmp.resolve("missing.jar")), zip));
+        assertTrue(Files.notExists(zip));
+        assertTrue(Files.notExists(tmp.resolve("x.zip.tmp")));
     }
 
     @Test
@@ -142,7 +216,6 @@ public class PluginZipTest {
         assertTrue(e.getMessage().contains(PluginLib.PATH), e.getMessage());
         assertThrows(IOException.class,
                 () -> PluginZip.write(jar, "p-1.0.jar", Map.of(), tmp.resolve("x.zip")));
-        assertTrue(Files.notExists(tmp.resolve("x.zip")));
     }
 
     @Test
@@ -152,14 +225,22 @@ public class PluginZipTest {
                 Map.of("p-1.0.jar", jar), tmp.resolve("x.zip")));
     }
 
+    private static PluginZip.Resolver<IOException> all(Path file) {
+        return entries -> entries.stream().map(e -> file).toList();
+    }
+
     private Path pluginJar(String name, boolean plugin) throws IOException {
+        return pluginJar(name, plugin ? "g:dep:jar:2.0 " + SHA + "\n" : null);
+    }
+
+    private Path pluginJar(String name, String libList) throws IOException {
         Path jar = tmp.resolve(name);
         Map<String, String> entries = new LinkedHashMap<>();
         entries.put("META-INF/LICENSE", "license");
         entries.put("META-INF/NOTICE", "notice");
-        if (plugin) {
+        if (libList != null) {
             entries.put("plugin.properties", "plugin.id=p\n");
-            entries.put(PluginLib.PATH, "g:dep:jar:2.0 " + SHA + "\n");
+            entries.put(PluginLib.PATH, libList);
         }
         try (OutputStream os = Files.newOutputStream(jar);
                 ZipOutputStream zos = new ZipOutputStream(os)) {

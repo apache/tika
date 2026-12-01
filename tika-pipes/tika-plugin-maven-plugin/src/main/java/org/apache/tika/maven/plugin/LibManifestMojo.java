@@ -65,9 +65,14 @@ public class LibManifestMojo extends AbstractMojo {
                     throw new MojoExecutionException(a + " is not packaged (" + file
                             + "); the lib list needs jars, so build through 'package'");
                 }
-                entries.add(new PluginLib.Entry(a.getGroupId(), a.getArtifactId(),
-                        a.getArtifactHandler().getExtension(), a.getClassifier(),
-                        a.getBaseVersion(), PluginZip.sha256(file.toPath())));
+                try {
+                    entries.add(new PluginLib.Entry(a.getGroupId(), a.getArtifactId(),
+                            a.getArtifactHandler().getExtension(), a.getClassifier(),
+                            a.getBaseVersion(), PluginZip.sha256(file.toPath())));
+                } catch (IllegalArgumentException e) {
+                    throw new MojoExecutionException(a + " cannot go in a lib list: "
+                            + e.getMessage());
+                }
             }
             Path out = outputDirectory.toPath().resolve(PluginLib.PATH);
             Files.createDirectories(out.getParent());

@@ -566,7 +566,7 @@ public class TikaServerProcess {
 
         if (addAsyncResource) {
             final AsyncResource localAsyncResource =
-                    new AsyncResource(tikaServerConfig.getConfigPathWithPresets());
+                    new AsyncResource(tikaServerConfig.getConfigPathWithDefaults());
             localAsyncResource.setMaxQueuePauseMillis(tikaServerConfig.getMaxQueuePauseMillis());
             Runtime
                     .getRuntime()
@@ -704,7 +704,8 @@ public class TikaServerProcess {
      * parsed results are returned through the socket connection.
      * <p>
      * If no config file is provided, a minimal default configuration will be created.
-     * The plugin-roots will default to a "plugins" directory at the same level as the server jar.
+     * The plugin-roots default to a "plugins" directory at the same level as the server jar,
+     * plus the directories {@link DefaultPluginsDir#EXTRA_ROOTS_PROPERTY} names.
      * <p>
      * A dedicated temp directory is created for input files, and a file-system-fetcher
      * is configured with basePath pointing to that directory. This ensures child processes
@@ -778,7 +779,7 @@ public class TikaServerProcess {
      * @param presets catalog presets activated on the command line or in TIKA_PRESETS
      * @return the merged config
      */
-    private static TikaJsonConfig createServerConfig(Path existingConfigPath,
+    static TikaJsonConfig createServerConfig(Path existingConfigPath,
                                                      Path inputTempDirectory,
                                                      Path unpackTempDirectory,
                                                      List<String> presets)
@@ -793,10 +794,8 @@ public class TikaServerProcess {
                 // Add fetcher for reading uploaded files from temp directory
                 .addFetcher(PipesParsingHelper.DEFAULT_FETCHER_ID, "file-system-fetcher", fetcherConfig)
                 // Use PASSBACK_ALL strategy - results returned through socket
-                .setEmitStrategy(EmitStrategy.PASSBACK_ALL)
-                // Set plugin roots
-                .setPluginRoots(DefaultPluginsDir.resolve(TikaServerProcess.class));
-        DefaultPluginsDir.extraRoots().forEach(builder::addPluginRoot);
+                .setEmitStrategy(EmitStrategy.PASSBACK_ALL);
+        TikaServerConfig.addDefaultPluginRoots(builder);
         presets.forEach(builder::addPreset);
 
         // Only set default pipes config if there's no existing config

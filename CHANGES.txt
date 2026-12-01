@@ -648,7 +648,7 @@ Release 4.3.0 - ???
 
    * The tika-server Docker images load pipes plugin zips from /tika-plugins. tika-server
      adds the directories in the tika.plugins.extraRoots system property to its default
-     plugin-roots (TIKA-5079).
+     plugin-roots, and /async now gets the default plugin-roots as /pipes does (TIKA-5079).
 
    * The file-to-markdown-docker agent skill turns OCR off with an empty text-recognizers
      list and a server block (its tesseract-ocr-parser config failed to load since 4.2.0),
