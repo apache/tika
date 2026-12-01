@@ -27,16 +27,53 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.metadata.XMP;
+import org.apache.tika.metadata.XMPDM;
+import org.apache.tika.parser.ParseContext;
 
 /**
  * Tests the parsing of native FLAC files.
  */
 public class FlacParserTest extends TikaTest {
+    /**
+     * Check basic parsing for the "same" contents as FLAC native
+     *  and FLAC-in-Ogg, plus native with some missing header fields
+     *  which get auto-calculated during parsing.
+     */
+    @Test
+    public void testRealFiles() throws Exception {
+        for (String filename : List.of(
+            "testFLAC.flac", "testFLAC.oga", "testFLAC_headerZeroSamples.flac"
+        )) {
+            Metadata metadata = new Metadata();
+            try (TikaInputStream tis = TikaInputStream.get(
+                    getResourceAsStream("/test-documents/" + filename))) {
+                new FlacParser().parse(tis, new DefaultHandler(), metadata,
+                        new ParseContext());
+            }
+
+            assertEquals("Test Artist", metadata.get(TikaCoreProperties.CREATOR));
+            assertEquals("Test Title", metadata.get(TikaCoreProperties.TITLE));
+            assertEquals("Test Album", metadata.get(XMPDM.ALBUM));
+            assertEquals("Test Artist", metadata.get(XMPDM.ARTIST));
+            assertEquals("FLAC", metadata.get(XMPDM.AUDIO_COMPRESSOR));
+            assertEquals("Stereo", metadata.get(XMPDM.AUDIO_CHANNEL_TYPE));
+            assertEquals("44100", metadata.get(XMPDM.AUDIO_SAMPLE_RATE));
+            assertEquals("Test Genre", metadata.get(XMPDM.GENRE));
+            assertEquals("Test Comment", metadata.get(XMPDM.LOG_COMMENT));
+            assertEquals("2010-01-26", metadata.get(XMPDM.RELEASE_DATE));
+            assertEquals("1", metadata.get(XMPDM.TRACK_NUMBER));
+            assertEquals("0.02", metadata.get(XMPDM.DURATION));
+            assertEquals("reference libFLAC 1.2.1 20070917", metadata.get(XMP.CREATOR_TOOL));
+        }
+    }
 
     /**
      * Cover art in a native PICTURE metadata block becomes an embedded

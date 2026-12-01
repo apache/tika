@@ -176,8 +176,8 @@ jobs:
       # Full reactor, not -pl ... -am: the e2e modules need tika-pipes-plugins zips, and a
       # zip-type dependency never matches a jar-packaging reactor module, so -am treats every
       # plugin zip as external and skips building those modules entirely. install (not verify)
-      # because the assembly sets attach=false (TIKA-4723) and an install-phase install-file is
-      # what puts each zip in the local repo. -Pfast (skipTests + rat/checkstyle/spotless
+      # because the zips are not attached (TIKA-4723): tika-plugin-maven-plugin:zip puts each
+      # one in the local repo at package. -Pfast (skipTests + rat/checkstyle/spotless
       # off) because the build job owns all of that; this job only needs the artifacts.
       - name: Install all modules (produces the plugin zips)
         run: mvn install -Pfast -pl :tika-annotation-processor -am -B -q && mvn clean install -Pfast -T1C -B "-Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn"

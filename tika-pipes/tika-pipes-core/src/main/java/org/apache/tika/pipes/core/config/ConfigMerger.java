@@ -19,11 +19,14 @@ package org.apache.tika.pipes.core.config;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -250,9 +253,27 @@ public class ConfigMerger {
         }
 
         // Apply plugin roots if not already set
-        if (overrides.getPluginRoots() != null && DefaultPluginsDir.needsDefault(root.get("plugin-roots"))) {
-            root.put("plugin-roots", overrides.getPluginRoots());
-            LOG.debug("Set plugin-roots: {}", overrides.getPluginRoots());
+        Set<String> defaultRoots = new LinkedHashSet<>();
+        if (overrides.getPluginRoots() != null) {
+            defaultRoots.add(overrides.getPluginRoots());
+        }
+        defaultRoots.addAll(overrides.getExtraPluginRoots());
+        if (!defaultRoots.isEmpty()) {
+            if (!DefaultPluginsDir.needsDefault(root.get("plugin-roots"))) {
+                List<String> unused = unusedExtraRoots(root.get("plugin-roots"),
+                        overrides.getExtraPluginRoots());
+                if (!unused.isEmpty()) {
+                    LOG.warn("the config sets plugin-roots {}, which replaces the defaults: "
+                                    + "plugins in {} load only if plugin-roots names them",
+                            root.get("plugin-roots"), unused);
+                }
+            } else if (defaultRoots.size() == 1) {
+                root.put("plugin-roots", defaultRoots.iterator().next());
+            } else {
+                ArrayNode roots = root.putArray("plugin-roots");
+                defaultRoots.forEach(roots::add);
+            }
+            LOG.debug("plugin-roots: {}", root.get("plugin-roots"));
         }
 
         // Apply timeout limits to parse-context section
@@ -329,6 +350,29 @@ public class ConfigMerger {
                 }
             }
         }
+    }
+
+    /**
+     * @return the {@code extraRoots} that the configured {@code plugin-roots} does not name
+     */
+    static List<String> unusedExtraRoots(JsonNode pluginRoots, List<String> extraRoots) {
+        Set<Path> configured = new LinkedHashSet<>();
+        for (JsonNode node : pluginRoots.isArray() ? pluginRoots : List.of(pluginRoots)) {
+            if (node.isTextual()) {
+                try {
+                    configured.add(Path.of(node.asText()).toAbsolutePath().normalize());
+                } catch (InvalidPathException e) {
+                    // not a path here, so not one of the extras
+                }
+            }
+        }
+        List<String> unused = new ArrayList<>();
+        for (String extra : extraRoots) {
+            if (!configured.contains(Path.of(extra).toAbsolutePath().normalize())) {
+                unused.add(extra);
+            }
+        }
+        return unused;
     }
 
     private static ObjectNode getOrCreateObject(ObjectMapper mapper, ObjectNode parent, String key) {
