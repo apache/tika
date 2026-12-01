@@ -17,6 +17,7 @@
 package org.apache.tika.config;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -43,6 +44,19 @@ public class TimeoutLimitsTest {
     public void testZeroZeroIsValid() {
         assertDoesNotThrow(new TimeoutLimits(0, 0)::initialize);
         assertDoesNotThrow(new TimeoutLimits()::initialize);
+    }
+
+    /** A short total alone must bound a silent parse: the default progress timeout yields to it. */
+    @Test
+    public void testProgressIsCappedAtPositiveTotal() {
+        TimeoutLimits totalOnly = new TimeoutLimits();
+        totalOnly.setTotalTaskTimeoutMillis(20_000);
+        assertEquals(20_000, totalOnly.getProgressTimeoutMillis());
+        assertEquals(20_000, ParseTimeout.start(totalOnly).getProgressTimeoutMillis());
+
+        assertEquals(20_000, new TimeoutLimits(20_000, Long.MAX_VALUE).getProgressTimeoutMillis());
+        assertEquals(5_000, new TimeoutLimits(20_000, 5_000).getProgressTimeoutMillis());
+        assertEquals(0, new TimeoutLimits(0, 0).getProgressTimeoutMillis());
     }
 
     /** progress == total is the supported way to disable stall detection. */

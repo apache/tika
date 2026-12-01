@@ -80,8 +80,8 @@ public class ParseTimeout implements TransientParseState {
      * when both are zero (a task resuming with none of its budget left, which expires
      * immediately). A progress timeout of zero with a <em>positive</em> total is rejected:
      * it is never intended and would fire the stall detector immediately, killing every task
-     * despite the remaining total budget. A progress timeout at or above a positive total is
-     * accepted and disables the stall detector.
+     * despite the remaining total budget. A progress timeout above a positive total is
+     * read as the total (see {@link TimeoutLimits#getProgressTimeoutMillis()}).
      *
      * @throws IllegalArgumentException if either limit is negative, or the progress timeout is
      *         zero while the total is positive

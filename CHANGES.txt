@@ -65,6 +65,13 @@ Release 4.3.0 - ???
      BoilerpipeContentHandler (tika-handler-boilerpipe) is deprecated (TIKA-5054).
 
   SERVER, PIPES AND OPERATIONS
+   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
+     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
+     parse is killed at the total instead of at the 2 minute progress default. The hard
+     watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
+     default) instead of the total plus the progress timeout; raise it if a slow emit
+     turns PARTIAL_TIMEOUT results into TIMEOUT (TIKA-5081).
+
    * Forked pipes JVMs default to the parent's own Java (java.home) instead of java on
      the PATH, so tika-app, tika-server and PipesForkParser run from a bundled or jlink
      runtime with no Java installed. pipes.javaPath still overrides (TIKA-5080).

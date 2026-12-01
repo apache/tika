@@ -34,8 +34,9 @@ import org.apache.tika.parser.ParseContext;
  *       (default: 3,600,000 ms = 1 hour)</li>
  *   <li>{@code progressTimeoutMillis} — bounds time since the last progress update;
  *       catches infinite loops and hung processes (default: 120,000 ms = 2 minutes).
- *       Set it equal to {@code totalTaskTimeoutMillis} to disable stall detection and keep
- *       only the total deadline; {@code 0} is rejected when the total is positive.</li>
+ *       Never more than a positive {@code totalTaskTimeoutMillis}: a larger value, the
+ *       default included, is read back as the total, so a silent parse cannot outlive a
+ *       short total. {@code 0} is rejected when the total is positive.</li>
  *   <li>{@code throwOnDeadline} — whether reaching the total timeout mid-parse throws
  *       (via {@link org.apache.tika.exception.EmbeddedLimitReachedException}) instead of
  *       skipping remaining embedded documents and returning content extracted so far
@@ -124,11 +125,14 @@ public class TimeoutLimits implements Serializable, Initializable {
 
     /**
      * Gets the maximum time in milliseconds between progress updates before
-     * the task is considered stalled.
+     * the task is considered stalled, capped at a positive total task timeout.
      *
      * @return progress timeout in milliseconds
      */
     public long getProgressTimeoutMillis() {
+        if (totalTaskTimeoutMillis > 0 && progressTimeoutMillis > totalTaskTimeoutMillis) {
+            return totalTaskTimeoutMillis;
+        }
         return progressTimeoutMillis;
     }
 
@@ -155,10 +159,11 @@ public class TimeoutLimits implements Serializable, Initializable {
                     + "totalTaskTimeoutMillis (" + totalTaskTimeoutMillis
                     + ") would kill every task immediately; use a positive progress timeout");
         }
-        // equal is the documented way to disable stall detection, so only warn above it
-        if (totalTaskTimeoutMillis > 0 && progressTimeoutMillis > totalTaskTimeoutMillis) {
-            LOG.warn("progressTimeoutMillis ({}) > totalTaskTimeoutMillis ({}) -- the stall "
-                    + "detector can never fire; set them equal to disable it deliberately",
+        // the default above a short total is the ordinary "-T only" case, not a mistake
+        if (totalTaskTimeoutMillis > 0 && progressTimeoutMillis > totalTaskTimeoutMillis
+                && progressTimeoutMillis != DEFAULT_PROGRESS_TIMEOUT_MILLIS) {
+            LOG.warn("progressTimeoutMillis ({}) > totalTaskTimeoutMillis ({}) -- the progress "
+                    + "timeout is capped at the total",
                     progressTimeoutMillis, totalTaskTimeoutMillis);
         }
     }

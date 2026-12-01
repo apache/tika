@@ -1000,7 +1000,7 @@ public class TikaCLI {
         out.println("    -o, --outputDir=<dir>      Output directory");
         out.println("    -n, --numClients           Number of forked processes");
         out.println("    --Xmx=<size>               -Xmx for the forked processes, e.g. --Xmx=1g");
-        out.println("    -T, --timeoutMillis        Timeout for each parse in milliseconds");
+        out.println("    -T, --timeoutMillis        Total time budget for each file in milliseconds");
         out.println("    -c, --config=<file>        Tika config file (--config=<file> also accepted)");
         out.println("    -p, --pluginsDir           Plugins directory");
         out.println("    --fileList                 File list (one path per line, relative to --inputDir or absolute)");
