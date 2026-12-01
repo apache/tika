@@ -25,6 +25,8 @@ public enum RTFTokenType {
     UNICODE_ESCAPE,
     TEXT,
     BIN,
+    /** One raw char of a {@code \binN} payload. */
+    BIN_DATA,
     CRLF,
     EOF
 }

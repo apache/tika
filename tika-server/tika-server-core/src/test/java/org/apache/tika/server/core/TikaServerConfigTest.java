@@ -289,14 +289,29 @@ public class TikaServerConfigTest extends TikaTest {
         String[] args = {"-c", ProcessUtils.escapeCommandLine(path.toAbsolutePath().toString())};
 
         TikaServerConfig config = TikaServerConfig.load(new DefaultParser().parse(options, args), null);
-        assertEquals(path.toAbsolutePath(), config.getConfigPathWithPresets());
+        assertEquals(path.toAbsolutePath(), config.getConfigPathWithDefaults());
 
         config = TikaServerConfig.load(new DefaultParser().parse(options, args), "thumbnail");
-        Path merged = config.getConfigPathWithPresets();
+        Path merged = config.getConfigPathWithDefaults();
         assertNotEquals(path.toAbsolutePath(), merged);
         JsonNode root = new ObjectMapper().readTree(merged.toFile());
         assertTrue(root.get("presets").get("thumbnail").asBoolean());
         assertTrue(root.has("server"));
+    }
+
+    // /async loads its config from this path, so it must carry the default plugin-roots
+    @Test
+    public void testConfigPathGetsDefaultPluginRoots(@TempDir Path tmp) throws Exception {
+        Path path = Files.writeString(tmp.resolve("no-roots.json"), "{ \"server\": {} }");
+        Options options = new Options()
+                .addOption(Option.builder("c").longOpt("config").hasArg().get());
+        String[] args = {"-c", ProcessUtils.escapeCommandLine(path.toAbsolutePath().toString())};
+        TikaServerConfig config = TikaServerConfig.load(new DefaultParser().parse(options, args), null);
+
+        Path merged = config.getConfigPathWithDefaults();
+        assertNotEquals(path.toAbsolutePath(), merged);
+        JsonNode root = new ObjectMapper().readTree(merged.toFile());
+        assertTrue(root.get("plugin-roots").asText().endsWith("plugins"), root.toString());
     }
 
     @Test

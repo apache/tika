@@ -17,6 +17,7 @@
 package org.apache.tika.parser.microsoft.rtf.jflex;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -39,6 +40,7 @@ import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.io.TempBytesBudget;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.RTFMetadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 
@@ -136,7 +138,7 @@ public class RTFEmbeddedHandlerTest {
 
     @Test
     public void testPictIsChargedToTheTempBudget() throws Exception {
-        String rtf = "{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0{\\pict\\wmetafile8 "
+        String rtf = "{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0{\\*\\htmltag <p>hi</p>}{\\pict\\wmetafile8 "
                 + "01".repeat(20000) + "}}";
         byte[] bytes = rtf.getBytes(StandardCharsets.US_ASCII);
 
@@ -158,7 +160,7 @@ public class RTFEmbeddedHandlerTest {
     @Test
     public void testTempFileOfAnUnclosedPictIsStillDeleted() throws Exception {
         // the file ends inside the group, so only the handler's own close() ends the pict
-        String rtf = "{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0{\\pict\\wmetafile8 "
+        String rtf = "{\\rtf1\\ansi\\ansicpg1252\\fromhtml1 \\deff0{\\*\\htmltag <p>hi</p>}{\\pict\\wmetafile8 "
                 + "01".repeat(20000);
         TempBytesBudget budget = new TempBytesBudget(10_000);
         ParseContext context = buildContext(new ArrayList<>());
@@ -171,5 +173,139 @@ public class RTFEmbeddedHandlerTest {
         }
         assertTrue(budget.isLimitReached());
         assertEquals(0, budget.getReservedBytes(), "the pict's temp file was not released");
+    }
+
+    @Test
+    public void testBinPayloadInPict() throws Exception {
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        // 4 raw bytes: a brace, a backslash-digit, and a high byte
+        byte[] rtf = "{\\rtf1\\fromhtml1 {\\*\\htmltag <p>hi</p>}{\\pict\\bin4 }\\1\u00ff}}".getBytes(StandardCharsets.ISO_8859_1);
+        decapsulator.extract(rtf);
+        assertEquals(1, extracted.size());
+        assertEquals("4", extracted.get(0).get("Content-Length"));
+    }
+
+    @Test
+    public void testNoFromHtmlExtractsNothing() throws Exception {
+        // the caller re-parses with RTFParser, which extracts the pict itself
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        byte[] rtf = "{\\rtf1\\ansi{\\pict\\pngblip 89504e47}}".getBytes(StandardCharsets.US_ASCII);
+        assertNull(decapsulator.extract(rtf));
+        assertEquals(0, extracted.size());
+    }
+
+    @Test
+    public void testTruncatedBinIsReported() throws Exception {
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(new ArrayList<>()));
+        byte[] rtf = "{\\rtf1\\fromhtml1 {\\*\\htmltag <p>hi</p>}{\\pict\\bin100 ab"
+                .getBytes(StandardCharsets.US_ASCII);
+        String html = decapsulator.extract(rtf);
+        assertTrue(html.contains("<p>hi</p>"), html);
+        assertEquals(1, decapsulator.getWarnings().size());
+    }
+
+    @Test
+    public void testOverLimitPictIsDroppedOnce() throws Exception {
+        // 1 KB limit, 4 KB picture: one warning, not one per byte past the limit
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted), 1);
+        StringBuilder rtf = new StringBuilder("{\\rtf1\\fromhtml1 {\\*\\htmltag <p>hi</p>}{\\pict\\bin4096 ");
+        for (int i = 0; i < 4096; i++) {
+            rtf.append('x');
+        }
+        rtf.append("}}");
+        decapsulator.extract(rtf.toString().getBytes(StandardCharsets.US_ASCII));
+        assertEquals(0, extracted.size());
+        assertEquals(1, decapsulator.getWarnings().size());
+    }
+
+    @Test
+    public void testFromHtmlWithoutHtmlExtractsNothing() throws Exception {
+        // \fromhtml but no HTML: the body is RTF, and RTFParser extracts the pict
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        byte[] rtf = "{\\rtf1\\ansi\\fromhtml1 {\\pict\\pngblip 89504e47}body text}"
+                .getBytes(StandardCharsets.US_ASCII);
+        assertNull(decapsulator.extract(rtf));
+        assertEquals(0, extracted.size());
+    }
+
+    @Test
+    public void testEmbeddedAroundHtml() throws Exception {
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        // picts before, nested inside, and after the HTML; one never closes
+        byte[] rtf = ("{\\rtf1\\ansi\\fromhtml1 {\\pict\\pngblip 8950}"
+                + "{\\*\\htmltag <p>hi</p>}"
+                + "{\\*\\shppict{\\pict\\pngblip 89504e}}"
+                + "{\\object\\objemb{\\result{\\pict\\pngblip 89504e47}}}"
+                + "{\\*\\htmltag <p>bye</p>}"
+                + "{\\pict\\pngblip 89504e470d").getBytes(StandardCharsets.US_ASCII);
+        String html = decapsulator.extract(rtf);
+        assertEquals("<p>hi</p><p>bye</p>", html);
+        assertEquals(3, extracted.size());
+        assertEquals("2", extracted.get(0).get("Content-Length"));
+        assertEquals("3", extracted.get(1).get("Content-Length"));
+        assertEquals("4", extracted.get(2).get("Content-Length"));
+        assertEquals("true", extracted.get(2).get(RTFMetadata.THUMBNAIL));
+    }
+
+    @Test
+    public void testEmbeddedOutsideAnyGroupIsNotReadTwice() throws Exception {
+        List<Metadata> extracted = new ArrayList<>();
+        RTFHtmlDecapsulator decapsulator =
+                new RTFHtmlDecapsulator(new DefaultHandler(), buildContext(extracted));
+        // a pict after the document's closing brace must not pull in the one before it
+        byte[] rtf = ("{\\rtf1\\ansi\\fromhtml1 {\\*\\htmltag <p>hi</p>}"
+                + "{\\pict\\pngblip 8950}}"
+                + "\\pict\\pngblip 89504e}").getBytes(StandardCharsets.US_ASCII);
+        decapsulator.extract(rtf);
+        assertEquals(2, extracted.size());
+        assertEquals("2", extracted.get(0).get("Content-Length"));
+        assertEquals("3", extracted.get(1).get("Content-Length"));
+    }
+
+    @Test
+    public void testOffsetPassMatchesFullPass() throws Exception {
+        // real RTF with objects and picts: the second pass, reading only the
+        // recorded groups, must find what one pass over the whole file finds
+        int total = 0;
+        for (String name : new String[]{"testRTFEmbeddedFiles.rtf", "testRTFEmbeddedLink.rtf",
+                "testRTFRegularImages.rtf", "testBinControlWord.rtf", "testRTFTIKA_2883.rtf",
+                "testRTFTIKA_2899.rtf", "testRTFVarious.rtf", "testRTF.rtf"}) {
+            byte[] rtf;
+            try (InputStream is = getClass().getResourceAsStream("/test-documents/" + name)) {
+                rtf = is.readAllBytes();
+            }
+            List<String> expected = summarize(extractEmbeddedDirect(name));
+            List<Metadata> extracted = new ArrayList<>();
+            RTFHtmlDecapsulator decapsulator = new RTFHtmlDecapsulator(
+                    new DefaultHandler(), buildContext(extracted), 20 * 1024);
+            decapsulator.extractHtml(rtf);
+            decapsulator.extractEmbedded(rtf);
+            assertEquals(expected, summarize(extracted), name);
+            total += expected.size();
+        }
+        assertTrue(total > 10, "expected the sample files to hold objects, saw " + total);
+    }
+
+    private static List<String> summarize(List<Metadata> embedded) {
+        List<String> ret = new ArrayList<>();
+        for (Metadata m : embedded) {
+            // unnamed objects are named after a random temp file
+            String name = m.get(TikaCoreProperties.RESOURCE_NAME_KEY)
+                    .replaceAll("apache-tika-\\d+", "tmp");
+            ret.add(name + " "
+                    + m.get("Content-Length") + " " + m.get(RTFMetadata.THUMBNAIL));
+        }
+        return ret;
     }
 }
