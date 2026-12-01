@@ -169,7 +169,8 @@ class RTFEmbObjHandler {
         }
         // len is declared by the document: use it to decline, never to allocate
         long limit = memoryLimitInKb * 1024L;
-        if (os.size() + (long) len > limit) {
+        // negative means no limit, as in RTFObjDataParser
+        if (memoryLimitInKb > -1 && os.size() + (long) len > limit) {
             // consume the payload so it isn't parsed as RTF
             IOUtils.skip(is, len);
             throw new TikaMemoryLimitException(os.size() + (long) len, limit);

@@ -607,4 +607,28 @@ public class RTFParserTest extends TikaTest {
             assertNotContained("leaked", text);
         }
     }
+
+    @Test
+    public void testBinWithNoMemoryLimit() throws Exception {
+        RTFParser.Config config = new RTFParser.Config();
+        config.memoryLimitInKb = -1;
+        String rtf = "{\\rtf1\\ansi\\pard {\\pict\\pngblip\\bin4 \u0089PNG}after\\par}";
+        List<Metadata> metadataList = getRecursiveMetadata(
+                TikaInputStream.get(rtf.getBytes(StandardCharsets.ISO_8859_1)),
+                new RTFParser(config), true);
+        assertEquals(2, metadataList.size());
+        assertEquals("4", metadataList.get(1).get(HttpHeaders.CONTENT_LENGTH));
+        assertNull(metadataList.get(0).get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+    }
+
+    @Test
+    public void testTruncatedBinIsRecorded() throws Exception {
+        String rtf = "{\\rtf1\\ansi\\pard before\\par {\\pict\\bin4096 xx";
+        List<Metadata> metadataList = getRecursiveMetadata(
+                TikaInputStream.get(rtf.getBytes(StandardCharsets.US_ASCII)),
+                new RTFParser(), true);
+        assertEquals(1, metadataList.size());
+        assertContains("before", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        assertContains("truncated", metadataList.get(0).get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+    }
 }
