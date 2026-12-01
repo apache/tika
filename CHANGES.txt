@@ -176,6 +176,9 @@ Release 4.3.0 - ???
 
    * Superscript and subscript are kept as <sup>/<sub> in XHTML for .ppt (TIKA-5072).
 
+   * A repeated \pict or \objdata in one group of an Outlook message's RTF body no
+     longer leaves a temp file and an open stream behind for each repeat (TIKA-5089).
+
    * A tagged PDF paragraph with an artifact (a running header, a page number) drawn inside it
      no longer gets a second space where the artifact was cut out (TIKA-5077).
    
