@@ -78,6 +78,10 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String HYPERLINK = "hyperlink";
     private final static String HLINK_CLICK = "hlinkClick"; //pptx hlink
     private final static String TBL = "tbl";
+    private final static String TBL_PR = "tblPr";
+    private final static String TBL_PR_CHANGE = "tblPrChange";
+    private final static String TBL_STYLE = "tblStyle";
+    private final static String TBL_LOOK = "tblLook";
     private final static String PIC = "pic";
     private final static String PICT = "pict";
     private final static String IMAGEDATA = "imagedata";
@@ -164,6 +168,13 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private boolean inNumPr = false;
     // the paragraph's properties before a tracked change; not its current ones
     private boolean inPPrChange = false;
+    private boolean inTblPr = false;
+    // the table's properties before a tracked change; not its current ones
+    private boolean inTblPrChange = false;
+    private String tblStyleId;
+    // with no w:tblLook Word applies the first row and first column formatting
+    private boolean tblFirstRow = true;
+    private boolean tblFirstColumn = true;
     private boolean inRt = false;
     //mechanism used to determine when to
     //signal the start of the p, and still
@@ -420,6 +431,23 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             }
         } else if (TBL.equals(localName)) {
             bodyContentsHandler.startTable();
+        } else if (TBL_PR_CHANGE.equals(localName)) {
+            inTblPrChange = true;
+        } else if (TBL_PR.equals(localName)) {
+            if (!inTblPrChange) {
+                inTblPr = true;
+                tblStyleId = null;
+                tblFirstRow = true;
+                tblFirstColumn = true;
+            }
+        } else if (TBL_STYLE.equals(localName)) {
+            if (inTblPr && !inTblPrChange) {
+                tblStyleId = atts.getValue(W_NS, "val");
+            }
+        } else if (TBL_LOOK.equals(localName)) {
+            if (inTblPr && !inTblPrChange) {
+                readTableLook(atts);
+            }
         } else if (BLIP.equals(localName)) { //check for DRAWING_NS
             pictureTracker.setBlipRId(atts.getValue(OFFICE_DOC_RELATIONSHIP_NS, "embed"));
         } else if ("cNvPr".equals(localName)) { //check for PIC_NS?
@@ -571,6 +599,32 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         pStartedStack.push(Boolean.TRUE);
     }
 
+    // newer files spell the look out as attributes; older ones have only the w:val bitmask
+    private void readTableLook(Attributes atts) {
+        String firstRow = atts.getValue(W_NS, "firstRow");
+        String firstColumn = atts.getValue(W_NS, "firstColumn");
+        if (firstRow != null || firstColumn != null) {
+            tblFirstRow = isOn(firstRow);
+            tblFirstColumn = isOn(firstColumn);
+            return;
+        }
+        int look = 0;
+        String val = atts.getValue(W_NS, VAL);
+        if (val != null) {
+            try {
+                look = Integer.parseInt(val.trim(), 16);
+            } catch (NumberFormatException e) {
+                //swallow
+            }
+        }
+        tblFirstRow = (look & 0x0020) != 0;
+        tblFirstColumn = (look & 0x0080) != 0;
+    }
+
+    private static boolean isOn(String v) {
+        return "1".equals(v) || "true".equals(v) || "on".equals(v);
+    }
+
     private int getIntVal(Attributes atts) {
         String valString = atts.getValue(W_NS, VAL);
         if (valString != null) {
@@ -652,6 +706,13 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             // Clear the "first child of p" trigger so the next outer-level startElement
             // doesn't spuriously fire startParagraph for this already-closed <w:p/>.
             lastStartElementWasP = false;
+        } else if (TBL_PR_CHANGE.equals(localName)) {
+            inTblPrChange = false;
+        } else if (TBL_PR.equals(localName)) {
+            if (inTblPr && !inTblPrChange) {
+                bodyContentsHandler.tableProperties(tblStyleId, tblFirstRow, tblFirstColumn);
+                inTblPr = false;
+            }
         } else if (TC.equals(localName)) {
             bodyContentsHandler.endTableCell();
         } else if (TR.equals(localName)) {

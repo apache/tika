@@ -217,6 +217,71 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testParagraphStyleFormatting() throws Exception {
+        // expectations are what Word shows for these combinations
+        String xml = getXML("testWORD_paragraphStyleFormatting.docx").xml;
+        assertContains("<p class=\"bold_Para\"><b>paraBold</b></p>", xml);
+        // the run's own property is absolute
+        assertContains("<p class=\"bold_Para\">directOff</p>", xml);
+        assertContains("<p class=\"bold_Para\"><b>charOnDirectOn</b></p>", xml);
+        // paragraph style and character style toggle: both on is off
+        assertContains("<p class=\"bold_Para\">charOn</p>", xml);
+        // a character style that says off does not turn the paragraph style's bold off
+        assertContains("<p class=\"bold_Para\"><b>charOff</b></p>", xml);
+        // within a basedOn chain the nearest style that says either way wins
+        assertContains("<p class=\"child_Silent\"><b>childSilent</b></p>", xml);
+        assertContains("<p class=\"child_Again\"><b>childAgain</b></p>", xml);
+        assertContains("<p class=\"child_Off\">childOff</p>", xml);
+        assertContains("<p class=\"italic_Para\"><i>paraItalic</i></p>", xml);
+        assertContains("<p class=\"bold_Italic_Para\"><b>italicChar</b></p>", xml);
+        assertContains("<p class=\"bold_Italic_Para\"><i>boldChar</i></p>", xml);
+        // a heading's tag carries its emphasis
+        assertContains("<h1>Heading</h1>", xml);
+        assertContains("<td><b>inCell</b></td>", xml);
+    }
+
+    @Test
+    public void testTableStyleFormatting() throws Exception {
+        // the table style sets the first row bold and italic and the first column bold;
+        // expectations are what Word shows
+        String xml = getXML("testWORD_tableStyleFormatting.docx").xml.replaceAll("\\s+", " ");
+        String[] t = xml.split("<p>T\\d+\\. ");
+        String firstRow = "<td><b><i>r1c1</i></b></td> <td><b><i>r1c2</i></b></td> "
+                + "<td><b><i>r1c3</i></b></td>";
+        String firstColumn = "<td><b>r2c1</b></td> <td>r2c2</td>";
+        // T1, T10: both on; a style based on another takes its blocks
+        assertContains(firstRow, t[1]);
+        assertContains(firstColumn, t[1]);
+        assertContains(firstRow, t[10]);
+        assertContains(firstColumn, t[10]);
+        // T2: the look turns the first column off
+        assertContains(firstRow, t[2]);
+        assertContains("<td>r2c1</td>", t[2]);
+        // T3, T4: the look decides; w:cnfStyle on the cells is ignored
+        assertNotContained("<b>", t[3]);
+        assertContains(firstRow, t[4]);
+        assertContains(firstColumn, t[4]);
+        // T5: table, paragraph and character styles toggle; the run's own property wins
+        assertContains("<td><b>PLAIN</b> DIRECT-OFF CHAR-ON</td> "
+                + "<td>PLAIN DIRECT-OFF <b>CHAR-ON</b></td>", t[5]);
+        assertContains("<td>PLAIN DIRECT-OFF <b>CHAR-ON</b></td> "
+                + "<td><b>PLAIN</b> DIRECT-OFF CHAR-ON</td>", t[5]);
+        // T6: no w:tblLook means first row and first column on
+        assertContains(firstRow, t[6]);
+        assertContains(firstColumn, t[6]);
+        // T7: w:tblLook with only the w:val bitmask
+        assertContains(firstRow, t[7]);
+        assertContains(firstColumn, t[7]);
+        // T8: the table style's own run properties
+        assertContains("<td><b>r1c1</b></td> <td><b>r1c2</b></td>", t[8]);
+        assertContains("<td><b>PLAIN</b> DIRECT-OFF CHAR-ON</td>", t[8]);
+        assertContains("<td>PLAIN DIRECT-OFF <b>CHAR-ON</b></td>", t[8]);
+        // T9: a nested table takes nothing from the cell that holds it
+        assertContains("<td><table><tr> <td>r1c1</td> <td>r1c2</td></tr>", t[9]);
+        assertContains("<b>after nested</b>", t[9]);
+    }
+
+    @Test
     public void testListRestartSublevel() throws Exception {
         // w:startOverride of 5 on the second level
         String xml = getXML("testWORD_listRestartSublevel.docx").xml;
@@ -278,8 +343,7 @@ public class OOXMLDocxSAXTest extends TikaTest {
         assertContains("<p>cycle</p>", xml);
         assertContains("<p>tableOnly</p>", xml);
         assertContains("<p>unknownStyle</p>", xml);
-        // paragraph-level formatting is conveyed by the paragraph's class, not <b>
-        assertContains("<p class=\"bold_Para\">boldParaText</p>", xml);
+        assertContains("<p class=\"bold_Para\"><b>boldParaText</b></p>", xml);
         assertNotContained("<span", xml);
     }
 

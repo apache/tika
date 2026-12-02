@@ -61,6 +61,16 @@ public interface XWPFBodyContentsHandler {
 
     void startTable() throws SAXException;
 
+    /**
+     * Called once the innermost open table's properties have been read.
+     *
+     * @param styleId     its w:tblStyle, or null
+     * @param firstRow    whether its look turns the style's first-row formatting on
+     * @param firstColumn the same for the first column
+     */
+    default void tableProperties(String styleId, boolean firstRow, boolean firstColumn) {
+    }
+
     void endTable() throws SAXException;
 
     void startTableRow() throws SAXException;
