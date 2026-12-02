@@ -697,6 +697,15 @@ Release 4.3.0 - ???
 
   OTHER CHANGES
 
+   * A parse stopped by one of the JDK's XML parser limits now throws
+     XMLParserLimitException (cause of the usual TikaException); docx, xlsx and pptx
+     fail with it instead of recording a warning and returning the text of the other
+     parts. Tika sets none of these limits. Java 24 cut the entity size limits to
+     100,000 and counts every &lt; &amp; &quot; in a document against them, which stops
+     large spreadsheets partway; the tika-server and tika-grpc Docker images now set
+     the JVM flags that restore the Java 17-23 values, and the new XML Parser Limits
+     page gives them for everywhere else (TIKA-5092).
+
    * Pipes plugin zips can be built from Maven Central: each plugin jar lists the jars its
      zip holds, with checksums, and tika-plugin-maven-plugin:assemble fetches them and
      writes the zip. The zips no longer carry classes/META-INF; a plugin's extensions.idx

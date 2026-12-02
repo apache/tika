@@ -42,6 +42,7 @@ import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.WriteLimitReachedException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
@@ -251,6 +252,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
             // </div> below so subsequent slides -- and the outer </body> --
             // land in a balanced spot.
             WriteLimitReachedException.throwIfWriteLimitReached(e);
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
             bodyHandler.closeAnyPending();
         } catch (TikaException | IOException e) {

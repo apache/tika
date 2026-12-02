@@ -49,6 +49,7 @@ import org.xml.sax.helpers.AttributesImpl;
 
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.WriteLimitReachedException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.FilenameUtils;
@@ -719,6 +720,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
                     } catch (SAXException e) {
                         balancer.drainOpenElements();
                         WriteLimitReachedException.throwIfWriteLimitReached(e);
+                        XMLParserLimitException.throwIfLimitReached(e);
                         EmbeddedDocumentUtil.recordException(e, parentMetadata, context);
                     }
                 } catch (InvalidFormatException e) {

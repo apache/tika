@@ -196,6 +196,21 @@ else
 fi
 rm -f "$CORRUPT"
 
+# --- XML limits (TIKA-5092): the docker images restore the Java 17-23 entity size limits for
+# the forked workers too; 150,000 escaped characters must come back in full. A server started
+# without those flags on Java 24+ stops at the limit, so this is a skip unless required. ---
+BIGXML=$(mktemp)
+{ printf '<?xml version="1.0" encoding="UTF-8"?><r>'; head -c 150000 /dev/zero | tr '\0' 'x' | sed 's/x/a\&lt;/g'; printf 'END_OF_XML</r>'; } > "$BIGXML"
+XMLTEXT=$(curl -s -X PUT -T "$BIGXML" -H 'Content-Type: application/xml' "$BASE/tika/text")
+if printf '%s' "$XMLTEXT" | grep -qF 'END_OF_XML'; then
+  ok "T40 PUT /tika/text, 150,000 escaped characters, read to the end"
+elif [[ -n "${TIKA_UAT_REQUIRE_XML_LIMITS:-}" ]]; then
+  bad "T40 PUT /tika/text, 150,000 escaped characters" "text ending in END_OF_XML" "$(printf '%s' "$XMLTEXT" | tail -c 200)"
+else
+  skip "T40 150,000 escaped characters: stopped by the JVM's XML limits (Java 24+ without -Djdk.xml flags)"
+fi
+rm -f "$BIGXML"
+
 # --- removed endpoints must be gone, not silently doing something ---
 TR404=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -T "$PDF" "$BASE/translate/all/foo/en/es")
 assert_status "T35 /translate removed -> 404" "404" "$TR404"

@@ -60,6 +60,11 @@ EXPOSE 9090
 ENV TIKA_VERSION=$VERSION
 # tesseract links libgomp; one thread per OCR process - parallelism comes from the forked parse workers
 ENV OMP_THREAD_LIMIT=1
+# Java 24 cut two XML entity size limits to 100,000 and counts every &lt; &amp; &quot; in a
+# document against them, which stops large spreadsheets partway. Restore the Java 17-23 values.
+# Entity expansion attacks are still stopped (JdkXmlLimitFlagsTest). The forked parse JVMs
+# inherit this; set JAVA_TOOL_OPTIONS yourself and include these flags to keep them.
+ENV JAVA_TOOL_OPTIONS="-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000"
 ENV TIKA_GRPC_MAX_INBOUND_MESSAGE_SIZE=$TIKA_GRPC_MAX_INBOUND_MESSAGE_SIZE
 ENV TIKA_GRPC_MAX_OUTBOUND_MESSAGE_SIZE=$TIKA_GRPC_MAX_OUTBOUND_MESSAGE_SIZE
 ENV TIKA_GRPC_NUM_THREADS=$TIKA_GRPC_NUM_THREADS
