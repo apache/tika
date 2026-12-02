@@ -692,6 +692,8 @@ public final class MimeTypes implements Detector, Serializable {
         List<MimeType> possibleTypes = null;
         // content with no magic that is not text: a text type from a name or header can't win
         boolean binaryContent = false;
+        boolean opensLikeJson = false;
+        MediaType jsonHint = null;
 
         // Get type based on magic prefix
         if (tis != null) {
@@ -709,6 +711,7 @@ public final class MimeTypes implements Detector, Serializable {
                 byte[] prefix = readMagicHeader(tis, toRead);
                 possibleTypes = getMimeType(prefix);
                 binaryContent = isRoot(possibleTypes) && looksBinary(prefix);
+                opensLikeJson = opensLikeJson(prefix);
             } finally {
                 tis.reset();
             }
@@ -751,6 +754,9 @@ public final class MimeTypes implements Detector, Serializable {
                     //  and/or select the type based on that
                     // Otherwise, use the type identified from the name
                     possibleTypes = applyHint(possibleTypes, hint);
+                    if (isJson(hint.getType())) {
+                        jsonHint = hint.getType();
+                    }
                 }
             }
         }
@@ -762,6 +768,9 @@ public final class MimeTypes implements Detector, Serializable {
                 MimeType hint = forName(typeName);
                 if (!(binaryContent && isTextBased(hint))) {
                     possibleTypes = applyHint(possibleTypes, hint);
+                    if (jsonHint == null && isJson(hint.getType())) {
+                        jsonHint = hint.getType();
+                    }
                 }
             } catch (MimeTypeException e) {
                 // Malformed type name, ignore
@@ -771,9 +780,34 @@ public final class MimeTypes implements Detector, Serializable {
         if (possibleTypes == null || possibleTypes.isEmpty()) {
             // Report that we don't know what it is
             return MediaType.OCTET_STREAM;
-        } else {
-            return possibleTypes.get(0).getType();
         }
+        MediaType detected = possibleTypes.get(0).getType();
+        // JSON has no magic, so a JSON document with an html tag inside a string
+        // value matches the "<html" magic. A JSON name or Content-Type hint wins
+        // over that when the content opens like JSON; real html opens with '<'.
+        if (jsonHint != null && opensLikeJson && MediaType.TEXT_HTML.equals(detected)) {
+            return jsonHint;
+        }
+        return detected;
+    }
+
+    private boolean isJson(MediaType type) {
+        return MediaType.application("json").equals(type)
+                || registry.isSpecializationOf(type, MediaType.application("json"));
+    }
+
+    /** True if, after an optional UTF-8 BOM and whitespace, the first byte is '{' or '['. */
+    private static boolean opensLikeJson(byte[] prefix) {
+        int i = 0;
+        if (prefix.length >= 3 && (prefix[0] & 0xFF) == 0xEF && (prefix[1] & 0xFF) == 0xBB
+                && (prefix[2] & 0xFF) == 0xBF) {
+            i = 3;
+        }
+        while (i < prefix.length && (prefix[i] == ' ' || prefix[i] == '\t'
+                || prefix[i] == '\n' || prefix[i] == '\r')) {
+            i++;
+        }
+        return i < prefix.length && (prefix[i] == '{' || prefix[i] == '[');
     }
 
     /**
