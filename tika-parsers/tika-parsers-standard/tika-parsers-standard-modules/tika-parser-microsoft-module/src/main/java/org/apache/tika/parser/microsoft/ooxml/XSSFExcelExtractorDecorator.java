@@ -56,6 +56,7 @@ import org.xml.sax.helpers.DefaultHandler;
 import org.apache.tika.exception.RuntimeSAXException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.WriteLimitReachedException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
@@ -168,6 +169,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         try {
             stylesShim = new XSSFStylesShim(xssfReader.getStylesData(), context);
         } catch (Exception e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
         try {
@@ -175,6 +177,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                     config.isConcatenatePhoneticRuns(),
                     stylesShim != null && stylesShim.hasScriptFont(), context);
         } catch (Exception e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
         while (true) {
@@ -219,6 +222,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                     processSheet(sheetExtractor, commentsShim, stylesShim, stringsShim, stream);
                 } catch (SAXException e) {
                     WriteLimitReachedException.throwIfWriteLimitReached(e);
+                    XMLParserLimitException.throwIfLimitReached(e);
                     EmbeddedDocumentUtil.recordException(e, metadata, context);
                     // a partial parse can leave <tr>/<td> open; close them so the
                     // </tbody></table></div> emitted below stay balanced

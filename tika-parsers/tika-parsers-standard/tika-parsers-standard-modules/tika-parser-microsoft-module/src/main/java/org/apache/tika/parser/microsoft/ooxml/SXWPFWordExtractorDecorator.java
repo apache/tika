@@ -39,6 +39,7 @@ import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.WriteLimitReachedException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.TemporaryResources;
 import org.apache.tika.io.TikaInputStream;
@@ -326,7 +327,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private void handleUnreferencedComments(PackagePart documentPart,
             XWPFStylesShim styles, XWPFListManager listManager,
             XHTMLContentHandler xhtml, OOXMLInlineBodyPartMap inlinePartMap,
-            java.util.Set<String> emittedCommentIds) {
+            java.util.Set<String> emittedCommentIds) throws SAXException {
         if (!inlinePartMap.hasComments()) {
             return;
         }
@@ -347,6 +348,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                         context);
                 xhtml.endElement("div");
             } catch (TikaException | IOException | SAXException e) {
+                XMLParserLimitException.throwIfLimitReached(e);
                 EmbeddedDocumentUtil.recordException(e, metadata, context);
             }
         }
@@ -372,6 +374,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                             config.isPreferAlternateContentChoice())), context);
         } catch (SAXException e) {
             WriteLimitReachedException.throwIfWriteLimitReached(e);
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
             // The partial parse may have left <p>, <td>, <tr>, <table>, or
             // formatting tags open on the XHTML stream. Close them now so

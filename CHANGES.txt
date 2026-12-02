@@ -2,6 +2,11 @@ Release 4.3.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * A parse stopped by one of the JDK's XML parser limits fails with
+     XMLParserLimitException (the cause of the usual TikaException; HTTP 422 from
+     tika-server). docx, xlsx and pptx used to record a warning and return the text of
+     the other parts, as if the parse had succeeded (TIKA-5092).
+
    * External tools and libraries are told which formats to read. GDALParser reads and
      claims only the drivers in allowedFormats; media embedding reads only the ffmpeg
      formats in media-formats.allowedFormats; ExternalParser passes its input as "input" plus the
@@ -706,6 +711,14 @@ Release 4.3.0 - ???
      (TIKA-5046).
 
   OTHER CHANGES
+
+   * On Java 24 and later, large XML-based files (spreadsheets above all) were cut off
+     partway: Java 24 limits entity sizes to 100,000 and counts every &lt; &amp; &quot;
+     in a document against them. Tika sets no XML parser limits of its own. The
+     tika-server and tika-grpc Docker images now start the JVM with
+     -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000, the
+     Java 17-23 values, which still stop entity expansion attacks; the new XML Parser
+     Limits page gives the same flags for everywhere else (TIKA-5092).
 
    * Pipes plugin zips can be built from Maven Central: each plugin jar lists the jars its
      zip holds, with checksums, and tika-plugin-maven-plugin:assemble fetches them and

@@ -121,6 +121,13 @@ inherited handle is released essentially synchronously and upstream readers see 
 promptly.
 
 [#parent-death-detection]
+== Text cut short by an XML parser limit
+
+A parse that fails with `XMLParserLimitException` (message starting `JAXP000100`) was stopped
+by one of the Java runtime's XML limits, most often on Java 24 or later with a large spreadsheet.
+The flags go in `forkedJvmArgs`, not on the parent JVM; see
+xref:configuration/xml-parser-limits.adoc[XML Parser Limits].
+
 == Parent-death detection
 
 The forked `PipesServer` JVMs watch their parent's PID via

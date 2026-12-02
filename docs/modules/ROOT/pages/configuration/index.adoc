@@ -442,3 +442,5 @@ Other configuration:
   PKCS7/CMS detector
 * xref:configuration/digesters.adoc[Digesters] — cryptographic hashes of documents
 * xref:configuration/encoding-detectors.adoc[Encoding Detectors] — charset detection
+* xref:configuration/xml-parser-limits.adoc[XML Parser Limits] — the Java runtime's XML limits, which
+  Java 24 tightened, and the JVM flags that restore them

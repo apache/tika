@@ -59,6 +59,7 @@ import org.xml.sax.XMLReader;
 import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.OfflineContentHandler;
 import org.apache.tika.sax.OfflineEntityResolver;
@@ -378,6 +379,8 @@ public class XMLReaderUtils implements Serializable {
         builder.setEntityResolver(new OfflineEntityResolver(context));
         try {
             return builder.parse(is);
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseDOMBuilder(poolBuilder);
         }
@@ -416,6 +419,8 @@ public class XMLReaderUtils implements Serializable {
         builder.setEntityResolver(new OfflineEntityResolver(context));
         try {
             return builder.parse(new InputSource(reader));
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseDOMBuilder(poolBuilder);
         }
@@ -466,6 +471,8 @@ public class XMLReaderUtils implements Serializable {
         builder.setEntityResolver(IGNORING_SAX_ENTITY_RESOLVER);
         try {
             return builder.parse(uriString);
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseDOMBuilder(poolBuilder);
         }
@@ -499,6 +506,8 @@ public class XMLReaderUtils implements Serializable {
         builder.setEntityResolver(IGNORING_SAX_ENTITY_RESOLVER);
         try {
             return builder.parse(is);
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseDOMBuilder(poolBuilder);
         }
@@ -537,6 +546,8 @@ public class XMLReaderUtils implements Serializable {
         }
         try {
             saxParser.parse(is, new OfflineContentHandler(contentHandler, context));
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseParser(poolSAXParser);
         }
@@ -575,6 +586,8 @@ public class XMLReaderUtils implements Serializable {
         }
         try {
             saxParser.parse(new InputSource(reader), new OfflineContentHandler(contentHandler, context));
+        } catch (SAXException e) {
+            throw XMLParserLimitException.wrapIfLimit(e);
         } finally {
             releaseParser(poolSAXParser);
         }

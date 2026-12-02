@@ -1,0 +1,132 @@
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// contributor license agreements.  See the NOTICE file distributed with
+// this work for additional information regarding copyright ownership.
+// The ASF licenses this file to You under the Apache License, Version 2.0
+// (the "License"); you may not use this file except in compliance with
+// the License.  You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+= XML Parser Limits
+
+Tika reads XML, and every format built on it (docx, xlsx, pptx, ODF, EPUB, SVG and more), with
+the Java runtime's XML parser. That parser enforces processing limits: how large an entity may
+grow, how deep elements may nest, how many attributes an element may have. *Tika sets none of
+these limits.* They come from your Java version, or from flags you give the JVM, and Tika passes
+them through untouched.
+
+What Tika does do is tell you when a limit stops a parse. You get an exception, not a document
+that is quietly shorter than it should be.
+
+== Java 24 changed the limits
+
+Java 24 tightened seven defaults
+(https://bugs.openjdk.org/browse/JDK-8343004[JDK-8343004]). Java 17 to 23 are unaffected.
+
+[cols="3,2,2,2"]
+|===
+|Property |Java 17–23 |Java 24 and later |Error code
+
+|`jdk.xml.entityExpansionLimit` |64,000 |2,500 |`JAXP00010001`
+|`jdk.xml.elementAttributeLimit` |10,000 |200 |`JAXP00010002`
+|`jdk.xml.maxGeneralEntitySizeLimit` |0 (no limit) |100,000 |`JAXP00010003`
+|`jdk.xml.totalEntitySizeLimit` |50,000,000 |100,000 |`JAXP00010004`
+|`jdk.xml.maxElementDepth` |0 (no limit) |100 |`JAXP00010006`
+|`jdk.xml.entityReplacementLimit` |3,000,000 |100,000 |`JAXP00010007`
+|`jdk.xml.maxParameterEntitySizeLimit` |1,000,000 |15,000 |
+|===
+
+Two of these catch ordinary documents. The JDK counts every built-in entity reference in a
+document (`+&lt;+`, `+&gt;+`, `+&amp;+`, `+&quot;+`, `+&apos;+`) against
+`maxGeneralEntitySizeLimit` and `totalEntitySizeLimit`, summed over the whole document. A
+spreadsheet whose formulas or cells hold more than 100,000 escaped characters stops partway. In a
+regression run over 1.2 million files on Java 25, 267 files hit this, most of them large ODS and
+xlsx spreadsheets.
+
+== What you see
+
+The parse fails with an exception whose cause is
+`org.apache.tika.exception.XMLParserLimitException`. Its message is the JDK's own and names the
+property, for example:
+
+----
+JAXP00010003: The length of entity "[xml]" is "100,001" that exceeds the "100,000" limit
+set by "jdk.xml.maxGeneralEntitySizeLimit".
+----
+
+Text read before the limit was reached is still delivered. In tika-app `-J` output and
+tika-server `/rmeta`, the exception is in `tk:exception:container-exception`, or in the embedded
+document's own exception key.
+
+docx, xlsx and pptx fail this way even when the limit is hit in a single part, such as a sheet,
+the shared strings or a comment. Before Tika 4.3.0 they recorded a warning and returned the text
+of the other parts. Other formats report the limit however their parser reports any XML error.
+
+Tika recognizes the JDK's parser by the `JAXP000100nn` code that starts its message, in every
+locale. Another XML parser on the classpath (Xerces, Woodstox) reports its limits differently;
+Tika then treats a limit like any other XML error.
+
+== Restoring the Java 17–23 behaviour
+
+The Tika Docker images already do this. Elsewhere, these two flags put the entity size limits back to their Java 17–23 values:
+
+----
+-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000
+----
+
+They are safe in the sense that matters: entity expansion attacks are still stopped. Billion
+laughs (entities nested inside entities) is stopped by `entityExpansionLimit`, which the flags
+leave alone. A single large entity referenced thousands of times is stopped by
+`totalEntitySizeLimit` at 50 million characters, or sooner by `entityReplacementLimit` on Java
+24 and later. Tika's test suite checks both in a JVM started with exactly these flags
+(`JdkXmlLimitFlagsTest`).
+
+Do not set `totalEntitySizeLimit` to `0`. On Java 17 to 23 a 215 KB file that references one
+200,000-character entity 5,000 times then produces 384 million characters before
+`entityReplacementLimit` stops it; with `50000000` it stops at 50 million.
+
+If a document hits one of the other limits, raise that property the same way. The Java 17–23
+values in the table above are a reasonable ceiling.
+
+== Where to put the flags
+
+[cols="2,5"]
+|===
+|How you run Tika |Where the flags go
+
+|`tika-app` or your own Java application
+|On the `java` command line: `java -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -jar tika-app.jar ...`
+
+|tika-server, tika-grpc, Pipes, `PipesForkParser`
+|Parsing happens in forked JVMs, which do not inherit the parent's `-D` flags. Put them in
+xref:pipes/configuration.adoc[`pipes.forkedJvmArgs`], or in `JAVA_TOOL_OPTIONS` (below).
+
+|The Docker images (tika-server, tika-grpc)
+|Nothing to do: the images set the flags in `JAVA_TOOL_OPTIONS`. If you set `JAVA_TOOL_OPTIONS`
+yourself, include them (see xref:using-tika/docker.adoc[Docker]).
+
+|Anywhere else you control the environment
+|`JAVA_TOOL_OPTIONS="-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000"`.
+The forked JVMs inherit the environment, so this one setting covers the parent and every fork.
+|===
+
+Use flags, not a JAXP configuration file (`java.xml.config.file` or the JDK's
+`conf/jaxp.properties`). Tika builds its XML parsers through Apache Commons Secure XML, whose
+development version sets these limits explicitly on every parser, reading only the `jdk.xml.*`
+system properties; a configuration file would then be ignored for Tika's parsers.
+
+== Why Tika does not set them for you
+
+These limits are a security control, and the right values depend on where your documents come
+from. Tika supports Java 17 to 25 and more than one XML library, each with its own defaults and
+its own way of reading them. A Tika default layered on top would decide for you, silently, and
+could undo a value you or the library chose. Tika stays out of the way and makes the outcome
+visible instead.

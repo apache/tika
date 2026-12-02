@@ -67,6 +67,16 @@ fill the volume `java.io.tmpdir` is on, and keeping that volume from taking out 
 the operator's responsibility. On tmpfs the memory bound does not hold either: put
 `java.io.tmpdir` on disk (xref:pipes/configuration.adoc[Pipes configuration]).
 
+=== XML Parser Limits
+
+Tika parses XML with the Java runtime's parser and sets none of its processing limits (entity
+size, entity expansions, element depth, attributes per element): those are the JVM's, and the
+operator sets them with `-Djdk.xml.*` flags. Tika reports a parse stopped by one of them as an
+`XMLParserLimitException` rather than returning truncated text. Java 24 tightened the defaults
+enough to cut off large spreadsheets; xref:configuration/xml-parser-limits.adoc[XML Parser
+Limits] gives the flags that restore the Java 17–23 values while still stopping entity expansion
+attacks.
+
 === Tika Server and gRPC Trust Model
 
 IMPORTANT: Neither `tika-server` nor `tika-grpc` is a security boundary. They perform no

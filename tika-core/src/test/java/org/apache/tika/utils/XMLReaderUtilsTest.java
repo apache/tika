@@ -19,6 +19,7 @@ package org.apache.tika.utils;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.NoSuchElementException;
+import javax.xml.parsers.SAXParser;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamException;
@@ -53,6 +55,7 @@ import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.ToTextContentHandler;
 
@@ -421,6 +424,35 @@ public class XMLReaderUtilsTest {
             text = chars.toString();
         }
         assertEquals("ab".repeat(EXTERNAL_REFERENCES), text);
+    }
+
+    // the code starts the message in every locale; French puts a space before the colon
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "fr", "de", "ja"})
+    public void testLimitRecognizedInLocale(String language) throws Exception {
+        Locale.setDefault(Locale.forLanguageTag(language));
+        try {
+            SAXParser saxParser = XMLReaderUtils.getSAXParser();
+            saxParser.setProperty("jdk.xml.maxElementDepth", 3);
+            ParseContext context = new ParseContext();
+            context.set(SAXParser.class, saxParser);
+            String xml = "<a>".repeat(10) + "</a>".repeat(10);
+            SAXException e = assertThrows(SAXException.class, () ->
+                    XMLReaderUtils.parseSAX(new StringReader(xml), new DefaultHandler(), context));
+            assertTrue(e instanceof XMLParserLimitException, e.getMessage());
+        } finally {
+            Locale.setDefault(defaultLocale);
+        }
+    }
+
+    // a document can't pass its own text off as a limit (TIKA-5092)
+    @Test
+    public void testLimitCodeInDocumentIsNotALimit() throws Exception {
+        String xml = "<!DOCTYPE a [<!ENTITY x \"x\">]><a>&JAXP00010002;</a>";
+        SAXException e = assertThrows(SAXException.class, () ->
+                XMLReaderUtils.parseSAX(new StringReader(xml), new DefaultHandler(), new ParseContext()));
+        assertTrue(e.getMessage().contains("JAXP00010002"), e.getMessage());
+        assertFalse(e instanceof XMLParserLimitException);
     }
 
     private void limitCheck(SAXException e) throws SAXException {

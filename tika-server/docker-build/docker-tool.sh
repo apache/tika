@@ -141,7 +141,7 @@ test_docker_image_uat() {
   docker run -d --name "$container_name" -p 127.0.0.1:9998:9998 "$image" \
     || die "couldn't start $image"
   wait_for_version
-  TIKA_UAT_REQUIRE_OCR="$require_ocr" "$uat_script" http://localhost:9998
+  TIKA_UAT_REQUIRE_OCR="$require_ocr" TIKA_UAT_REQUIRE_XML_LIMITS=1 "$uat_script" http://localhost:9998
   report_uat "$image" "$container_name" $?
 }
 
