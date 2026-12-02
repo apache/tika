@@ -55,11 +55,16 @@ public class JdkXmlLimitFlagsTest {
             laughs.append("<!ENTITY l").append(i).append(" \"")
                     .append(("&l" + (i - 1) + ";").repeat(10)).append("\">");
         }
-        CASES.put("billionLaughs", laughs.append("]><r>&l9;</r>").toString());
+        laughs.append("]>");
+        CASES.put("billionLaughs", laughs + "<r>&l9;</r>");
+        // expanded while normalizing an attribute value, not as content
+        CASES.put("billionLaughsInAttribute", laughs + "<r a=\"&l9;\"/>");
         // one large entity, referenced often: no nesting, so no exponent
         CASES.put("repeatedLargeEntity", "<!DOCTYPE r [<!ENTITY e \"" + "x".repeat(200_000) +
                 "\">]><r>" + "&e;".repeat(5_000) + "</r>");
     }
+
+    static final String[] ATTACKS = {"billionLaughs", "billionLaughsInAttribute", "repeatedLargeEntity"};
 
     // what a document can produce before the parser stops it
     private static final long ATTACK_OUTPUT_CAP = 60_000_000L;
@@ -69,7 +74,7 @@ public class JdkXmlLimitFlagsTest {
         Map<String, String[]> results = probe(RECOMMENDED_FLAGS);
         for (String api : new String[]{"SAX", "DOM"}) {
             assertEquals("OK", results.get("builtins\t" + api)[0], api);
-            for (String attack : new String[]{"billionLaughs", "repeatedLargeEntity"}) {
+            for (String attack : ATTACKS) {
                 assertAttackStopped(results, attack, api);
             }
         }
@@ -81,7 +86,7 @@ public class JdkXmlLimitFlagsTest {
         boolean java24OrLater = Runtime.version().feature() >= 24;
         for (String api : new String[]{"SAX", "DOM"}) {
             assertEquals(java24OrLater ? "LIMIT" : "OK", results.get("builtins\t" + api)[0], api);
-            for (String attack : new String[]{"billionLaughs", "repeatedLargeEntity"}) {
+            for (String attack : ATTACKS) {
                 assertAttackStopped(results, attack, api);
             }
         }
