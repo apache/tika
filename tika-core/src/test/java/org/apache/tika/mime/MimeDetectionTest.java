@@ -22,6 +22,7 @@ import static java.nio.charset.StandardCharsets.UTF_16BE;
 import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -126,6 +127,73 @@ public class MimeDetectionTest {
         for (String h : html) {
             assertDetected(MediaType.TEXT_HTML, h.getBytes(UTF_8));
         }
+    }
+
+    private static final MediaType JSON = MediaType.application("json");
+
+    private static MediaType detect(byte[] bytes, String name, String contentType)
+            throws IOException {
+        Metadata metadata = new Metadata();
+        if (name != null) {
+            metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, name);
+        }
+        if (contentType != null) {
+            metadata.set(HttpHeaders.CONTENT_TYPE, contentType);
+        }
+        try (TikaInputStream tis = TikaInputStream.get(bytes)) {
+            return MimeTypes.getDefaultMimeTypes().detect(tis, metadata, new ParseContext());
+        }
+    }
+
+    /**
+     * JSON that embeds markup in a string value is JSON, not html: the low priority
+     * "&lt;html" magic scans the first 8K of any text.
+     */
+    @Test
+    public void testJsonWithEmbeddedHtml() throws Exception {
+        String proof = "\"proof\": \"HTTP/1.1 200 OK\\r\\n\\r\\n<html lang=\\\"en\\\"><body>x</body></html>\"";
+        String[] json = {
+                "[{\"asset\":\"h1\"," + proof + "}]",
+                "{\"export_id\":\"a1\",\"findings\":[\n  {\n    \"severity\": \"info\",\n    "
+                        + proof + "\n  }\n]}",
+                "  \n{ \"asset\" : \"h1\", " + proof + "}",
+                // markup inside the first 128 bytes, where the priority 40 html magic applies
+                "{\"a\":\"<html><head><title>t</title></head></html>\"}",
+                "\uFEFF{\"asset\":\"h1\"," + proof + "}"
+        };
+        for (String j : json) {
+            byte[] bytes = j.getBytes(UTF_8);
+            assertEquals(JSON, detect(bytes, "chunk-34.json"), j);
+            assertEquals(JSON, detect(bytes, null, "application/json"), j);
+            assertEquals(JSON, detect(bytes, "chunk.json", "application/json"), j);
+        }
+    }
+
+    /** Without a JSON name or Content-Type, and for content that is not JSON, nothing changes. */
+    @Test
+    public void testJsonHintDoesNotOverrideOtherContent() throws Exception {
+        byte[] json = "[{\"a\":\"<html><body>x</body></html>\"}]".getBytes(UTF_8);
+        // no JSON hint: still html
+        assertEquals(MediaType.TEXT_HTML, detect(json, null));
+        assertEquals(MediaType.TEXT_HTML, detect(json, "a.txt"));
+        assertEquals(MediaType.TEXT_HTML, detect(json, "a.html"));
+        assertEquals(MediaType.TEXT_HTML, detect(json, null, "text/html"));
+        // real html named .json stays html
+        String[] html = {
+                "<html><body>{\"a\":1}</body></html>",
+                "<!DOCTYPE html><html><body>[{\"a\":1}]</body></html>",
+                "\n\n  <html lang=\"en\"><body>{\"a\":1}</body></html>"
+        };
+        for (String h : html) {
+            assertEquals(MediaType.TEXT_HTML, detect(h.getBytes(UTF_8), "a.json"), h);
+        }
+        // other types are never overridden by a json name
+        assertNotEquals(JSON, detect("%PDF-1.4\n{\"a\":1}".getBytes(UTF_8), "a.json"));
+        // plain json, other extensions
+        byte[] plain = "{\"a\":1}".getBytes(UTF_8);
+        assertEquals(MediaType.TEXT_PLAIN, detect(plain, null));
+        assertEquals(MediaType.TEXT_PLAIN, detect(plain, "a.txt"));
+        assertEquals(JSON, detect(plain, "a.json"));
     }
 
     /** An OS/2 bitmap array's first entry header (size 40, next at 46) is not an icon. */
