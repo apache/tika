@@ -339,8 +339,10 @@ public final class MimeTypes implements Detector, Serializable {
         return result;
     }
 
+    private static final int UTF8_BOM_LENGTH = 3;
+
     private static boolean startsWithUtf8Bom(byte[] data) {
-        return data.length > 3 && data[0] == (byte) 0xEF && data[1] == (byte) 0xBB
+        return data.length > UTF8_BOM_LENGTH && data[0] == (byte) 0xEF && data[1] == (byte) 0xBB
                 && data[2] == (byte) 0xBF;
     }
 
@@ -796,18 +798,18 @@ public final class MimeTypes implements Detector, Serializable {
                 || registry.isSpecializationOf(type, MediaType.application("json"));
     }
 
-    /** True if, after an optional UTF-8 BOM and whitespace, the first byte is '{' or '['. */
+    /** True if the first token, after an optional UTF-8 BOM and whitespace, opens an object or array. */
     private static boolean opensLikeJson(byte[] prefix) {
-        int i = 0;
-        if (prefix.length >= 3 && (prefix[0] & 0xFF) == 0xEF && (prefix[1] & 0xFF) == 0xBB
-                && (prefix[2] & 0xFF) == 0xBF) {
-            i = 3;
-        }
-        while (i < prefix.length && (prefix[i] == ' ' || prefix[i] == '\t'
-                || prefix[i] == '\n' || prefix[i] == '\r')) {
+        int i = startsWithUtf8Bom(prefix) ? UTF8_BOM_LENGTH : 0;
+        while (i < prefix.length && isJsonWhitespace(prefix[i])) {
             i++;
         }
         return i < prefix.length && (prefix[i] == '{' || prefix[i] == '[');
+    }
+
+    /** The four whitespace characters JSON allows between tokens (RFC 8259). */
+    private static boolean isJsonWhitespace(byte b) {
+        return b == ' ' || b == '\t' || b == '\n' || b == '\r';
     }
 
     /**
