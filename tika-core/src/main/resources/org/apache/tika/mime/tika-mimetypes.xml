@@ -1552,6 +1552,16 @@
     <_comment>frictionless data package - standalong datapackage.json</_comment>
     <sub-class-of type="application/json"/>
   </mime-type>
+  <mime-type type="application/x-ndjson">
+    <alias type="application/jsonl"/>
+    <alias type="application/x-jsonlines"/>
+    <_comment>JSON Lines, newline-delimited JSON</_comment>
+    <tika:link>https://jsonlines.org/</tika:link>
+    <!-- a sequence of JSON values is not a JSON document -->
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.jsonl"/>
+    <glob pattern="*.ndjson"/>
+  </mime-type>
   <mime-type type="application/x-vnd.datapackage+gz">
     <_comment>frictionless data package - gzip of standalone datapackage.json</_comment>
     <sub-class-of type="application/gzip"/>

@@ -205,6 +205,20 @@ extracts WebVTT and SubRip subtitles: one `<div class="cue">` per cue, carrying
 its start and end time (`data-start`, `data-end`, as `HH:MM:SS.mmm`) and
 identifier (`data-id`), with styling markup removed from the text.
 
+link:{api}/org/apache/tika/parser/json/JsonParser.html[JsonParser] extracts
+JSON as one `<p>` per scalar in document order: `key: value` for an object
+member, the bare value for an array element, and a `<p>` holding just the key
+where the value is an object or array. Strings are unescaped. JSON is detected
+from content by
+link:{api}/org/apache/tika/detect/json/JsonDetector.html[JsonDetector], so
+markup quoted inside a string does not change the type. Detection and parsing
+are lenient: comments, trailing commas, single quotes and unquoted keys are
+accepted. A file of several values one after another (JSON Lines, `.jsonl`,
+`.ndjson`) is detected as `application/x-ndjson` and every value is read.
+UTF-16 and UTF-32 are recognized as JSON defines them; otherwise the encoding
+detectors decide, so JSON in a legacy encoding (windows-1252, GBK) is detected
+and read as well. A `.json` file that is not JSON is handled as plain text.
+
 == Feed and syndication formats
 
 link:{api}/org/apache/tika/parser/feed/FeedParser.html[FeedParser] supports the
