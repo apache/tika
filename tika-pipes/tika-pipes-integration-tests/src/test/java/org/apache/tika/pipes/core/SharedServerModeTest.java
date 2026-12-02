@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -45,6 +47,7 @@ import org.apache.tika.pipes.api.FetchEmitTuple;
 import org.apache.tika.pipes.api.PipesResult;
 import org.apache.tika.pipes.api.emitter.EmitKey;
 import org.apache.tika.pipes.api.fetcher.FetchKey;
+import org.apache.tika.pipes.core.protocol.ForkBootstrap;
 
 /**
  * Integration tests for shared server mode.
@@ -359,6 +362,67 @@ public class SharedServerModeTest {
 
             assertTrue(okResult.isSuccess(),
                     "After timeout, server should restart and subsequent request should succeed. Got: " + okResult.status());
+        }
+    }
+
+    @Test
+    public void testServerTempDirDeletedWithoutNextRequest(@TempDir Path tmp) throws Exception {
+        Path inputDir = setupInputDir(tmp);
+        Files.writeString(inputDir.resolve("timeout.xml"), MOCK_TIMEOUT, StandardCharsets.UTF_8);
+
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(
+                "tika-config-shared-server.json", tmp, inputDir, tmp.resolve("output"), false);
+        TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
+        PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
+        Path forkTmpBase = tmp.resolve("fork-tmp");
+        pipesConfig.setTempDirectory(forkTmpBase.toString());
+
+        try (PipesParser pipesParser = PipesParser.load(tikaJsonConfig, pipesConfig)) {
+            PipesResult timeoutResult = parse(pipesParser, "timeout.xml");
+            assertEquals(PipesResult.RESULT_STATUS.TIMEOUT, timeoutResult.status());
+
+            // the cleanup runs when the server's exit is observed, shortly after the result
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (!isEmptyDir(forkTmpBase) && System.nanoTime() < deadline) {
+                Thread.sleep(100);
+            }
+            assertTrue(isEmptyDir(forkTmpBase), "shared server temp dir left behind");
+        }
+    }
+
+    @Test
+    public void testTimeoutMarkKillsServerWithoutNextRequest(@TempDir Path tmp) throws Exception {
+        Path inputDir = setupInputDir(tmp);
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(
+                "tika-config-shared-server.json", tmp, inputDir, tmp.resolve("output"), false);
+        TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
+        PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
+        Path forkTmpBase = tmp.resolve("fork-tmp");
+        pipesConfig.setTempDirectory(forkTmpBase.toString());
+
+        try (SharedServerManager manager = new SharedServerManager(pipesConfig,
+                ForkBootstrap.toBytes(tikaJsonConfig), 2)) {
+            manager.ensureRunning();
+            assertFalse(isEmptyDir(forkTmpBase));
+
+            // what a client's backstop reports: a server that never exited on its own
+            manager.markServerForRestart(RestartReason.TIMEOUT, manager.getGeneration());
+
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while ((manager.isRunning() || !isEmptyDir(forkTmpBase)) && System.nanoTime() < deadline) {
+                Thread.sleep(100);
+            }
+            assertFalse(manager.isRunning(), "wedged shared server left running");
+            assertTrue(isEmptyDir(forkTmpBase), "shared server temp dir left behind");
+
+            manager.ensureRunning();
+            assertEquals(1, manager.getRestartCount(RestartReason.TIMEOUT));
+        }
+    }
+
+    private static boolean isEmptyDir(Path dir) throws IOException {
+        try (Stream<Path> children = Files.list(dir)) {
+            return children.findAny().isEmpty();
         }
     }
 

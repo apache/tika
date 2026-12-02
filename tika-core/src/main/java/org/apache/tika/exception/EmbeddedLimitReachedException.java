@@ -17,8 +17,9 @@
 package org.apache.tika.exception;
 
 /**
- * Runtime exception thrown when an embedded document limit is reached
- * and the configuration specifies that parsing should stop with an exception.
+ * Runtime exception thrown when an embedded document limit is reached and the
+ * configuration specifies that parsing should stop with an exception;
+ * {@link LimitType#MAX_UNPACK_BYTES} always stops it.
  * <p>
  * This is a runtime exception to avoid polluting the {@code EmbeddedDocumentExtractor}
  * interface with checked exceptions, since most implementations don't need limit checking.
@@ -31,7 +32,9 @@ public class EmbeddedLimitReachedException extends RuntimeException {
         MAX_DEPTH,
         MAX_COUNT,
         /** The task's total timeout was exhausted; see {@code ParseRecord#isTaskDeadlineReached()}. */
-        DEADLINE
+        DEADLINE,
+        /** An embedded file would take the bytes handed back past {@code unpack-config.maxUnpackBytes}. */
+        MAX_UNPACK_BYTES
     }
 
     private final LimitType limitType;
@@ -55,6 +58,8 @@ public class EmbeddedLimitReachedException extends RuntimeException {
                 return "Max embedded count reached: " + limit;
             case DEADLINE:
                 return "Task deadline reached: totalTaskTimeoutMillis=" + limit;
+            case MAX_UNPACK_BYTES:
+                return "Max unpack bytes reached: maxUnpackBytes=" + limit;
             default:
                 return "Embedded limit reached: " + limit;
         }

@@ -17,6 +17,8 @@
 package org.apache.tika.parser.microsoft.ooxml;
 
 import java.math.BigInteger;
+import java.util.HashSet;
+import java.util.Set;
 
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 
@@ -33,6 +35,8 @@ public class XWPFListManager extends AbstractListManager {
     public final static XWPFListManager EMPTY_LIST = new EmptyListManager();
 
     private final XWPFNumberingShim numbering;
+    // numId and ilvl of each start override already applied
+    private final Set<Long> restarted = new HashSet<>();
 
     public XWPFListManager(XWPFNumberingShim numbering) {
         this.numbering = numbering;
@@ -70,13 +74,28 @@ public class XWPFListManager extends AbstractListManager {
             overrideTuples = numbering.getOverrideLevels(currNumId, lc.getNumberOfLevels());
         }
 
-        String formattedString = lc.incrementLevel(iLvl, overrideTuples);
+        // lists that share an abstractNum share its count; a w:startOverride restarts it
+        // where its list begins, not on every paragraph of that list, and is the start
+        // again each time a higher level resets the count
+        int startAt = numbering.getStartOverride(currNumId, iLvl);
+        int restartAt = startAt;
+        if (restartAt >= 0 && !restarted.add(((long) currNumId << 32) | iLvl)) {
+            restartAt = -1;
+        }
+        String formattedString = lc.incrementLevel(iLvl, overrideTuples, restartAt, startAt);
 
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
 
         return formattedString;
 
+    }
+
+    /**
+     * @return the level of this list that is linked to this paragraph style, or -1
+     */
+    public int getStyleLevel(int numId, String styleId) {
+        return numbering == null ? -1 : numbering.getStyleLevel(numId, styleId);
     }
 
     private ParagraphLevelCounter loadLevelTuples(int abstractNumId) {

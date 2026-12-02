@@ -29,6 +29,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.apache.tika.exception.TempLimitReachedException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -207,7 +208,7 @@ class EmitHandler {
         m.remove(TikaCoreProperties.TIKA_CONTENT);
     }
 
-    private PipesResult emit(String taskId, EmitKey emitKey,
+    PipesResult emit(String taskId, EmitKey emitKey,
                       boolean isExtractEmbeddedBytes, MetadataListAndEmbeddedBytes parseData,
                       String parseExceptionStack, ParseContext parseContext) {
         Emitter emitter = null;
@@ -237,6 +238,10 @@ class EmitHandler {
             } else {
                 emitter.emit(emitKey.getEmitKey(), parseData.getMetadataList(), parseContext);
             }
+        } catch (TempLimitReachedException e) {
+            LOG.error("temp limit reached in emit", e);
+            return new PipesResult(PipesResult.RESULT_STATUS.TEMP_LIMIT_REACHED,
+                    ExceptionUtils.format(e, parseContext));
         } catch (IOException e) {
             LOG.warn("emit exception", e);
             String msg = ExceptionUtils.format(e, parseContext);
@@ -305,12 +310,12 @@ class EmitHandler {
             }
         }
 
-        // UNPACK mode: bytes are already emitted during parsing
+        // UNPACK mode: PipesWorker has already emitted the bytes
         // For PASSBACK_ALL, don't emit metadata - pass it back to client instead
         // For other strategies, also emit metadata
         if (parseMode == ParseMode.UNPACK) {
             if (strategy == EmitStrategy.PASSBACK_ALL) {
-                // Bytes were emitted during parsing, metadata will be passed back
+                // PipesWorker emitted the bytes, metadata will be passed back
                 return false;
             }
             return true;

@@ -16,9 +16,11 @@
  */
 package org.apache.tika.pipes.core.extractor;
 
+import java.io.IOException;
+
 /**
- * Running total of bytes {@link UnpackExtractor} has written out for the current request,
- * checked against {@link UnpackConfig#maxUnpackBytesOrUnlimited()}.
+ * Running total of bytes handed back for the current request, embedded files and the
+ * original, checked against {@link UnpackConfig#maxUnpackBytesOrUnlimited()}.
  * <p>
  * One instance per request: create it alongside the request's {@link org.apache.tika.extractor.UnpackHandler}
  * and bind it into the request's {@link org.apache.tika.parser.ParseContext}. Not thread-safe.
@@ -26,6 +28,8 @@ package org.apache.tika.pipes.core.extractor;
 public class UnpackedByteCount {
 
     private long value;
+    private boolean limitReached;
+    private IOException storeFailure;
 
     public void add(long n) {
         value += n;
@@ -33,5 +37,26 @@ public class UnpackedByteCount {
 
     public long get() {
         return value;
+    }
+
+    /** An embedded file (or the original) did not fit; the file fails and nothing is handed back. */
+    public void markLimitReached() {
+        limitReached = true;
+    }
+
+    public boolean isLimitReached() {
+        return limitReached;
+    }
+
+    /** An embedded file (or the original) could not be stored; the file fails and nothing is handed back. */
+    public void markStoreFailed(IOException e) {
+        if (storeFailure == null) {
+            storeFailure = e;
+        }
+    }
+
+    /** The first failure to store a file, or {@code null}. */
+    public IOException getStoreFailure() {
+        return storeFailure;
     }
 }

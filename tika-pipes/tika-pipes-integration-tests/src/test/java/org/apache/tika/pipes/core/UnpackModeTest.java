@@ -19,29 +19,36 @@ package org.apache.tika.pipes.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import org.apache.tika.config.TempLimits;
 import org.apache.tika.config.loader.TikaJsonConfig;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.ParseContext;
@@ -87,7 +94,15 @@ public class UnpackModeTest {
 
         TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
         PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
+        pipesConfig.setTempDirectory(dir.resolve("fork-tmp").toString());
         return new PipesClient(pipesConfig, tikaConfigPath);
+    }
+
+    /** Every file under the shared client's fork temp directory. */
+    private static Set<Path> forkTempFiles() throws IOException {
+        try (Stream<Path> paths = Files.walk(tmp.resolve("fork-tmp"))) {
+            return paths.filter(Files::isRegularFile).collect(Collectors.toSet());
+        }
     }
 
     private static Path outputDir(String testName) {
@@ -358,39 +373,223 @@ public class UnpackModeTest {
 
     @Test
     public void testMaxUnpackBytesLimit() throws Exception {
-        // Test that maxUnpackBytes limit is enforced during byte extraction
+        // room for two of the four 146-byte embedded files
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.UNPACK);
+
+        UnpackConfig unpackConfig = new UnpackConfig();
+        unpackConfig.setEmitter(emitterName);
+        unpackConfig.setMaxUnpackBytes(300L);
+        unpackConfig.setOutputMode(UnpackConfig.OUTPUT_MODE.DIRECTORY);
+        parseContext.set(UnpackConfig.class, unpackConfig);
+
+        PipesResult pipesResult = process("limited", testDocWithEmbedded, testDocWithEmbedded + "-limited",
+                parseContext);
+        assertUnpackLimitReached(pipesResult, outputDir("limited"));
+    }
+
+    @Test
+    public void testRegularEmitsEachFileAfterTheParse() throws Exception {
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.UNPACK);
+
+        UnpackConfig unpackConfig = new UnpackConfig();
+        unpackConfig.setEmitter(emitterName);
+        unpackConfig.setOutputFormat(UnpackConfig.OUTPUT_FORMAT.REGULAR);
+        parseContext.set(UnpackConfig.class, unpackConfig);
+
+        PipesResult pipesResult = process("regular", testDocWithEmbedded,
+                testDocWithEmbedded + "-regular", parseContext);
+        assertTrue(pipesResult.isSuccess(), pipesResult.status() + " " + pipesResult.message());
+        try (Stream<Path> files = Files.walk(outputDir("regular"))) {
+            // four 146-byte embedded files beside the metadata list
+            assertEquals(4, files.filter(Files::isRegularFile)
+                    .filter(p -> !p.toString().endsWith(".json"))
+                    .filter(p -> p.toFile().length() == 146).count());
+        }
+    }
+
+    @Test
+    public void testMaxUnpackBytesLimitRegularLeavesNothing() throws Exception {
+        // one emit per file: nothing may be emitted before the limit is known not to be reached
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.UNPACK);
+
+        UnpackConfig unpackConfig = new UnpackConfig();
+        unpackConfig.setEmitter(emitterName);
+        unpackConfig.setMaxUnpackBytes(300L);
+        unpackConfig.setOutputFormat(UnpackConfig.OUTPUT_FORMAT.REGULAR);
+        parseContext.set(UnpackConfig.class, unpackConfig);
+
+        PipesResult pipesResult = process("limitedRegular", testDocWithEmbedded,
+                testDocWithEmbedded + "-limitedRegular", parseContext);
+        assertUnpackLimitReached(pipesResult, outputDir("limitedRegular"));
+    }
+
+    @Test
+    public void testMaxUnpackBytesCountsTheOriginal() throws Exception {
         ParseContext parseContext = new ParseContext();
         parseContext.set(ParseMode.class, ParseMode.UNPACK);
 
         UnpackConfig unpackConfig = new UnpackConfig();
         unpackConfig.setEmitter(emitterName);
         unpackConfig.setMaxUnpackBytes(10L);
+        unpackConfig.setIncludeOriginal(true);
         unpackConfig.setOutputMode(UnpackConfig.OUTPUT_MODE.DIRECTORY);
         parseContext.set(UnpackConfig.class, unpackConfig);
 
-        PipesResult pipesResult = process("limited", testDocWithEmbedded, testDocWithEmbedded + "-limited",
-                parseContext);
-        // The parse should succeed (limit exceeded just stops extraction, doesn't fail)
-        assertTrue(pipesResult.isSuccess(),
-                "UNPACK with maxUnpackBytes limit should succeed. Status: " + pipesResult.status());
+        PipesResult pipesResult = process("limitedOriginal", testDocWithEmbedded,
+                testDocWithEmbedded + "-limitedOriginal", parseContext);
+        assertUnpackLimitReached(pipesResult, outputDir("limitedOriginal"));
+    }
 
-        long totalBytesWritten;
-        try (Stream<Path> files = Files.walk(outputDir("limited"))) {
-            totalBytesWritten = files
-                    .filter(Files::isRegularFile)
-                    .filter(p -> p.toString().replace('\\', '/').contains("/unpacked/"))
-                    .mapToLong(p -> {
-                        try {
-                            return Files.size(p);
-                        } catch (IOException e) {
-                            return 0;
-                        }
-                    })
-                    .sum();
+    @Test
+    public void testMaxTempBytesFailsTheFile() throws Exception {
+        // about 20 KB of zip, 20 MB once inflated: UNPACK spools each embedded file to temp
+        String bomb = "zeros.zip";
+        try (ZipOutputStream zip = new ZipOutputStream(
+                Files.newOutputStream(tmp.resolve("input").resolve(bomb)))) {
+            zip.putNextEntry(new ZipEntry("before.txt"));
+            zip.write("before".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("zeros.bin"));
+            byte[] chunk = new byte[1024 * 1024];
+            for (int i = 0; i < 20; i++) {
+                zip.write(chunk);
+            }
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("after.txt"));
+            zip.write("after".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
         }
-        // testMaxUnpackBytesUnlimited shows these files otherwise total 4 x 146 bytes
-        assertTrue(totalBytesWritten <= 10,
-                "Total bytes written should be limited by maxUnpackBytes. Got: " + totalBytesWritten);
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.UNPACK);
+        parseContext.set(TempLimits.class, new TempLimits(2 * 1024 * 1024));
+
+        Set<Path> tempFilesBefore = forkTempFiles();
+        PipesResult pipesResult = process("temp-limit", bomb, bomb, parseContext);
+        assertTempLimitReached(pipesResult, outputDir("temp-limit"));
+        assertEquals(tempFilesBefore, forkTempFiles(), "the failed file left temp files behind");
+
+        // the fork survived
+        ParseContext next = new ParseContext();
+        next.set(ParseMode.class, ParseMode.UNPACK);
+        assertTrue(process("temp-limit-next", testDocWithEmbedded, testDocWithEmbedded, next)
+                .isSuccess());
+    }
+
+    @Test
+    public void testMaxTempBytesCountsTheZip() throws Exception {
+        // staging peaks at 4 MB (2 MB spooled + 2 MB staged); zipping at 4.9 MB (2.9 staged + 2 zipped)
+        Random random = new Random(5075);
+        byte[] big = new byte[2 * 1024 * 1024];
+        byte[] medium = new byte[900 * 1024];
+        random.nextBytes(big);
+        random.nextBytes(medium);
+        String doc = "zipped.zip";
+        try (ZipOutputStream zip = new ZipOutputStream(
+                Files.newOutputStream(tmp.resolve("input").resolve(doc)))) {
+            zip.putNextEntry(new ZipEntry("big.bin"));
+            zip.write(big);
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("medium.bin"));
+            zip.write(medium);
+            zip.closeEntry();
+        }
+        TempLimits limits = new TempLimits(9 * 1024 * 1024 / 2);
+
+        // control: the same file fits when nothing is zipped
+        ParseContext directory = new ParseContext();
+        directory.set(ParseMode.class, ParseMode.UNPACK);
+        directory.set(TempLimits.class, limits);
+        UnpackConfig directoryConfig = new UnpackConfig();
+        directoryConfig.setEmitter(emitterName);
+        directoryConfig.setOutputMode(UnpackConfig.OUTPUT_MODE.DIRECTORY);
+        directory.set(UnpackConfig.class, directoryConfig);
+        PipesResult fits = process("temp-limit-unzipped", doc, doc + "-unzipped", directory);
+        assertTrue(fits.isSuccess(), fits.status() + " " + fits.message());
+
+        ParseContext zipped = new ParseContext();
+        zipped.set(ParseMode.class, ParseMode.UNPACK);
+        zipped.set(TempLimits.class, limits);
+        PipesResult pipesResult = process("temp-limit-zipped", doc, doc, zipped);
+        assertTempLimitReached(pipesResult, outputDir("temp-limit-zipped"));
+    }
+
+    @Test
+    public void testMaxTempBytesCountsStagedFiles() throws Exception {
+        // each 1 MB entry spools within the limit; staged for the package they add up
+        byte[] noise = new byte[1024 * 1024];
+        new Random(5075).nextBytes(noise);
+        String doc = "staged.zip";
+        try (ZipOutputStream zip = new ZipOutputStream(
+                Files.newOutputStream(tmp.resolve("input").resolve(doc)))) {
+            for (int i = 0; i < 4; i++) {
+                zip.putNextEntry(new ZipEntry("noise" + i + ".bin"));
+                zip.write(noise);
+                zip.closeEntry();
+            }
+        }
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.UNPACK);
+        parseContext.set(TempLimits.class, new TempLimits(5 * 1024 * 1024 / 2));
+
+        PipesResult pipesResult = process("temp-limit-staged", doc, doc, parseContext);
+        assertTempLimitReached(pipesResult, outputDir("temp-limit-staged"));
+    }
+
+    private static void assertTempLimitReached(PipesResult pipesResult, Path outputDir)
+            throws IOException {
+        assertFailedWithNothingEmitted(PipesResult.RESULT_STATUS.TEMP_LIMIT_REACHED,
+                "TempLimitReachedException", pipesResult, outputDir);
+    }
+
+    private static void assertUnpackLimitReached(PipesResult pipesResult, Path outputDir)
+            throws IOException {
+        assertFailedWithNothingEmitted(PipesResult.RESULT_STATUS.UNPACK_LIMIT_REACHED,
+                "Max unpack bytes reached", pipesResult, outputDir);
+    }
+
+    /** Nothing emitted, nothing passed back. */
+    private static void assertFailedWithNothingEmitted(PipesResult.RESULT_STATUS status, String cause,
+                                                       PipesResult pipesResult, Path outputDir)
+            throws IOException {
+        assertEquals(status, pipesResult.status(), pipesResult.message());
+        assertTrue(pipesResult.message().contains(cause), pipesResult.message());
+        assertNull(pipesResult.emitData());
+        if (Files.isDirectory(outputDir)) {
+            try (Stream<Path> files = Files.walk(outputDir)) {
+                assertEquals(List.of(), files.filter(Files::isRegularFile).toList());
+            }
+        }
+    }
+
+    @Test
+    public void testMaxTempBytesCoversTopLevelDetection() throws Exception {
+        // 3 MB that does not compress, with the central directory cut off: the detector
+        // salvages a copy to temp before any parser has seen the stream
+        byte[] noise = new byte[1024 * 1024];
+        new Random(5075).nextBytes(noise);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(bos)) {
+            for (int i = 0; i < 3; i++) {
+                zip.putNextEntry(new ZipEntry("noise" + i + ".bin"));
+                zip.write(noise);
+                zip.closeEntry();
+            }
+        }
+        String truncated = "truncated.zip";
+        Files.write(tmp.resolve("input").resolve(truncated),
+                Arrays.copyOf(bos.toByteArray(), bos.size() - 200));
+
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(ParseMode.class, ParseMode.RMETA);
+        parseContext.set(TempLimits.class, new TempLimits(1024 * 1024));
+
+        Set<Path> tempFilesBefore = forkTempFiles();
+        PipesResult pipesResult = process("temp-limit-top", truncated, truncated, parseContext);
+        assertTempLimitReached(pipesResult, outputDir("temp-limit-top"));
+        assertEquals(tempFilesBefore, forkTempFiles(), "the failed file left temp files behind");
     }
 
     @Test

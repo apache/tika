@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedInputStream;
@@ -37,9 +38,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
@@ -59,6 +63,7 @@ import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.api.PipesResult;
 import org.apache.tika.pipes.api.emitter.EmitKey;
 import org.apache.tika.pipes.api.fetcher.FetchKey;
+import org.apache.tika.pipes.core.protocol.ForkBootstrap;
 import org.apache.tika.pipes.core.protocol.PipesMessage;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.ContentHandlerFactory;
@@ -345,6 +350,48 @@ public class PipesClientTest {
         PipesResult result = processShared(checkpointedSleepDoc, parseContext);
         assertEquals(PipesResult.RESULT_STATUS.PARSE_SUCCESS, result.status(),
                 "A 6s checkpointing wait must not trip a 3000ms progress timeout");
+    }
+
+    /**
+     * TIKA-5081: a parse that keeps reporting progress past its total is killed at
+     * total + pipes.timeoutGraceMillis, not at a multiple of either timeout.
+     */
+    @Test
+    public void testHardWatchdogFiresAtTotalPlusGrace(@TempDir Path tmp) throws Exception {
+        Path inputDir = tmp.resolve("input");
+        Files.createDirectories(inputDir);
+        String testFile = "mock-checkpointed-sleep-30s.xml";
+        Files.writeString(inputDir.resolve(testFile), "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>" +
+                "<mock>" +
+                "<write element=\"p\">main_content</write>" +
+                "<checkpointedSleep millis=\"30000\" intervalMillis=\"100\"/>" +
+                "</mock>", StandardCharsets.UTF_8);
+
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(tmp, inputDir, tmp.resolve("output"));
+        // the fork reads the grace from the config file
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = (ObjectNode) mapper.readTree(tikaConfigPath.toFile());
+        ObjectNode pipes = root.has("pipes") ? (ObjectNode) root.get("pipes") : root.putObject("pipes");
+        pipes.put("timeoutGraceMillis", 8000);
+        mapper.writeValue(tikaConfigPath.toFile(), root);
+        PipesConfig pipesConfig = PipesConfig.load(TikaJsonConfig.load(tikaConfigPath));
+
+        try (PipesClient pipesClient = new PipesClient(pipesConfig, tikaConfigPath)) {
+            ParseContext parseContext = new ParseContext();
+            parseContext.set(TimeoutLimits.class, new TimeoutLimits(2000, 2000));
+
+            long start = System.nanoTime();
+            PipesResult result = pipesClient.process(
+                    new FetchEmitTuple(testFile, new FetchKey(fetcherName, testFile),
+                            new EmitKey(), new Metadata(), parseContext,
+                            FetchEmitTuple.ON_PARSE_EXCEPTION.SKIP));
+            long elapsed = (System.nanoTime() - start) / 1_000_000L;
+
+            assertEquals(PipesResult.RESULT_STATUS.TIMEOUT, result.status());
+            // total + grace = 10s; total + progress would be 4s, the sleep itself 30s
+            assertTrue(elapsed >= 9500, "killed before total + grace: " + elapsed + "ms");
+            assertTrue(elapsed < 25000, "not killed by the hard watchdog: " + elapsed + "ms");
+        }
     }
 
     @Test
@@ -859,6 +906,88 @@ public class PipesClientTest {
     }
 
     @Test
+    public void testForkTempDirDeletedWithoutNextRequest(@TempDir Path tmp) throws Exception {
+        Path inputDir = tmp.resolve("input");
+        Files.createDirectories(inputDir);
+        String slowFile = "mock-slow.xml";
+        Files.writeString(inputDir.resolve(slowFile), "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>" +
+                "<mock><write element=\"p\">main_content</write>" +
+                "<fakeload millis=\"10000\" cpu=\"1\" mb=\"10\"/></mock>", StandardCharsets.UTF_8);
+        String crashFile = "mock-crash.xml";
+        Files.writeString(inputDir.resolve(crashFile), "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>" +
+                "<mock><write element=\"p\">content before crash</write><system_exit/></mock>",
+                StandardCharsets.UTF_8);
+
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(tmp, inputDir, tmp.resolve("output"));
+        TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
+        PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
+        ParseContext shortTimeout = new ParseContext();
+        shortTimeout.set(TimeoutLimits.class, new TimeoutLimits(1000, 1000));
+
+        try (PerClientServerManager manager = new PerClientServerManager(pipesConfig,
+                ForkBootstrap.toBytes(tikaJsonConfig), 0);
+                PipesClient pipesClient = new PipesClient(pipesConfig, manager)) {
+            for (String file : new String[]{slowFile, crashFile}) {
+                pipesClient.start();
+                Path forkTmp = manager.getTempDirectory();
+                assertTrue(Files.isDirectory(forkTmp));
+                // stands in for a partial spool
+                Files.write(forkTmp.resolve("apache-tika-leftover.bin"), new byte[1024]);
+
+                PipesResult result = pipesClient.process(
+                        new FetchEmitTuple(file, new FetchKey(fetcherName, file),
+                                new EmitKey(), new Metadata(), shortTimeout,
+                                FetchEmitTuple.ON_PARSE_EXCEPTION.SKIP));
+                assertTrue(result.isProcessCrash(), file + ": " + result.status());
+                assertFalse(Files.exists(forkTmp), file + ": fork temp dir left behind");
+                assertFalse(manager.isRunning(), file);
+            }
+        }
+    }
+
+    @Test
+    public void testForkTempDirDeletedAfterInterrupt(@TempDir Path tmp) throws Exception {
+        Path inputDir = tmp.resolve("input");
+        Files.createDirectories(inputDir);
+        String slowFile = "mock-slow.xml";
+        Files.writeString(inputDir.resolve(slowFile), "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>" +
+                "<mock><write element=\"p\">main_content</write>" +
+                "<fakeload millis=\"10000\" cpu=\"1\" mb=\"10\"/></mock>", StandardCharsets.UTF_8);
+
+        Path tikaConfigPath = PluginsTestHelper.getFileSystemFetcherConfig(tmp, inputDir, tmp.resolve("output"));
+        TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
+        PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
+
+        try (PerClientServerManager manager = new PerClientServerManager(pipesConfig,
+                ForkBootstrap.toBytes(tikaJsonConfig), 0);
+                PipesClient pipesClient = new PipesClient(pipesConfig, manager)) {
+            pipesClient.start();
+            Path forkTmp = manager.getTempDirectory();
+            // stands in for a partial spool
+            Files.write(forkTmp.resolve("apache-tika-leftover.bin"), new byte[1024]);
+
+            FetchEmitTuple tuple = new FetchEmitTuple(slowFile, new FetchKey(fetcherName, slowFile),
+                    new EmitKey(), new Metadata(), new ParseContext(),
+                    FetchEmitTuple.ON_PARSE_EXCEPTION.SKIP);
+            try {
+                // the client's own check sees this and leaves the flag set
+                Thread.currentThread().interrupt();
+                assertThrows(InterruptedException.class, () -> pipesClient.process(tuple));
+            } finally {
+                Thread.interrupted();
+            }
+
+            // the interrupted caller could not wait for the kill; the fork's exit does the cleanup
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (Files.exists(forkTmp) && System.nanoTime() < deadline) {
+                Thread.sleep(100);
+            }
+            assertFalse(Files.exists(forkTmp), "fork temp dir left behind");
+            assertFalse(manager.isRunning());
+        }
+    }
+
+    @Test
     public void testRecoveryAfterRealOom(@TempDir Path tmp) throws Exception {
         // Genuine heap exhaustion, not a thrown OutOfMemoryError: the fork must report OOM
         // and the next document must succeed on a restarted fork.
@@ -947,8 +1076,10 @@ public class PipesClientTest {
         TikaJsonConfig tikaJsonConfig = TikaJsonConfig.load(tikaConfigPath);
         PipesConfig pipesConfig = PipesConfig.load(tikaJsonConfig);
 
+        pipesConfig.setTimeoutGraceMillis(400);
+
         ParseContext parseContext = new ParseContext();
-        // clientBackstopMillis = total + 2*progress = 1000 + 2*400 = 1800ms
+        // clientBackstopMillis = total + 2*grace = 1000 + 2*400 = 1800ms
         parseContext.set(TimeoutLimits.class, new TimeoutLimits(1000, 400));
 
         try (ChattyNeverFinishingServerManager fakeServerManager = new ChattyNeverFinishingServerManager();

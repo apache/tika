@@ -128,6 +128,14 @@ public class PipesConfig {
      */
     private long maxTotalTaskTimeoutMillis = DEFAULT_MAX_TOTAL_TASK_TIMEOUT_MILLIS;
 
+    public static final long DEFAULT_TIMEOUT_GRACE_MILLIS = 5_000L;
+
+    /**
+     * How long past {@code totalTaskTimeoutMillis} a task may run before its fork is killed:
+     * the time a parse that reached the deadline has to wind down and emit a partial result.
+     */
+    private long timeoutGraceMillis = DEFAULT_TIMEOUT_GRACE_MILLIS;
+
     private boolean trustedRequests = false;
 
     private int numClients = defaultNumClients();
@@ -169,7 +177,7 @@ public class PipesConfig {
     private FetchEmitTuple.ON_PARSE_EXCEPTION onParseException = FetchEmitTuple.ON_PARSE_EXCEPTION.EMIT;
 
     private ArrayList<String> forkedJvmArgs = new ArrayList<>();
-    private String javaPath = "java";
+    private String javaPath = null;
 
     /** @deprecated since 4.1, removal planned for 5.0; see {@link #setTempDirectory(String)} */
     @Deprecated
@@ -285,6 +293,18 @@ public class PipesConfig {
         this.maxTotalTaskTimeoutMillis = maxTotalTaskTimeoutMillis;
     }
 
+    public long getTimeoutGraceMillis() {
+        return timeoutGraceMillis;
+    }
+
+    public void setTimeoutGraceMillis(long timeoutGraceMillis) {
+        if (timeoutGraceMillis < 0) {
+            throw new IllegalArgumentException("timeoutGraceMillis must be >= 0, was " +
+                    timeoutGraceMillis);
+        }
+        this.timeoutGraceMillis = timeoutGraceMillis;
+    }
+
     /**
      * Whether requests are the operator's own: their parseContext is read as trusted config
      * (it may set {@code @OperatorOnly} properties) and their limits and timeouts are used as
@@ -374,12 +394,30 @@ public class PipesConfig {
         this.maxFilesProcessedPerProcess = maxFilesProcessedPerProcess;
     }
 
+    /** The configured javaPath, null when unset; {@link #resolveJavaPath()} is what the fork runs. */
     public String getJavaPath() {
         return javaPath;
     }
 
     public void setJavaPath(String javaPath) {
         this.javaPath = javaPath;
+    }
+
+    /** The configured javaPath, else the running JVM's own java, else {@code java} on the PATH. */
+    public String resolveJavaPath() {
+        if (!StringUtils.isBlank(javaPath)) {
+            return javaPath;
+        }
+        String home = System.getProperty("java.home");
+        if (home != null) {
+            for (String name : new String[]{"java", "java.exe"}) {
+                Path java = Paths.get(home, "bin", name);
+                if (Files.isRegularFile(java)) {
+                    return java.toString();
+                }
+            }
+        }
+        return "java";
     }
 
     /**

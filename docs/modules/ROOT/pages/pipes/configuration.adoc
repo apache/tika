@@ -48,8 +48,8 @@ how many forked JVMs to run, timeouts, memory management, and parse behavior.
 |JVM arguments for forked processes (e.g., `["-Xmx512m", "-Xms256m"]`). Unless you supply your own, Tika auto-injects `-XX:ActiveProcessorCount` to right-size each fork's GC and JIT thread pools, and `-XX:MaxRAMPercentage` to keep the forks' combined heap ceiling under the host's memory; see xref:pipes/cpu-sizing.adoc[Forked-JVM CPU and Heap Sizing]. This is also where the fork's system properties go, e.g. `-Dtika.pipes.cacheMemoryBudgetBytes` below -- setting them on the parent JVM has no effect on the forks.
 
 |`javaPath`
-|`java`
-|Path to the Java executable for forked processes.
+|the running JVM's `java`
+|Path to the Java executable for forked processes. Unset, the forks use the same Java installation as the parent (`java.home`), so a bundled or `jlink` runtime needs no `java` on the `PATH`; if that runtime has no `bin/java`, `java` on the `PATH` is used.
 
 |`maxFilesProcessedPerProcess`
 |`100000`
@@ -82,11 +82,20 @@ volume where filling it does not take out the OS, and apply your own retention t
 ====
 *DO NOT USE tmpfs* (`/dev/shm`, any RAM-backed filesystem) for `java.io.tmpdir`.
 
-Spool size is bounded by the input, not by any Tika setting: one large archive expanding
-into tmpfs can exhaust memory for every process on the host or get a container evicted,
-and a fork directory orphaned by a killed parent pins that RAM until someone deletes it.
-A slow run is recoverable; a lost host is not. If you must, give tmpfs a dedicated mount
-with `size=` so the failure is a refused write rather than a lost host.
+*Check the default.* `java.io.tmpdir` defaults to `/tmp`, and on some Linux distributions
+and many container images `/tmp` is itself tmpfs. Run `findmnt -T /tmp` (or `df -T /tmp`): if
+the type is `tmpfs`, set `-Djava.io.tmpdir` to a disk-backed directory. On tmpfs every
+spooled byte is RAM, outside the forks' `-Xmx`, so the heap limit no longer bounds what a
+document can make the host hold in memory.
+
+`temp-limits` (xref:advanced/setting-limits.adoc#temp-file-limits[Temp file limits])
+bounds the temp files Tika itself writes, but at 50 GiB per task by default, far more than
+most hosts have RAM, and it does not cover what Tika's libraries or the external programs
+it runs write. One large archive expanding into tmpfs can
+still exhaust memory for every process on the host or get a container evicted, and a fork
+directory orphaned by a killed parent pins that RAM until someone deletes it. A slow run
+is recoverable; a lost host is not. If you must use tmpfs, give it a dedicated mount with
+`size=` so the failure is a refused write rather than a lost host.
 ====
 
 === Embedded-object cache memory budget
@@ -133,6 +142,10 @@ See also xref:pipes/timeouts.adoc[Timeouts] for the full timeout model.
 |`startupTimeoutMillis`
 |`60000`
 |Socket read timeout (ms) applied to a freshly-connected fork until it completes its READY handshake, after which `socketTimeoutMillis` takes over. Raise it if plugin loading in the fork is slow. It does *not* bound how long the parent waits for the fork to connect in the first place — that wait is fixed at 60 s.
+
+|`timeoutGraceMillis`
+|`5000`
+|How long (ms) past `totalTaskTimeoutMillis` a task may run before its fork is killed. It gives a parse that reached the deadline time to wind down and emit a partial result. See xref:pipes/timeouts.adoc[Timeouts].
 
 |`maxTotalTaskTimeoutMillis`
 |`3600000`
@@ -198,7 +211,7 @@ These settings control how parsed results are batched before sending to emitters
 
 |`emitIntermediateResults`
 |`false`
-|When `false`, only successfully-parsed tuples reach the emitter — files that crash, time out, or otherwise fail are dropped from the output. When `true`, every tuple is emitted, including failures (the metadata carries the exception). Turn this on if you need a complete record of what was attempted (audit, retry logic, chaos-monkey tests).
+|When `false`, only successfully-parsed tuples reach the emitter — files that crash, time out, or otherwise fail are dropped from the output. When `true`, failures are emitted too (the metadata carries the exception), except a file that reached `temp-limits.maxTempBytes` or `unpack-config.maxUnpackBytes`: nothing of it is emitted in either setting. Turn this on if you need a complete record of what was attempted (audit, retry logic, chaos-monkey tests).
 |===
 
 [#payload-limits]

@@ -53,9 +53,11 @@ API; use the classes above.
 Fetchers, emitters, iterators and reporters are xref:pipes/plugins/index.adoc[PF4J plugins], and
 Tika loads them from **zip files in the directories named by `plugin-roots`**. A plugin jar on
 your application's classpath is not scanned; the only thing a Maven dependency on a plugin gives
-you is its classes to call directly. The zips are distributed from the
-https://tika.apache.org/download.html[Apache download page], and the `tika-app` and `tika-server`
-distributions carry them in `plugins/`.
+you is its classes to call directly. From 4.3.0 a Maven build makes the zips from Maven Central
+with `tika-plugin-maven-plugin`: see
+xref:pipes/plugins/index.adoc#getting-the-zips[Getting the plugin zips]. They are also on the
+https://tika.apache.org/download.html[Apache download page]; the `tika-app` and `tika-server`
+distributions carry only `tika-pipes-file-system` in `plugins/`.
 
 ----
 /opt/tika/plugins/
@@ -318,7 +320,7 @@ task deadline cut the parse short.
 
 |`isTaskException()`
 |`FETCH_EXCEPTION`, `EMIT_EXCEPTION`, `FETCHER_NOT_FOUND`, `EMITTER_NOT_FOUND`,
-`PRESET_NOT_FOUND`, `PAYLOAD_LIMIT_EXCEEDED`
+`PRESET_NOT_FOUND`, `PAYLOAD_LIMIT_EXCEEDED`, `TEMP_LIMIT_REACHED`, `UNPACK_LIMIT_REACHED`
 |This document failed; the fork is fine. Log it and move on.
 
 |`isProcessCrash()`

@@ -59,6 +59,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String P_STYLE = "pStyle";
     private final static String R_STYLE = "rStyle";
     private final static String PPR = "pPr";
+    private final static String PPR_CHANGE = "pPrChange";
     private final static String T = "t";
     private final static String TAB = "tab";
     private final static String B = "b";
@@ -103,6 +104,18 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String M_NS =
             "http://schemas.openxmlformats.org/officeDocument/2006/math";
     private final static String O_MATH = "oMath";
+    private final static String M_E = "e";
+    private final static String M_SUB = "sub";
+    private final static String M_SUP = "sup";
+    private final static String M_DEG = "deg";
+    private final static String M_DEN = "den";
+    private final static String M_LIM = "lim";
+    private final static String M_FNAME = "fName";
+    private final static String M_CHR = "chr";
+    private final static String M_TYPE = "type";
+    private final static String M_BEG_CHR = "begChr";
+    private final static String M_END_CHR = "endChr";
+    private final static String M_SEP_CHR = "sepChr";
     private final static String OFFICE_DOC_RELATIONSHIP_NS =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private final static char[] TAB_CHAR = new char[]{'\t'};
@@ -149,6 +162,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private boolean inT = false;
     private boolean inRPr = false;
     private boolean inNumPr = false;
+    // the paragraph's properties before a tracked change; not its current ones
+    private boolean inPPrChange = false;
     private boolean inRt = false;
     //mechanism used to determine when to
     //signal the start of the p, and still
@@ -183,6 +198,15 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private int hyperlinkElementDepth = 0;
     private boolean inInstrText = false;
     private int mathDepth = 0;
+    // depth of m: elements below m:oMath, to tell a structure's own children from nested ones
+    private int mathElementDepth = 0;
+    // open structures that have a MathKind, innermost last
+    private final Deque<MathFrame> mathFrames = new ArrayDeque<>();
+    // "subscript" or "superscript" for each open m:sub, m:sup, m:deg and m:lim, innermost last
+    private final Deque<String> mathScripts = new ArrayDeque<>();
+    // a space is owed after an m:fName, unless the argument opens with a bracket: sin x, sin(x)
+    private boolean functionSpacePending = false;
+    private final RunProperties plainRunProperties = new RunProperties();
     private EditType editType =
             EditType.NONE;
 
@@ -245,6 +269,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             throws SAXException {
         //TODO: checkBox, textBox, sym, headerReference, footerReference, commentRangeEnd
 
+        if (PPR_CHANGE.equals(localName)) {
+            inPPrChange = true;
+        }
         if (lastStartElementWasP && PPR.equals(localName)) {
             // pPr is the first child of <p> — this is a paragraph-level pPr.
             // Defer startParagraph until </pPr> so properties (style, numbering) are set first.
@@ -276,6 +303,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         //these are sorted descending by frequency within docx files
         //in our regression corpus.
         //yes, I know, likely premature optimization...
+        if (mathDepth > 0 && M_NS.equals(uri) && !O_MATH.equals(localName)) {
+            startMathElement(localName, atts);
+        }
         if (RPR.equals(localName)) {
             inRPr = true;
             if (inR && DRAWING_MAIN_NS.equals(uri)) {
@@ -309,8 +339,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         } else if (TC.equals(localName)) {
             bodyContentsHandler.startTableCell();
         } else if (P_STYLE.equals(localName)) {
-            String styleId = atts.getValue(W_NS, "val");
-            currPProperties.setStyleID(styleId);
+            if (!inPPrChange) {
+                currPProperties.setStyleID(atts.getValue(W_NS, "val"));
+            }
         } else if (R_STYLE.equals(localName)) {
             if (inR && inRPr) {
                 currRunProperties.setStyleID(atts.getValue(W_NS, "val"));
@@ -335,7 +366,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         } else if (TR.equals(localName)) {
             bodyContentsHandler.startTableRow();
         } else if (NUM_PR.equals(localName)) {
-            inNumPr = true;
+            inNumPr = !inPPrChange;
         } else if (ILVL.equals(localName)) {
             if (inNumPr) {
                 currPProperties.setIlvl(getIntVal(atts));
@@ -568,6 +599,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inTextBox = false;
             return;
         }
+        if (mathDepth > 0 && M_NS.equals(uri) && !O_MATH.equals(localName)) {
+            endMathElement(localName);
+        }
         if (PIC.equals(localName)) { //PIC_NS
             pictureTracker.endPicture();
             return;
@@ -575,13 +609,21 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inRPr = false;
         } else if (O_MATH.equals(localName) && M_NS.equals(uri)) {
             if (mathDepth > 0 && --mathDepth == 0) {
+                mathElementDepth = 0;
+                mathFrames.clear();
+                mathScripts.clear();
+                functionSpacePending = false;
                 bodyContentsHandler.endMath();
             }
         } else if (R.equals(localName)) {
             handleEndOfRun();
         } else if (T.equals(localName)) {
             inT = false;
-        } else if (PPR.equals(localName) && inParagraphLevelPPr) {
+        } else if (NUM_PR.equals(localName)) {
+            inNumPr = false;
+        } else if (PPR_CHANGE.equals(localName)) {
+            inPPrChange = false;
+        } else if (PPR.equals(localName) && inParagraphLevelPPr && !inPPrChange) {
             // Only process as paragraph properties if this pPr was a direct child of <p>.
             // pPr inside other elements (e.g., <a:fld> fields) must be ignored.
             if (!isCurrentParagraphStarted()) {
@@ -651,7 +693,207 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         }
     }
 
+    /**
+     * OMML keeps much of what an equation shows out of its text runs: the brackets of an
+     * m:d, the operator of an m:nary, the radical sign, the fraction bar, and the position
+     * of scripts and matrix cells. Write those out so f(x), a fraction or a matrix does not
+     * flatten to a run of letters.
+     */
+    private void startMathElement(String localName, Attributes atts) throws SAXException {
+        mathElementDepth++;
+        MathFrame f = mathFrames.peekLast();
+        int below = f == null ? -1 : mathElementDepth - f.depth;
+        if (below == 2 && f.children == 0) {
+            f.property(localName, firstCodePoint(atts.getValue(M_NS, "val")),
+                    atts.getValue(M_NS, "val"));
+        } else if (below == 1 && !localName.endsWith("Pr")) {
+            String before = f.beforeChild(localName);
+            if (f.kind == MathKind.DELIMITER && f.children == 0 && !before.isEmpty()) {
+                functionSpacePending = false;
+            }
+            mathText(before);
+            f.children++;
+        } else if (below == 2 && f.kind == MathKind.MATRIX && M_E.equals(localName)) {
+            mathText(f.cells++ == 0 ? "" : " ");
+        }
+        MathKind kind = MathKind.of(localName);
+        if (kind != null) {
+            mathFrames.addLast(new MathFrame(kind, mathElementDepth));
+        } else if (M_SUB.equals(localName) || M_DEG.equals(localName)) {
+            mathScripts.addLast(M_SUB.equals(localName) ? "subscript" : "superscript");
+        } else if (M_SUP.equals(localName)) {
+            mathScripts.addLast("superscript");
+        } else if (M_LIM.equals(localName)) {
+            mathScripts.addLast(f != null && f.kind == MathKind.LIMIT_LOWER ? "subscript" : "superscript");
+        }
+    }
+
+    private void endMathElement(String localName) throws SAXException {
+        MathFrame f = mathFrames.peekLast();
+        if (f != null && mathElementDepth == f.depth) {
+            mathFrames.removeLast();
+            mathText(f.atEnd());
+        } else if (M_SUB.equals(localName) || M_SUP.equals(localName) || M_DEG.equals(localName)
+                || M_LIM.equals(localName)) {
+            mathScripts.pollLast();
+            if (f != null && mathElementDepth == f.depth + 1) {
+                mathText(f.afterChild(localName));
+            }
+        } else if (f != null && mathElementDepth == f.depth + 1 && !localName.endsWith("Pr")) {
+            mathText(f.afterChild(localName));
+            if (f.kind == MathKind.FUNCTION && M_FNAME.equals(localName)) {
+                functionSpacePending = true;
+            }
+        }
+        if (mathElementDepth > 0) {
+            mathElementDepth--;
+        }
+    }
+
+    private void mathText(String text) throws SAXException {
+        if (!text.isEmpty() && !mathTextSuppressed()) {
+            if (functionSpacePending) {
+                functionSpacePending = false;
+                text = " " + text;
+            }
+            plainRunProperties.reset();
+            applyMathScript(plainRunProperties);
+            bodyContentsHandler.run(plainRunProperties, text);
+        }
+    }
+
+    // where characters() drops the equation's letters, drop its structure too
+    private boolean mathTextSuppressed() throws SAXException {
+        return (!includeTextBox && inTextBox)
+                || (editType == EditType.MOVE_FROM && !bodyContentsHandler.isIncludeMoveFromText());
+    }
+
+    // m:sub, m:sup, m:deg and m:lim content is lowered or raised; the innermost wins
+    private void applyMathScript(RunProperties properties) {
+        if (!mathScripts.isEmpty()) {
+            properties.setVerticalAlign(mathScripts.peekLast());
+        }
+    }
+
+    // ST_Char is at most one character; an absent or empty val means no character
+    private static String firstCodePoint(String val) {
+        return val == null || val.isEmpty() ? "" : val.substring(0, val.offsetByCodePoints(0, 1));
+    }
+
+    private enum MathKind {
+        DELIMITER("d"), FRACTION("f"), RADICAL("rad"), NARY("nary"), MATRIX("m"), EQUATION_ARRAY("eqArr"),
+        FUNCTION("func"), LIMIT_LOWER("limLow"), LIMIT_UPPER("limUpp"), ACCENT("acc");
+
+        private final String localName;
+
+        MathKind(String localName) {
+            this.localName = localName;
+        }
+
+        static MathKind of(String localName) {
+            for (MathKind k : values()) {
+                if (k.localName.equals(localName)) {
+                    return k;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static class MathFrame {
+        private final MathKind kind;
+        private final int depth;
+        // children that are not property elements, so far
+        private int children = 0;
+        private int cells = 0;
+        private String begin = "(";
+        private String end = ")";
+        private String separator = "|";
+        // m:chr: the n-ary operator, an integral by default; the accent, a combining circumflex
+        private String operator;
+        private boolean bar = true;
+        private boolean signWritten = false;
+
+        MathFrame(MathKind kind, int depth) {
+            this.kind = kind;
+            this.depth = depth;
+            this.operator = kind == MathKind.ACCENT ? "\u0302" : "\u222B";
+        }
+
+        void property(String localName, String chr, String val) {
+            if (kind == MathKind.DELIMITER && M_BEG_CHR.equals(localName)) {
+                begin = chr;
+            } else if (kind == MathKind.DELIMITER && M_END_CHR.equals(localName)) {
+                end = chr;
+            } else if (kind == MathKind.DELIMITER && M_SEP_CHR.equals(localName)) {
+                separator = chr;
+            } else if ((kind == MathKind.NARY || kind == MathKind.ACCENT) && M_CHR.equals(localName)) {
+                operator = chr;
+            } else if (kind == MathKind.FRACTION && M_TYPE.equals(localName)) {
+                bar = !"noBar".equals(val);
+            }
+        }
+
+        String beforeChild(String localName) {
+            switch (kind) {
+                case DELIMITER:
+                    return M_E.equals(localName) ? (children == 0 ? begin : separator) : "";
+                case FRACTION:
+                    return M_DEN.equals(localName) ? (bar ? "/(" : " (") : "(";
+                case NARY:
+                    return children == 0 ? operator : "";
+                case RADICAL:
+                    return M_E.equals(localName) ? sign() + "(" : "";
+                case MATRIX:
+                    cells = 0;
+                    return children == 0 ? "" : "\n";
+                case EQUATION_ARRAY:
+                    return children == 0 ? "" : "\n";
+                default:
+                    return "";
+            }
+        }
+
+        String afterChild(String localName) {
+            if (kind == MathKind.FRACTION) {
+                return ")";
+            }
+            // the index of a root is written raised, before the sign
+            return kind == MathKind.RADICAL && M_DEG.equals(localName) ? sign() : "";
+        }
+
+        String atEnd() {
+            switch (kind) {
+                case DELIMITER:
+                    return children == 0 ? begin + end : end;
+                case RADICAL:
+                    return sign() + (children == 0 ? "" : ")");
+                case NARY:
+                    return children == 0 ? operator : "";
+                case ACCENT:
+                    return operator;
+                default:
+                    return "";
+            }
+        }
+
+        private String sign() {
+            if (signWritten) {
+                return "";
+            }
+            signWritten = true;
+            return "\u221A";
+        }
+    }
+
     private void handleEndOfRun() throws SAXException {
+        if (mathDepth > 0) {
+            applyMathScript(currRunProperties);
+            if (functionSpacePending && runBuffer.length() > 0) {
+                functionSpacePending = false;
+                runBuffer.insert(0, ' ');
+            }
+        }
         bodyContentsHandler.run(currRunProperties, runBuffer.toString());
         inR = false;
         runBuffer.setLength(0);

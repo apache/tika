@@ -110,11 +110,18 @@ public class RTFEmbeddedHandler implements Closeable {
                         break;
                     case "objdata":
                         metadata = Metadata.newInstance(context);
-                        objParser = new RTFObjDataStreamParser(maxBytes);
+                        // a repeat in one group would orphan the open parser
+                        if (objParser != null) {
+                            objParser.close();
+                        }
+                        objParser = new RTFObjDataStreamParser(maxBytes, context);
                         break;
                     case "pict":
                         metadata = Metadata.newInstance(context);
-                        pictParser = new RTFPictStreamParser(maxBytes);
+                        if (pictParser != null) {
+                            pictParser.close();
+                        }
+                        pictParser = new RTFPictStreamParser(maxBytes, context);
                         break;
                     case "sn":
                         metadataBuffer.setLength(0);
@@ -136,6 +143,12 @@ public class RTFEmbeddedHandler implements Closeable {
                 }
                 break;
 
+            case BIN_DATA:
+                if (group.objdata || group.pictDepth == 1) {
+                    writeByte(tok.getChar());
+                }
+                break;
+
             case HEX_ESCAPE:
                 if (group.sn || group.sv) {
                     metadataBuffer.append((char) tok.getHexValue());
@@ -148,6 +161,11 @@ public class RTFEmbeddedHandler implements Closeable {
     }
 
     private void handleCompletedObjData() throws IOException, SAXException, TikaException {
+        if (objParser == null) {
+            // abandoned by writeByte
+            reset();
+            return;
+        }
         try (TikaInputStream tis = objParser.onComplete(metadata, unknownFilenameCount)) {
             if (tis != null) {
                 extractObj(tis, metadata);
@@ -162,6 +180,11 @@ public class RTFEmbeddedHandler implements Closeable {
     }
 
     private void handleCompletedPict() throws IOException, SAXException, TikaException {
+        if (pictParser == null) {
+            // abandoned by writeByte
+            reset();
+            return;
+        }
         try {
             String filePath =
                     metadata.get(RTFMetadata.RTF_PICT_META_PREFIX + "wzDescription");
@@ -184,6 +207,10 @@ public class RTFEmbeddedHandler implements Closeable {
         } catch (IOException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         } finally {
+            // a failed onComplete leaves the temp file with the parser
+            if (pictParser != null) {
+                pictParser.close();
+            }
             pictParser = null;
             reset();
         }
@@ -196,12 +223,30 @@ public class RTFEmbeddedHandler implements Closeable {
             } else {
                 int decoded = hi + hexValue(b);
                 hi = -1;
-                if (objParser != null) {
-                    objParser.onByte(decoded);
-                } else if (pictParser != null) {
-                    pictParser.onByte(decoded);
-                }
+                writeByte(decoded);
             }
+        }
+    }
+
+    /**
+     * Feeds one decoded byte to the active stream parser. A parser that throws
+     * (size limit, malformed header) is dropped, so the rest of its group is
+     * skipped instead of throwing again on every remaining byte.
+     */
+    private void writeByte(int b) throws IOException, TikaException {
+        try {
+            if (objParser != null) {
+                objParser.onByte(b);
+            } else if (pictParser != null) {
+                pictParser.onByte(b);
+            }
+        } catch (IOException | TikaException e) {
+            try {
+                close();
+            } catch (IOException closeException) {
+                e.addSuppressed(closeException);
+            }
+            throw e;
         }
     }
 

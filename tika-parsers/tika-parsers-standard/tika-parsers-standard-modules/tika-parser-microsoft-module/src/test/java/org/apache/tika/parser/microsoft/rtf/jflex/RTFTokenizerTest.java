@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,8 @@ public class RTFTokenizerTest {
             }
             // copy token since it's reused
             RTFToken copy = new RTFToken();
-            if (tok.getType() == RTFTokenType.TEXT || tok.getType() == RTFTokenType.CONTROL_SYMBOL) {
+            if (tok.getType() == RTFTokenType.TEXT || tok.getType() == RTFTokenType.CONTROL_SYMBOL
+                    || tok.getType() == RTFTokenType.BIN_DATA) {
                 copy.setChar(tok.getType(), tok.getChar());
             } else {
                 copy.set(tok.getType(), tok.getName(), tok.getParameter(), tok.hasParameter());
@@ -187,5 +189,91 @@ public class RTFTokenizerTest {
         assertEquals(RTFTokenType.CONTROL_WORD, tokens.get(3).getType());
         assertEquals("ansicpg", tokens.get(3).getName());
         assertEquals(1252, tokens.get(3).getParameter());
+    }
+
+    @Test
+    public void testBinPayloadIsNotTokenized() throws Exception {
+        // \1 is the 2-char payload, not a control sequence
+        List<RTFToken> tokens = tokenize("{\\rtf1\\bin2 \\1}");
+        assertEquals(6, tokens.size());
+        assertEquals(RTFTokenType.BIN, tokens.get(2).getType());
+        assertEquals(2, tokens.get(2).getParameter());
+        assertEquals(RTFTokenType.BIN_DATA, tokens.get(3).getType());
+        assertEquals('\\', tokens.get(3).getChar());
+        assertEquals(RTFTokenType.BIN_DATA, tokens.get(4).getType());
+        assertEquals('1', tokens.get(4).getChar());
+        assertEquals(RTFTokenType.GROUP_CLOSE, tokens.get(5).getType());
+    }
+
+    @Test
+    public void testBinPayloadHidesBraces() throws Exception {
+        List<RTFToken> tokens = tokenize("{\\bin3 }{\n}");
+        assertEquals(6, tokens.size());
+        for (int i = 2; i < 5; i++) {
+            assertEquals(RTFTokenType.BIN_DATA, tokens.get(i).getType());
+        }
+        assertEquals('\n', tokens.get(4).getChar());
+        assertEquals(RTFTokenType.GROUP_CLOSE, tokens.get(5).getType());
+    }
+
+    @Test
+    public void testBinZeroAndTruncated() throws Exception {
+        List<RTFToken> tokens = tokenize("\\bin0 a");
+        assertEquals(RTFTokenType.TEXT, tokens.get(1).getType());
+        // payload shorter than declared
+        tokens = tokenize("\\bin100 ab");
+        assertEquals(3, tokens.size());
+    }
+
+    @Test
+    public void testBackslashBeforeNonLetter() throws Exception {
+        // none of these matched a rule before; JFlex throws an Error on no match
+        List<RTFToken> tokens = tokenize("\\1\\\r\\\n\\");
+        assertEquals(3, tokens.size());
+        assertEquals('1', tokens.get(0).getChar());
+        assertEquals('\r', tokens.get(1).getChar());
+        assertEquals('\n', tokens.get(2).getChar());
+        for (RTFToken t : tokens) {
+            assertEquals(RTFTokenType.CONTROL_SYMBOL, t.getType());
+        }
+    }
+
+    @Test
+    public void testBinCountSaturatesAndTruncationIsReported() throws Exception {
+        // the count overflows int; it must not wrap to a small or negative number
+        RTFTokenizer tokenizer = new RTFTokenizer(new StringReader("\\bin99999999999 ab"));
+        RTFToken tok = tokenizer.yylex();
+        assertEquals(RTFTokenType.BIN, tok.getType());
+        assertEquals(Integer.MAX_VALUE, tok.getParameter());
+        assertEquals(RTFTokenType.BIN_DATA, tokenizer.yylex().getType());
+        assertEquals(RTFTokenType.BIN_DATA, tokenizer.yylex().getType());
+        assertEquals(RTFTokenType.EOF, tokenizer.yylex().getType());
+        assertTrue(tokenizer.isBinTruncated());
+
+        tokenizer = new RTFTokenizer(new StringReader("\\bin2 ab}"));
+        while (tokenizer.yylex().getType() != RTFTokenType.EOF) {
+            // drain
+        }
+        assertFalse(tokenizer.isBinTruncated());
+    }
+
+    @Test
+    public void testRandomInputNeverThrowsError() throws Exception {
+        // RTF-heavy alphabet so backslash/brace/digit combinations are common
+        String alphabet = "\\\\\\{}'0123456789binuab-* \r\n\u0000\u00ff";
+        long seed = 5084;
+        Random random = new Random(seed);
+        for (int i = 0; i < 2000; i++) {
+            StringBuilder sb = new StringBuilder();
+            int len = random.nextInt(64);
+            for (int j = 0; j < len; j++) {
+                sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            }
+            try {
+                tokenize(sb.toString());
+            } catch (Throwable t) {
+                throw new AssertionError("seed=" + seed + " input=" + sb, t);
+            }
+        }
     }
 }

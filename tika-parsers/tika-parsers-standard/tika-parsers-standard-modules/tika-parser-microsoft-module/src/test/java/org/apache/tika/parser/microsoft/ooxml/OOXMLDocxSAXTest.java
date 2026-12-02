@@ -148,12 +148,114 @@ public class OOXMLDocxSAXTest extends TikaTest {
     @Test
     public void testOmmlMath() throws Exception {
         String xml = getXML("testWORD_omml.docx").xml;
-        assertContains("<p>area <span class=\"omml\">A=<b>π</b>rr2</span> done</p>", xml);
+        assertContains("<p>area <span class=\"omml\">A=<b>π</b>rr<sup>2</sup></span> done</p>", xml);
         assertContains("<p><span class=\"omml\">x+y</span></p>", xml);
         assertContains("<p><b>bold</b> <span class=\"omml\">z</span> <b>after</b></p>", xml);
         assertContains("<p><span class=\"omml\">a</span><a href=\"#eq\"><span class=\"omml\">b</span></a>"
                 + "<span class=\"omml\">c</span></p>", xml);
         assertContains("<p>empty</p>", xml);
+        // m:d brackets are properties: default ( ), nested, explicit [ ; ], an empty begChr
+        assertContains("<p><span class=\"omml\">f(x)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">g((a+b)c)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">[1;2]</span></p>", xml);
+        assertContains("<p><span class=\"omml\">y|</span></p>", xml);
+        // the m:e of a nested m:sSup is not an element of the delimiter
+        assertContains("<p><span class=\"omml\">(r<sup>2</sup>)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">()</span></p>", xml);
+        assertContains("<p><span class=\"omml\">x<sub>0</sub></span></p>", xml);
+        // a fraction is (numerator)/(denominator); a noBar stack has no slash
+        assertContains("<p><span class=\"omml\">(x+y)/(2)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">(n) (k)</span></p>", xml);
+        // the n-ary operator is m:chr, an integral when absent
+        assertContains("<p><span class=\"omml\">\u2211<sub>i</sub><sup>n</sup>a</span></p>", xml);
+        assertContains("<p><span class=\"omml\">\u222Bt</span></p>", xml);
+        assertContains("<p><span class=\"omml\">\u221A(u)</span></p>", xml);
+        assertContains("<p><span class=\"omml\"><sup>3</sup>\u221A(v)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">a b\nc d</span></p>", xml);
+        assertContains("<p><span class=\"omml\">p\nq</span></p>", xml);
+        // as Word 2010 wrote it: m:ctrlPr in each property element and closing some matrix cells
+        assertContains("<p><span class=\"omml\">(\u03C3<sub>2006</sub> \u03C3<sub>2006,2007</sub> "
+                + "\u03C3<sub>2006,2008</sub>\n\u03C3<sub>2006,2007</sub> \u03C3<sub>2007</sub> "
+                + "\u03C3<sub>2007,2008</sub>\n\u03C3<sub>2006,2008</sub> \u03C3<sub>2007,2008</sub> "
+                + "\u03C3<sub>2008</sub>)</span></p>", xml);
+        // a function name is followed by a space, unless its argument opens with a bracket
+        assertContains("<p><span class=\"omml\">sin x</span></p>", xml);
+        assertContains("<p><span class=\"omml\">cos(y)</span></p>", xml);
+        assertContains("<p><span class=\"omml\">lim<sub>n\u2192\u221E</sub> a</span></p>", xml);
+        assertContains("<p><span class=\"omml\">b<sup>c</sup></span></p>", xml);
+        // the accent is m:chr, a combining circumflex when absent
+        assertContains("<p><span class=\"omml\">w\u0302v\u20D7</span></p>", xml);
+        // moved-from text is off by default: nothing of the equation is left behind
+        assertContains("<p>moved</p>", xml);
+        assertContains("<span class=\"omml\">{s}</span>", xml);
+    }
+
+    @Test
+    public void testOmmlMathInSkippedTextBox() throws Exception {
+        ParseContext pc = new ParseContext();
+        OfficeParserConfig config = new OfficeParserConfig();
+        config.setIncludeShapeBasedContent(false);
+        pc.set(OfficeParserConfig.class, config);
+        String xml = getXML("testWORD_omml.docx", pc).xml;
+        assertContains("f(x)", xml);
+        assertNotContained("{", xml);
+    }
+
+    @Test
+    public void testListRestart() throws Exception {
+        // three w:num share one abstractNum; the second and third carry a w:startOverride
+        String xml = getXML("testWORD_listRestart.docx").xml;
+        assertContains("<p>a) one</p>", xml);
+        assertContains("<p>b) two</p>", xml);
+        assertContains("<p>a) three</p>", xml);
+        // the count is the abstractNum's, so the first list goes on from the second
+        assertContains("<p>b) four</p>", xml);
+        // a start override applies once, where its list begins
+        assertContains("<p>c) five</p>", xml);
+        assertContains("<p>e) six</p>", xml);
+        assertContains("<p>f) seven</p>", xml);
+    }
+
+    @Test
+    public void testListRestartSublevel() throws Exception {
+        // w:startOverride of 5 on the second level
+        String xml = getXML("testWORD_listRestartSublevel.docx").xml;
+        assertContains("<p>1. one</p>", xml);
+        assertContains("<p>1.5. two</p>", xml);
+        assertContains("<p>1.6. three</p>", xml);
+        assertContains("<p>2. four</p>", xml);
+        // the override is the start again after the higher level moved on
+        assertContains("<p>2.5. five</p>", xml);
+    }
+
+    @Test
+    public void testStyleNumbering() throws Exception {
+        // numbering comes from the paragraph style, not from the paragraph
+        String xml = getXML("testWORD_styleNumbering.docx").xml;
+        assertContains("<h1>1. Intro</h1>", xml);
+        assertContains("<h2>1.1. Scope</h2>", xml);
+        // inherited through basedOn
+        assertContains("<p class=\"sub_Heading\">1.2. Detail</p>", xml);
+        assertContains("<h1>2. Next</h1>", xml);
+        // numId 0 on the paragraph or on a derived style turns it off
+        assertContains("<h1>Direct off</h1>", xml);
+        assertContains("<p class=\"no_Number\">Style off</p>", xml);
+        assertContains("\u00b7 bullet</p>", xml);
+        assertContains("<p>plain</p>", xml);
+        // no level names the style, so the style's own w:ilvl is used
+        assertContains("i) roman</p>", xml);
+        // a paragraph's w:numId with no w:ilvl is level 0; "roman" skipped that level, and
+        // Word counts a skipped level as used (see testWORD_numbered_list.docx, "A ii 2")
+        assertContains("<p>b) letter</p>", xml);
+        // a paragraph's w:ilvl with no w:numId is that level of the style's list
+        assertContains("i) own level</p>", xml);
+        // a start override still applies to a list reached through a style
+        assertContains("e) restart</p>", xml);
+        // w:numStyleLink points at the abstractNum that has the levels
+        assertContains("I. linked</p>", xml);
+        // w:numPr in w:pPrChange is what the paragraph had before a tracked change
+        assertContains("<h1>3. Changed</h1>", xml);
+        assertContains("<h2>3.1. Last</h2>", xml);
     }
 
     @Test

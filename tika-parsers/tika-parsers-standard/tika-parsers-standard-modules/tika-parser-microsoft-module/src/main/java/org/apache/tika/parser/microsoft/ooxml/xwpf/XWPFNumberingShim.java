@@ -47,6 +47,14 @@ public class XWPFNumberingShim {
     private final Map<Integer, LevelTuple[]> abstractNumLevels = new HashMap<>();
     // numId -> abstractNumId
     private final Map<Integer, Integer> numToAbstractNum = new HashMap<>();
+    // numId -> ilvl -> w:startOverride
+    private final Map<Integer, Map<Integer, Integer>> startOverrides = new HashMap<>();
+    // abstractNumId -> id of the paragraph style linked to a level (w:lvl/w:pStyle) -> ilvl
+    private final Map<Integer, Map<String, Integer>> styleLevels = new HashMap<>();
+    // w:styleLink value -> abstractNumId that defines the levels of that numbering style
+    private final Map<String, Integer> styleLinks = new HashMap<>();
+    // abstractNumId -> w:numStyleLink value: the levels live in the abstractNum with that styleLink
+    private final Map<Integer, String> numStyleLinks = new HashMap<>();
     // numId -> override LevelTuples (indexed by ilvl), null entries for non-overridden levels
     private final Map<Integer, Map<Integer, LevelTuple>> overrideLevels = new HashMap<>();
 
@@ -65,7 +73,11 @@ public class XWPFNumberingShim {
      */
     public int getAbstractNumId(int numId) {
         Integer id = numToAbstractNum.get(numId);
-        return id != null ? id : -1;
+        if (id == null) {
+            return -1;
+        }
+        Integer linked = styleLinks.get(numStyleLinks.get(id));
+        return linked != null ? linked : id;
     }
 
     /**
@@ -73,6 +85,25 @@ public class XWPFNumberingShim {
      */
     public LevelTuple[] getAbstractNumLevels(int abstractNumId) {
         return abstractNumLevels.get(abstractNumId);
+    }
+
+    /**
+     * @return the w:startOverride of this numId at this level, or -1 if it has none
+     */
+    public int getStartOverride(int numId, int ilvl) {
+        Map<Integer, Integer> starts = startOverrides.get(numId);
+        Integer start = starts == null ? null : starts.get(ilvl);
+        return start == null ? -1 : start;
+    }
+
+    /**
+     * @return the level of this numId's abstractNum that names this paragraph style in its
+     * w:pStyle, or -1 if none does
+     */
+    public int getStyleLevel(int numId, String styleId) {
+        Map<String, Integer> levels = styleLevels.get(getAbstractNumId(numId));
+        Integer ilvl = levels == null ? null : levels.get(styleId);
+        return ilvl == null ? -1 : ilvl;
     }
 
     /**
@@ -110,6 +141,16 @@ public class XWPFNumberingShim {
         @Override
         public LevelTuple[] getOverrideLevels(int numId, int length) {
             return null;
+        }
+
+        @Override
+        public int getStartOverride(int numId, int ilvl) {
+            return -1;
+        }
+
+        @Override
+        public int getStyleLevel(int numId, String styleId) {
+            return -1;
         }
     }
 
@@ -172,9 +213,37 @@ public class XWPFNumberingShim {
                     lvlNumFmt = null;
                     lvlIsLegal = false;
                     break;
+                case "startOverride":
+                    if (inNum && inLvlOverride && currentNumId >= 0 && currentIlvl >= 0) {
+                        int start = getIntAttr(atts, W_NS, "val", -1);
+                        if (start >= 0) {
+                            startOverrides.computeIfAbsent(currentNumId, k -> new HashMap<>())
+                                    .put(currentIlvl, start);
+                        }
+                    }
+                    break;
                 case "start":
                     if (inLvl) {
                         lvlStart = getIntAttr(atts, W_NS, "val", -1);
+                    }
+                    break;
+                case "pStyle":
+                    if (inLvl && inAbstractNum && !inLvlOverride && currentIlvl >= 0) {
+                        String styleId = atts.getValue(W_NS, "val");
+                        if (styleId != null) {
+                            styleLevels.computeIfAbsent(currentAbstractNumId,
+                                    k -> new HashMap<>()).putIfAbsent(styleId, currentIlvl);
+                        }
+                    }
+                    break;
+                case "styleLink":
+                    if (inAbstractNum && !inLvl && atts.getValue(W_NS, "val") != null) {
+                        styleLinks.putIfAbsent(atts.getValue(W_NS, "val"), currentAbstractNumId);
+                    }
+                    break;
+                case "numStyleLink":
+                    if (inAbstractNum && !inLvl && atts.getValue(W_NS, "val") != null) {
+                        numStyleLinks.put(currentAbstractNumId, atts.getValue(W_NS, "val"));
                     }
                     break;
                 case "numFmt":

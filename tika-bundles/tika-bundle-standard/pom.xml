@@ -275,6 +275,7 @@
           <inputExcludes>
             <inputExclude>src/main/resources/META-INF/MANIFEST.MF</inputExclude>
             <inputExclude>dependency-reduced-pom.xml</inputExclude>
+            <inputExclude>.flattened-pom.xml</inputExclude> <!-- left in basedir by flatten < 1.10.0 -->
           </inputExcludes>
         </configuration>
       </plugin>

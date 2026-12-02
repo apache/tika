@@ -20,11 +20,11 @@ import static org.apache.tika.detect.zip.PackageConstants.AR;
 import static org.apache.tika.detect.zip.PackageConstants.ARJ;
 import static org.apache.tika.detect.zip.PackageConstants.CPIO;
 import static org.apache.tika.detect.zip.PackageConstants.DUMP;
-import static org.apache.tika.detect.zip.PackageConstants.GTAR;
 import static org.apache.tika.detect.zip.PackageConstants.TAR;
 
 import java.io.IOException;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import org.apache.commons.compress.archivers.ArchiveEntry;
 import org.apache.commons.compress.archivers.ArchiveException;
@@ -50,6 +50,7 @@ import org.apache.tika.metadata.FileSystem;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MediaType;
+import org.apache.tika.mime.MediaTypeRegistry;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.XHTMLContentHandler;
 
@@ -84,21 +85,30 @@ public class PackageParser extends AbstractArchiveParser {
     @Override
     public void parse(TikaInputStream tis, ContentHandler handler, Metadata metadata,
                       ParseContext context) throws IOException, SAXException, TikaException {
+        parse(tis, handler, metadata, context, null);
+    }
+
+    /**
+     * @param entryCallback given each entry and its metadata before the entry is handed to
+     *                      the embedded document extractor; may be null
+     */
+    protected void parse(TikaInputStream tis, ContentHandler handler, Metadata metadata,
+                         ParseContext context, BiConsumer<ArchiveEntry, Metadata> entryCallback)
+            throws IOException, SAXException, TikaException {
         tis.setCloseShield();
         try {
-            doParse(tis, handler, metadata, context);
+            doParse(tis, handler, metadata, context, entryCallback);
         } finally {
             tis.removeCloseShield();
         }
     }
 
     private void doParse(TikaInputStream tis, ContentHandler handler, Metadata metadata,
-                         ParseContext context) throws TikaException, IOException, SAXException {
+                         ParseContext context, BiConsumer<ArchiveEntry, Metadata> entryCallback)
+            throws TikaException, IOException, SAXException {
         ArchiveInputStream ais;
         try {
-            ArchiveStreamFactory factory =
-                    context.get(ArchiveStreamFactory.class, new ArchiveStreamFactory());
-            ais = factory.createArchiveInputStream(tis);
+            ais = createArchiveInputStream(tis, context);
         } catch (ArchiveException e) {
             throw new TikaException("Unable to unpack document stream", e);
         }
@@ -115,7 +125,7 @@ public class PackageParser extends AbstractArchiveParser {
             ArchiveEntry entry = ais.getNextEntry();
             while (entry != null) {
                 if (!entry.isDirectory()) {
-                    parseEntry(ais, entry, extractor, metadata, xhtml, context);
+                    parseEntry(ais, entry, entryCallback, extractor, metadata, xhtml, context);
                 }
                 entry = ais.getNextEntry();
             }
@@ -123,6 +133,14 @@ public class PackageParser extends AbstractArchiveParser {
             ais.close();
             xhtml.endDocument();
         }
+    }
+
+    /** The archive stream to read; this one is whichever the factory detects in the content. */
+    protected ArchiveInputStream<?> createArchiveInputStream(TikaInputStream tis,
+                                                             ParseContext context)
+            throws ArchiveException {
+        return context.get(ArchiveStreamFactory.class, new ArchiveStreamFactory())
+                .createArchiveInputStream(tis);
     }
 
     private void updateMediaType(ArchiveInputStream ais, Metadata metadata) {
@@ -143,8 +161,10 @@ public class PackageParser extends AbstractArchiveParser {
             return;
         }
 
-        // Don't overwrite if incoming type is a TAR specialization (e.g., gtar)
-        if (!incomingMediaType.equals(GTAR)) {
+        // keep a tar specialization (gtar, a comic book tar)
+        MediaTypeRegistry registry = MediaTypeRegistry.getDefaultRegistry();
+        if (!(TAR.equals(type) && registry.isSpecializationOf(
+                registry.normalize(incomingMediaType.getBaseType()), TAR))) {
             metadata.set(HttpHeaders.CONTENT_TYPE, type.toString());
         }
     }
@@ -166,6 +186,7 @@ public class PackageParser extends AbstractArchiveParser {
     }
 
     private void parseEntry(ArchiveInputStream archive, ArchiveEntry entry,
+                            BiConsumer<ArchiveEntry, Metadata> entryCallback,
                             EmbeddedDocumentExtractor extractor, Metadata parentMetadata,
                             XHTMLContentHandler xhtml, ParseContext context)
             throws SAXException, IOException, TikaException {
@@ -180,6 +201,9 @@ public class PackageParser extends AbstractArchiveParser {
                     xhtml, context);
             if (localTime) {
                 setLocalTime(entrydata, FileSystem.MODIFIED, entry.getLastModifiedDate());
+            }
+            if (entryCallback != null) {
+                entryCallback.accept(entry, entrydata);
             }
 
             if (extractor.shouldParseEmbedded(entrydata, context)) {

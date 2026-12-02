@@ -20,11 +20,13 @@ import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -47,6 +49,7 @@ import org.xml.sax.SAXException;
 
 import org.apache.tika.config.ExceptionReporting;
 import org.apache.tika.config.ParseTimeout;
+import org.apache.tika.config.TempLimits;
 import org.apache.tika.config.TimeoutLimits;
 import org.apache.tika.config.loader.PresetRegistry;
 import org.apache.tika.config.loader.TikaJsonConfig;
@@ -55,6 +58,7 @@ import org.apache.tika.detect.Detector;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.CacheMemoryBudget;
+import org.apache.tika.io.TempBytesBudget;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.filter.MetadataFilter;
 import org.apache.tika.metadata.writelimiter.MetadataWriteLimiterFactory;
@@ -156,6 +160,17 @@ public class PipesServer implements AutoCloseable {
     static void seedCacheMemoryBudget(ParseContext mergedContext) {
         if (CACHE_MEMORY_BUDGET != null) {
             mergedContext.set(CacheMemoryBudget.class, CACHE_MEMORY_BUDGET);
+        }
+    }
+
+    /**
+     * One budget per task, from the context's {@link TempLimits}. Call after the request
+     * clamp; like the cache budget, a budget cannot arrive from config or the wire.
+     */
+    static void seedTempBudget(ParseContext mergedContext) {
+        TempBytesBudget tempBudget = TempLimits.get(mergedContext).newBudget();
+        if (tempBudget != null) {
+            mergedContext.set(TempBytesBudget.class, tempBudget);
         }
     }
 
@@ -430,6 +445,11 @@ public class PipesServer implements AutoCloseable {
                     }
                     System.exit(IDLE_EXIT_CODE);
                     return; // unreachable, but needed for compilation
+                } catch (EOFException | SocketException e) {
+                    // idle, so no task is lost: the parent closed or lost the connection
+                    LOG.warn("connection to parent lost while idle ({}); exiting", e.getMessage());
+                    System.exit(PARENT_GONE_EXIT_CODE);
+                    return;
                 }
                 LOG.trace("received message type={}", msg.type());
 
@@ -648,7 +668,7 @@ public class PipesServer implements AutoCloseable {
                 heartbeatCounter++;
             }
 
-            if (checkTotalTimeout(startNanos, totalTaskTimeoutMillis, progressTimeoutMillis, fetchEmitTuple.getId())) {
+            if (checkTotalTimeout(startNanos, totalTaskTimeoutMillis, pipesConfig.getTimeoutGraceMillis(), fetchEmitTuple.getId())) {
                 return; // handleCrash calls exit(), but guard against unexpected return
             }
             if (checkProgressTimeout(parseTimeout, progressTimeoutMillis, fetchEmitTuple.getId())) {
@@ -659,17 +679,17 @@ public class PipesServer implements AutoCloseable {
     }
 
     /**
-     * Fires at {@code totalTaskTimeoutMillis + progressTimeoutMillis}, not at the deadline
+     * Fires at {@code totalTaskTimeoutMillis + pipes.timeoutGraceMillis}, not at the deadline
      * itself: the cooperative deadline path (skip remaining embedded docs, emit a
      * PARTIAL_TIMEOUT result) only starts once ParseTimeout's identically-anchored deadline
      * is reached, so killing the JVM at that instant would leave the wind-down no time to
-     * run. The grace window stays bounded: {@link #checkProgressTimeout} still fires
-     * independently, so a wind-down that hangs is caught via the stall path instead.
+     * run. {@link #checkProgressTimeout} still fires independently, so a wind-down that goes
+     * silent can be killed sooner.
      */
-    private boolean checkTotalTimeout(long startNanos, long totalTaskTimeoutMillis, long progressTimeoutMillis, String id) {
+    private boolean checkTotalTimeout(long startNanos, long totalTaskTimeoutMillis, long graceMillis, String id) {
         long elapsed = (System.nanoTime() - startNanos) / 1_000_000L;
-        long graceDeadline = (totalTaskTimeoutMillis >= Long.MAX_VALUE - progressTimeoutMillis)
-                ? Long.MAX_VALUE : totalTaskTimeoutMillis + progressTimeoutMillis;
+        long graceDeadline = (totalTaskTimeoutMillis >= Long.MAX_VALUE - graceMillis)
+                ? Long.MAX_VALUE : totalTaskTimeoutMillis + graceMillis;
         if (elapsed > graceDeadline) {
             handleCrash(PipesMessageType.TIMEOUT, id,
                     new RuntimeException("Server-side total task timeout after " + elapsed + "ms (limit: " + totalTaskTimeoutMillis + "ms)"));
@@ -758,7 +778,7 @@ public class PipesServer implements AutoCloseable {
             return;
         }
         parent.get().onExit().thenRun(() -> {
-            LOG.error("parent pid {} exited; shutting down to avoid orphan",
+            LOG.warn("parent pid {} exited; shutting down to avoid orphan",
                     parentPid);
             exitParentGone();
         });
@@ -851,6 +871,7 @@ public class PipesServer implements AutoCloseable {
         mergePreset(presetRegistry, presetName, mergedContext);
         overlayRequest(requestContext, mergedContext, pipesConfig, defaultContentHandlerFactory);
         seedCacheMemoryBudget(mergedContext);
+        seedTempBudget(mergedContext);
         return mergedContext;
     }
 

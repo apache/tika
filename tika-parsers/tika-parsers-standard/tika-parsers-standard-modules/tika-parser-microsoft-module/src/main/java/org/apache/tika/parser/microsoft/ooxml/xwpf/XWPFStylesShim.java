@@ -48,6 +48,7 @@ public class XWPFStylesShim {
     private static final int MAX_STYLE_NAME_LENGTH = 255;
 
     private final Map<String, StyleInfo> styles = new HashMap<>();
+    private String defaultParagraphStyleId;
 
     private XWPFStylesShim() {
 
@@ -124,9 +125,56 @@ public class XWPFStylesShim {
         return null;
     }
 
+    /**
+     * @return the id of the style this one is based on, or null
+     */
+    public String getBasedOn(String styleId) {
+        StyleInfo info = styles.get(styleId);
+        return info == null ? null : info.basedOn;
+    }
+
+    /**
+     * @return the id of the default paragraph style, or null
+     */
+    public String getDefaultParagraphStyleId() {
+        return defaultParagraphStyleId;
+    }
+
+    /**
+     * @return the w:numId of the style or of the nearest style it is based on that sets
+     * one; -1 if none does
+     */
+    public int getNumId(String styleId) {
+        StyleInfo info = styles.get(styleId);
+        for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
+            if (info.numId >= 0) {
+                return info.numId;
+            }
+            info = info.basedOn == null ? null : styles.get(info.basedOn);
+        }
+        return -1;
+    }
+
+    /**
+     * @return the w:ilvl of the style or of the nearest style it is based on that sets
+     * one; -1 if none does
+     */
+    public int getIlvl(String styleId) {
+        StyleInfo info = styles.get(styleId);
+        for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
+            if (info.ilvl >= 0) {
+                return info.ilvl;
+            }
+            info = info.basedOn == null ? null : styles.get(info.basedOn);
+        }
+        return -1;
+    }
+
     private static class StyleInfo {
         String name;
         String basedOn;
+        int numId = -1;
+        int ilvl = -1;
         Boolean bold;
         Boolean italics;
         String vertAlign;
@@ -150,6 +198,16 @@ public class XWPFStylesShim {
         }
 
         @Override
+        public int getNumId(String styleId) {
+            return -1;
+        }
+
+        @Override
+        public int getIlvl(String styleId) {
+            return -1;
+        }
+
+        @Override
         public String getVerticalAlign(String styleId) {
             return null;
         }
@@ -161,6 +219,8 @@ public class XWPFStylesShim {
         // depth below the current <w:style>; its own rPr is at 1, toggles at 2
         int depth = 0;
         boolean inStyleRPr = false;
+        boolean inStylePPr = false;
+        boolean inStyleNumPr = false;
 
         @Override
         public void startElement(String uri, String localName, String qName, Attributes atts)
@@ -178,6 +238,13 @@ public class XWPFStylesShim {
                     current = new StyleInfo();
                     styles.put(styleId, current);
                     depth = 0;
+                    if (defaultParagraphStyleId == null
+                            && "paragraph".equals(atts.getValue(
+                                    OOXMLWordAndPowerPointTextHandler.W_NS, "type"))
+                            && isOn(atts.getValue(
+                                    OOXMLWordAndPowerPointTextHandler.W_NS, "default"))) {
+                        defaultParagraphStyleId = styleId;
+                    }
                 }
             } else if (current == null) {
                 return;
@@ -189,6 +256,14 @@ public class XWPFStylesShim {
                 current.basedOn = getVal(atts);
             } else if (depth == 1 && "rPr".equals(localName)) {
                 inStyleRPr = true;
+            } else if (depth == 1 && "pPr".equals(localName)) {
+                inStylePPr = true;
+            } else if (depth == 2 && inStylePPr && "numPr".equals(localName)) {
+                inStyleNumPr = true;
+            } else if (depth == 3 && inStyleNumPr && "numId".equals(localName)) {
+                current.numId = getInt(atts);
+            } else if (depth == 3 && inStyleNumPr && "ilvl".equals(localName)) {
+                current.ilvl = getInt(atts);
             } else if (depth == 2 && inStyleRPr && "b".equals(localName)) {
                 current.bold = getOnOff(atts);
             } else if (depth == 2 && inStyleRPr && "i".equals(localName)) {
@@ -209,6 +284,10 @@ public class XWPFStylesShim {
             }
             if (depth == 1) {
                 inStyleRPr = false;
+                inStylePPr = false;
+            }
+            if (depth == 2) {
+                inStyleNumPr = false;
             }
             depth--;
         }
@@ -217,9 +296,22 @@ public class XWPFStylesShim {
             return atts.getValue(OOXMLWordAndPowerPointTextHandler.W_NS, "val");
         }
 
+        private int getInt(Attributes atts) {
+            String v = getVal(atts);
+            try {
+                return v == null ? -1 : Integer.parseInt(v.trim());
+            } catch (NumberFormatException e) {
+                return -1;
+            }
+        }
+
         private boolean getOnOff(Attributes atts) {
             String v = getVal(atts);
             return v == null || !("0".equals(v) || "false".equals(v) || "off".equals(v));
+        }
+
+        private boolean isOn(String v) {
+            return "1".equals(v) || "true".equals(v) || "on".equals(v);
         }
     }
 

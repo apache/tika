@@ -16,7 +16,9 @@
  */
 package org.apache.tika.parser.microsoft;
 
+import java.util.HashSet;
 import java.util.NoSuchElementException;
+import java.util.Set;
 
 import org.apache.poi.hwpf.HWPFDocument;
 import org.apache.poi.hwpf.model.ListData;
@@ -36,6 +38,8 @@ import org.apache.poi.hwpf.usermodel.Paragraph;
  */
 public class ListManager extends AbstractListManager {
     private final ListTables listTables;
+    // ilfo and ilvl of each start-at override already applied
+    private final Set<Long> restarted = new HashSet<>();
 
     /**
      * Ordinary constructor for a new list reader
@@ -98,11 +102,38 @@ public class ListManager extends AbstractListManager {
         if (overrideTuples == null) {
             overrideTuples = buildOverrideTuples(paragraph, lc.getNumberOfLevels());
         }
-        String formattedString = lc.incrementLevel(paragraph.getIlvl(), overrideTuples);
+        int startAt = startAt(currNumId, paragraph.getIlvl());
+        int restartAt = startAt >= 0
+                && restarted.add(((long) currNumId << 32) | paragraph.getIlvl()) ? startAt : -1;
+        String formattedString = lc.incrementLevel(paragraph.getIlvl(), overrideTuples,
+                restartAt, startAt);
 
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
         return formattedString;
+    }
+
+    /**
+     * Lists that share an lsid share its count. An LFOLVL with a start-at value and no
+     * formatting restarts it where its list begins, not on every paragraph of that list,
+     * and is the start again each time a higher level resets the count.
+     *
+     * @return the start-at override of this list at this level, or -1
+     */
+    private int startAt(int ilfo, int ilvl) {
+        ListFormatOverrideLevel[] overrides;
+        try {
+            overrides = listTables.getLfoData(ilfo).getRgLfoLvl();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+        for (ListFormatOverrideLevel override : overrides) {
+            if (override != null && override.getLevelNum() == ilvl && override.isStartAt()
+                    && !override.isFormatting() && override.getIStartAt() >= 0) {
+                return override.getIStartAt();
+            }
+        }
+        return -1;
     }
 
     private LevelTuple buildTuple(int i, ListLevel listLevel) {

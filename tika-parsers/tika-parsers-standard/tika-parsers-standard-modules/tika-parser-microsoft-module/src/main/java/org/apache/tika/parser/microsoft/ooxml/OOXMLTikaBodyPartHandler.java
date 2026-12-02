@@ -45,6 +45,8 @@ public class OOXMLTikaBodyPartHandler
 
     private static final char[] NEWLINE = new char[]{'\n'};
 
+    private static final int MAX_BASED_ON_DEPTH = 32;
+
     private final XHTMLContentHandler xhtml;
     private final XWPFListManager listManager;
     private final boolean includeDeletedText;
@@ -216,8 +218,7 @@ public class OOXMLTikaBodyPartHandler
             openStructuralTags.push(paragraphTag);
         }
 
-        writeParagraphNumber(paragraphProperties.getNumId(), paragraphProperties.getIlvl(),
-                listManager, xhtml);
+        writeParagraphNumber(paragraphProperties);
         pDepth++;
     }
 
@@ -554,16 +555,45 @@ public class OOXMLTikaBodyPartHandler
         //no-op
     }
 
-    private void writeParagraphNumber(int numId, int ilvl, XWPFListManager listManager,
-                                      XHTMLContentHandler xhtml) throws SAXException {
-
-        if (ilvl < 0 || numId < 0 || listManager == null) {
+    private void writeParagraphNumber(ParagraphProperties paragraphProperties)
+            throws SAXException {
+        if (listManager == null) {
             return;
+        }
+        int numId = paragraphProperties.getNumId();
+        int ilvl = paragraphProperties.getIlvl();
+        if (numId < 0 && styles != null) {
+            // no numbering of its own: the paragraph style may carry it
+            String styleId = paragraphProperties.getStyleID() != null
+                    ? paragraphProperties.getStyleID() : styles.getDefaultParagraphStyleId();
+            numId = styles.getNumId(styleId);
+            if (numId > 0 && ilvl < 0) {
+                ilvl = styleLevel(numId, styleId);
+            }
+        }
+        if (numId < 0) {
+            return;
+        }
+        if (ilvl < 0) {
+            ilvl = 0;
         }
         String number = listManager.getFormattedNumber(BigInteger.valueOf(numId), ilvl);
         if (number != null) {
             xhtml.characters(number);
         }
 
+    }
+
+    // the level whose w:pStyle names the style wins over the style's own w:ilvl
+    private int styleLevel(int numId, String styleId) {
+        String id = styleId;
+        for (int i = 0; id != null && i < MAX_BASED_ON_DEPTH; i++) {
+            int ilvl = listManager.getStyleLevel(numId, id);
+            if (ilvl >= 0) {
+                return ilvl;
+            }
+            id = styles.getBasedOn(id);
+        }
+        return styles.getIlvl(styleId);
     }
 }

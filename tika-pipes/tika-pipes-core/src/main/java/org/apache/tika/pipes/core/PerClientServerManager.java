@@ -343,6 +343,53 @@ public class PerClientServerManager implements ServerManager {
     private synchronized void markForRestart(RestartReason reason) {
         restarts.mark(reason);
         pendingRestart = true;
+        // A recycle at the file limit leaves a healthy, idle fork with nothing spooled.
+        if (reason != RestartReason.MAX_FILES) {
+            reap();
+        }
+    }
+
+    /**
+     * Kills a fork that is not coming back and deletes its temp dir now rather than at the
+     * next request, which on an idle server may never arrive: a parse cut short mid-spool
+     * otherwise leaves its partial temp files on disk until then. {@code process} is kept so
+     * {@link #ensureRunning()} still has an exit code to count the restart by.
+     * <p>
+     * Where this returns without deleting, the fork's exit does it; see {@link #startServer()}.
+     */
+    private synchronized void reap() {
+        Process p = process;
+        if (p != null) {
+            ProcessUtils.destroyForciblyWithDescendants(p);
+            try {
+                if (!p.waitFor(WAIT_ON_DESTROY_MS, TimeUnit.MILLISECONDS)) {
+                    // files it still holds open can't all be deleted
+                    LOG.warn("clientId={}: process still alive after {}ms; temp dir cleanup deferred",
+                            clientId, WAIT_ON_DESTROY_MS);
+                    return;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+        deleteTmpDir();
+    }
+
+    /** No-op once a restart or shutdown has already replaced or removed {@code dir}. */
+    private synchronized void deleteTmpDirIfStill(Path dir) {
+        if (tmpDir == dir) {
+            deleteTmpDir();
+        }
+    }
+
+    private void deleteTmpDir() {
+        if (tmpDir != null) {
+            // never delete a crash log unread
+            ServerProcessIO.surfaceCrashDiagnostics(LOG, "clientId=" + clientId, tmpDir);
+            deleteDir(tmpDir);
+            tmpDir = null;
+        }
     }
 
     @Override
@@ -352,7 +399,7 @@ public class PerClientServerManager implements ServerManager {
 
     @Override
     public void connectionAbandoned() {
-        LOG.info("clientId={}: connection abandoned, worker will be recycled on next use", clientId);
+        LOG.info("clientId={}: connection abandoned, killing the worker", clientId);
         markForRestart(RestartReason.CONNECTION_ABANDONED);
     }
 
@@ -360,6 +407,14 @@ public class PerClientServerManager implements ServerManager {
     public int handleCrashAndGetExitCode(long generation) {
         // Not marked: RestartCounter attributes by exit code; the caller refines OOM/TIMEOUT.
         pendingRestart = true;
+        try {
+            return awaitExitCode();
+        } finally {
+            reap();
+        }
+    }
+
+    private int awaitExitCode() {
         if (process != null) {
             try {
                 process.waitFor(1, TimeUnit.SECONDS);
@@ -552,6 +607,10 @@ public class PerClientServerManager implements ServerManager {
             throw new ServerInitializationException(msg, e);
         }
 
+        // reap() cannot wait for the exit when its caller is interrupted or the fork is slow to die
+        Path startedIn = tmpDir;
+        process.onExit().thenRun(() -> deleteTmpDirIfStill(startedIn));
+
         token = ForkBootstrap.newToken();
         try (OutputStream stdin = process.getOutputStream()) {
             ForkBootstrap.write(stdin, token, tikaConfigJson);
@@ -594,12 +653,7 @@ public class PerClientServerManager implements ServerManager {
 
         destroyProcess();
 
-        if (tmpDir != null) {
-            // never delete a crash log unread
-            ServerProcessIO.surfaceCrashDiagnostics(LOG, "clientId=" + clientId, tmpDir);
-            deleteDir(tmpDir);
-            tmpDir = null;
-        }
+        deleteTmpDir();
 
         port = -1;
     }
@@ -761,7 +815,7 @@ public class PerClientServerManager implements ServerManager {
         }
 
         List<String> commandLine = new ArrayList<>();
-        String javaPath = pipesConfig.getJavaPath();
+        String javaPath = pipesConfig.resolveJavaPath();
         commandLine.add(ProcessUtils.escapeCommandLine(javaPath));
 
         if (!hasClassPath) {

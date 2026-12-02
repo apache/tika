@@ -165,8 +165,12 @@ public class SharedServerManager implements ServerManager {
     }
 
     /**
-     * Called by a client that received OOM or TIMEOUT: the process is exiting even if
+     * Called by a client that received OOM or TIMEOUT: the process should be exiting even if
      * isRunning() still says otherwise; the next ensureRunning() restarts it.
+     * <p>
+     * On those two it is killed here, since a client's own timeout fires when the server has
+     * not exited by itself, and the next request may never come. {@code process} is kept so
+     * {@link #ensureRunning()} still has something to count the restart by.
      */
     @Override
     public void markServerForRestart(RestartReason reason, long generation) {
@@ -176,6 +180,10 @@ public class SharedServerManager implements ServerManager {
             }
             LOG.debug("Server marked for restart ({}) - will restart on next ensureRunning()", reason);
             markForRestart(reason);
+            if ((reason == RestartReason.OOM || reason == RestartReason.TIMEOUT) && process != null) {
+                // not waited for under the lock: the exit deletes the temp dir
+                ProcessUtils.destroyForciblyWithDescendants(process);
+            }
         }
     }
 
@@ -375,6 +383,10 @@ public class SharedServerManager implements ServerManager {
             throw new ServerInitializationException(msg, e);
         }
 
+        // The next request may be a long way off; don't keep a dead server's temp files until then.
+        Path startedIn = tmpDir;
+        process.onExit().thenRun(() -> deleteTmpDirIfStill(startedIn));
+
         try (OutputStream stdin = process.getOutputStream()) {
             ForkBootstrap.write(stdin, token, tikaConfigJson);
         } catch (IOException e) {
@@ -450,14 +462,27 @@ public class SharedServerManager implements ServerManager {
 
         destroyProcessUnsafe();
 
+        deleteTmpDirUnsafe();
+
+        serverPort = -1;
+    }
+
+    /** No-op once a restart or shutdown has already replaced or removed {@code dir}. */
+    private void deleteTmpDirIfStill(Path dir) {
+        synchronized (lock) {
+            if (tmpDir == dir) {
+                deleteTmpDirUnsafe();
+            }
+        }
+    }
+
+    private void deleteTmpDirUnsafe() {
         if (tmpDir != null) {
             // never delete a crash log unread
             ServerProcessIO.surfaceCrashDiagnostics(LOG, "shared-server", tmpDir);
             deleteDir(tmpDir);
             tmpDir = null;
         }
-
-        serverPort = -1;
     }
 
     private void destroyProcessUnsafe() throws InterruptedException {
@@ -540,7 +565,7 @@ public class SharedServerManager implements ServerManager {
         }
 
         List<String> commandLine = new ArrayList<>();
-        String javaPath = pipesConfig.getJavaPath();
+        String javaPath = pipesConfig.resolveJavaPath();
         commandLine.add(ProcessUtils.escapeCommandLine(javaPath));
 
         if (!hasClassPath) {

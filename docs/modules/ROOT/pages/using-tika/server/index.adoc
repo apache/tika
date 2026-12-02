@@ -202,16 +202,17 @@ renders, so the presets do not make them. Both name the standard parsers, so the
 `/unpack/preset/thumbnail` — "just give me the thumbnail". The zip holds at most one raster
 image per request and nothing else: the stored thumbnail (Office docProps, audio cover art, raw
 camera previews, epub, Mobipocket, PSD, FictionBook, Blender, SketchUp, iWork, the cover of a
-cbz, the preview of Krita, 3MF and other zip-based formats), the rasterized EMF/WMF thumbnail,
-or the PDF page; `204` when the document has none. An image file is its own thumbnail: it has
-no embedded documents, so it answers `204` too. Text is read from the first PDF page only, no
-OCR or inference runs, and embedded documents are parsed two levels deep at most, so the parse is
-cheap.
+comic book archive, the preview of Krita, 3MF and other zip-based formats), the rasterized
+EMF/WMF thumbnail, or the PDF page; `204` when the document has none. An image file is its own
+thumbnail: it has no embedded documents, so it answers `204` too. Text is read from the first
+PDF page only, no OCR or inference runs, and embedded documents are parsed two levels deep at
+most, so the parse is cheap.
 
 `/rmeta/preset/render-thumbnail` — "give me everything, thumbnail included". A full parse
 plus the two renders above, so an index gets the thumbnail's type and dimensions from the same
 request as the text. Nothing is selected for the client; it applies the rule below. The preset
-is a `pages` block plus the metafile parsers' overlays, and they merge field by field with what
+is a `pages` block plus the metafile parsers' overlays and the comic book tar parser's
+`markCover`, and they merge field by field with what
 the config's `parsers` block sets for `pdf-parser`, `emf-parser` and `wmf-parser`; the `pages`
 entry in the config's `parse-context` block is replaced by the preset's, as with any parse-context
 layer, so keep server-wide page settings a preset must not lose under `parsers`.
@@ -592,6 +593,14 @@ internal use. Permanently malformed — fix the fetcher/emitter id; retrying unc
 from a request *body* over `maxRequestSizeBytes`, which a request filter rejects with a plain-text
 `413` (declared `Content-Length` and chunked bodies alike) before any parsing starts.
 
+|`422 Unprocessable Entity`
+|`TEMP_LIMIT_REACHED`, `UNPACK_LIMIT_REACHED`
+|The document reached `temp-limits.maxTempBytes` or `unpack-config.maxUnpackBytes`. Nothing of
+the document is returned, on any endpoint; the JSON body carries the status and the cause. The
+document is at fault, not the server, and retrying it will not help. `/tika` and `/meta/\{field}`
+also return 422 for a parse exception, with content or plain text: tell them apart by
+`Content-Type`. `/unpack` returns JSON for both: tell them apart by `status`.
+
 |`500 Internal Server Error`
 |`FAILED_TO_INITIALIZE`, `FETCH_EXCEPTION`, `EMIT_EXCEPTION`,
 `FETCHER_INITIALIZATION_EXCEPTION`, `EMITTER_INITIALIZATION_EXCEPTION`
@@ -630,7 +639,8 @@ silently returned as if the field were simply absent.
 |`/unpack`
 |`422 Unprocessable Entity`
 |Same reasoning as the raw endpoints, but content is *not* preserved — any files already unpacked
-before the exception are discarded. Known gap.
+before the exception are discarded. Known gap. The body is JSON:
+`{"status": "PARSE_EXCEPTION_NO_EMIT", "message": <the container exception>}`.
 |===
 
 [IMPORTANT]

@@ -16,6 +16,7 @@
  */
 package org.apache.tika.parser.ocr;
 
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.apache.tika.sax.XHTMLContentHandler.XHTML;
 
@@ -24,7 +25,6 @@ import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -33,7 +33,6 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -48,7 +47,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.imageio.ImageIO;
 
-import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,10 +63,12 @@ import org.apache.tika.config.JsonConfig;
 import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.config.RequestConfigurable;
+import org.apache.tika.config.TempLimits;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.extractor.ParentContentHandler;
+import org.apache.tika.io.IsolatedInput;
 import org.apache.tika.io.TemporaryResources;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
@@ -109,6 +109,8 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
     public static final Property IMAGE_MAGICK =
             Property.externalBooleanSeq(TESS_META + "image-magick-processed");
     private static final String TESSDATA_PREFIX = "TESSDATA_PREFIX";
+    private static final String NOT_ACCEPTED = "TesseractOCRParser input is not an image tesseract accepts";
+    private static final String STDIN = "-";
 
     public static final Property
             PSM0_PAGE_NUMBER = Property.externalInteger(TESS_META + "page-number");
@@ -243,11 +245,12 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
     public void parse(Image image, ContentHandler handler, Metadata metadata, ParseContext context)
             throws IOException, SAXException, TikaException {
         try (TemporaryResources tmp = new TemporaryResources()) {
+            TempLimits.apply(tmp, context);
             int w = image.getWidth(null);
             int h = image.getHeight(null);
             BufferedImage bImage = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
             File file = tmp.createTemporaryFile();
-            try (OutputStream fos = new FileOutputStream(file)) {
+            try (OutputStream fos = tmp.newOutputStream(file.toPath())) {
                 ImageIO.write(bImage, "png", fos);
             }
             try (TikaInputStream tis = TikaInputStream.get(file.toPath())) {
@@ -280,6 +283,8 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
 
         try (TemporaryResources tmp = new TemporaryResources()) {
             TikaInputStream tikaStream = TikaInputStream.get(tis, tmp, metadata);
+            // callers hand over streams no extractor has seen
+            TempLimits.apply(tikaStream, parseContext);
 
             //trigger the spooling to a tmp file if the stream wasn't
             //already a TikaInputStream that contained a file
@@ -376,8 +381,11 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
                         // which will be preprocessed for OCR
 
                         try (TemporaryResources tmp = new TemporaryResources()) {
+                            TempLimits.apply(tmp, parseContext);
                             Path tmpFile = tmp.createTempFile();
-                            Files.copy(input, tmpFile, StandardCopyOption.REPLACE_EXISTING);
+                            try (OutputStream os = tmp.newOutputStream(tmpFile)) {
+                                Files.copy(input, os);
+                            }
                             imagePreprocessor.process(tmpFile, tmpFile, metadata, config);
                             doOCR(tmpFile.toFile(), tmpOCROutputFile, config, parseContext);
                         }
@@ -457,44 +465,41 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
     private void doOCR(File input, File output, TesseractOCRConfig config, ParseContext parseContext)
             throws IOException, TikaException {
         // rechecked here: with preprocessing this is ImageMagick's output
-        requireAccepted(input.toPath());
-        runTesseract(input, output, config, parseContext);
+        String format = TesseractInput.format(input.toPath());
+        if (format == null) {
+            throw new TikaException(NOT_ACCEPTED);
+        }
+        // a tiff named on stdin yields only its first page
+        boolean nameOnStdin = defaultConfig.isInputNameOnStdin() && !TesseractInput.TIFF.equals(format);
+        try (IsolatedInput isolated = IsolatedInput.of(input.toPath(), parseContext)) {
+            runTesseract(isolated.getPath(), nameOnStdin, output, config, parseContext);
+        }
     }
 
     private static void requireAccepted(Path input) throws IOException, TikaException {
         if (!TesseractInput.isAccepted(input)) {
-            throw new TikaException("TesseractOCRParser input is not an image tesseract accepts");
+            throw new TikaException(NOT_ACCEPTED);
         }
     }
 
-    private void runTesseract(File input, File output, TesseractOCRConfig config, ParseContext parseContext)
+    /**
+     * @param image       the image, alone in its directory
+     * @param nameOnStdin whether tesseract reads the image's name from stdin, or as an argument
+     */
+    private void runTesseract(Path image, boolean nameOnStdin, File output, TesseractOCRConfig config,
+                              ParseContext parseContext)
             throws IOException, TikaException {
+        // relative to the working directory
+        String name = image.getFileName().toString();
+        byte[] stdin = nameOnStdin ? (name + "\n").getBytes(US_ASCII) : null;
 
-        ArrayList<String> cmd = new ArrayList<>(
-                Arrays.asList(tesseractCommand(), input.getAbsolutePath(),
-                        output.getAbsolutePath(), "--psm", config.getPageSegMode()));
-        //if --psm == 0, don't add anything else to the command line
-        if (! "0".equals(config.getPageSegMode())) {
-            if (!StringUtils.isBlank(config.getLanguage())) {
-                cmd.add("-l");
-                cmd.add(config.getLanguage());
-            }
-            for (Map.Entry<String, String> entry : config.getOtherTesseractConfig().entrySet()) {
-                cmd.add("-c");
-                cmd.add(entry.getKey() + "=" + entry.getValue());
-            }
-            cmd.addAll(Arrays.asList("-c", "page_separator=" + config.getPageSeparator(), "-c",
-                    (config.isPreserveInterwordSpacing()) ? "preserve_interword_spaces=1" :
-                            "preserve_interword_spaces=0",
-                    config.getOutputType().name().toLowerCase(Locale.US)));
-        }
+        List<String> cmd = command(nameOnStdin ? STDIN : name, nameOnStdin, output, config);
         LOG.debug("Tesseract command: " + String.join(" ", cmd));
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
         setEnv(pb);
-        // runs in a directory of its own
-        Path workingDir = Files.createTempDirectory("tika-ocr-");
-        pb.directory(workingDir.toFile());
+        // runs in the image's directory, which holds nothing else
+        pb.directory(image.getParent().toFile());
 
         Process process = null;
         String id = null;
@@ -503,7 +508,7 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         try {
             process = pb.start();
             id = register(process);
-            runOCRProcess(process, parseContext, requestedMillis, timeoutMillis);
+            runOCRProcess(process, stdin, parseContext, requestedMillis, timeoutMillis);
             ParseTimeout.checkpoint(parseContext);
         } finally {
             if (process != null) {
@@ -512,8 +517,40 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             if (id != null) {
                 release(id);
             }
-            FileUtils.deleteQuietly(workingDir.toFile());
         }
+    }
+
+    List<String> command(String input, boolean nameOnStdin, File output,
+                         TesseractOCRConfig config) {
+        List<String> cmd = new ArrayList<>(
+                Arrays.asList(tesseractCommand(), input,
+                        output.getAbsolutePath(), "--psm", config.getPageSegMode()));
+        // a page number would not apply to a name read from stdin
+        List<String> stdinOptions = nameOnStdin ?
+                Arrays.asList("-c", "stream_filelist=1", "-c", "tessedit_page_number=-1") :
+                Collections.emptyList();
+        //if --psm == 0, don't add anything else to the command line
+        if ("0".equals(config.getPageSegMode())) {
+            cmd.addAll(stdinOptions);
+            return cmd;
+        }
+        if (!StringUtils.isBlank(config.getLanguage())) {
+            cmd.add("-l");
+            cmd.add(config.getLanguage());
+        }
+        for (Map.Entry<String, String> entry : config.getOtherTesseractConfig().entrySet()) {
+            cmd.add("-c");
+            cmd.add(entry.getKey() + "=" + entry.getValue());
+        }
+        // after the user's settings: tesseract uses the last value given
+        cmd.addAll(stdinOptions);
+        // the config file name (e.g. "txt") must come last: tesseract reads every argument
+        // after it as another config file
+        cmd.addAll(Arrays.asList("-c", "page_separator=" + config.getPageSeparator(), "-c",
+                (config.isPreserveInterwordSpacing()) ? "preserve_interword_spaces=1" :
+                        "preserve_interword_spaces=0",
+                config.getOutputType().name().toLowerCase(Locale.US)));
+        return cmd;
     }
 
     // absolute: the process does not run in this JVM's working directory
@@ -529,9 +566,13 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         return Paths.get(dir).toAbsolutePath() + File.separator;
     }
 
-    private void runOCRProcess(Process process, ParseContext parseContext, long requestedMillis,
-                               long timeoutMillis) throws IOException, TikaException {
-        process.getOutputStream().close();
+    private void runOCRProcess(Process process, byte[] stdin, ParseContext parseContext,
+                               long requestedMillis, long timeoutMillis) throws IOException, TikaException {
+        try (OutputStream os = process.getOutputStream()) {
+            if (stdin != null) {
+                os.write(stdin);
+            }
+        }
         InputStream out = process.getInputStream();
         InputStream err = process.getErrorStream();
         StringBuilder outBuilder = new StringBuilder();

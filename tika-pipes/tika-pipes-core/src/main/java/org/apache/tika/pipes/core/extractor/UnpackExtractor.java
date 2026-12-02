@@ -31,7 +31,9 @@ import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
 
+import org.apache.tika.config.TempLimits;
 import org.apache.tika.exception.CorruptedFileException;
+import org.apache.tika.exception.EmbeddedLimitReachedException;
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.extractor.DefaultEmbeddedStreamTranslator;
@@ -39,7 +41,6 @@ import org.apache.tika.extractor.EmbeddedStreamTranslator;
 import org.apache.tika.extractor.ParsingEmbeddedDocumentExtractor;
 import org.apache.tika.extractor.UnpackHandler;
 import org.apache.tika.extractor.UnpackSelector;
-import org.apache.tika.io.BoundedInputStream;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
@@ -73,6 +74,12 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
     public void parseEmbedded(
             TikaInputStream tis, ContentHandler handler, Metadata metadata, ParseContext context, boolean outputHtml)
             throws SAXException, IOException {
+        TempLimits.apply(tis, context);
+        // a parser may have swallowed the first one
+        UnpackedByteCount unpacked = context.get(UnpackedByteCount.class);
+        if (unpacked != null && unpacked.isLimitReached()) {
+            throw unpackLimitReached(context);
+        }
         // Check and enforce embedded limits even if caller didn't call shouldParseEmbedded()
         // This guarantees limits are enforced for all callers
         ParseRecord parseRecord = context.get(ParseRecord.class);
@@ -143,7 +150,7 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             //translate the stream or not
             if (EMBEDDED_STREAM_TRANSLATOR.shouldTranslate(tis, metadata)) {
                 translated = Files.createTempFile("tika-tmp-", ".bin");
-                try (OutputStream os = Files.newOutputStream(translated)) {
+                try (OutputStream os = tis.newTempOutputStream(translated)) {
                     EMBEDDED_STREAM_TRANSLATOR.translate(tis, metadata, os);
                 } finally {
                     // translate() drains to EOF; without this the parse below sees an empty stream
@@ -160,7 +167,7 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
                 }
             } finally {
                 if (translated != null) {
-                    Files.delete(translated);
+                    tis.deleteTempFile(translated);
                 }
             }
         }
@@ -173,8 +180,12 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
                 metadata, context);
     }
 
-    private void storeEmbeddedBytes(Path p, Metadata metadata, ParseContext context) {
-        if (p == null) {
+    private void storeEmbeddedBytes(Path p, Metadata metadata, ParseContext context)
+            throws IOException {
+        UnpackedByteCount byteCount = context.get(UnpackedByteCount.class);
+        // past either limit, or a failed store, the task is failing: store nothing more
+        if (p == null || TempLimits.isReached(context) || byteCount.isLimitReached()
+                || byteCount.getStoreFailure() != null) {
             return;
         }
 
@@ -190,29 +201,32 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             return;
         }
         UnpackHandler unpackHandler = context.get(UnpackHandler.class);
-        UnpackedByteCount byteCount = context.get(UnpackedByteCount.class);
-        long maxEmbeddedBytesForExtraction = getMaxUnpackBytes(context);
+        long max = getMaxUnpackBytes(context);
         int id = metadata.getInt(TikaCoreProperties.EMBEDDED_ID);
-        try (InputStream is = Files.newInputStream(p)) {
-            long bytesExtracted = byteCount.get();
-            if (bytesExtracted >= maxEmbeddedBytesForExtraction) {
-                throw new IOException("Bytes extracted (" + bytesExtracted +
-                        ") >= max allowed (" + maxEmbeddedBytesForExtraction + ")");
+        try {
+            long size = Files.size(p);
+            // never hand back a truncated file
+            if (size > max - byteCount.get()) {
+                LOGGER.warn("embedded file {} ({} bytes) would pass maxUnpackBytes ({})", id, size, max);
+                byteCount.markLimitReached();
+                throw unpackLimitReached(context);
             }
-            long maxToRead = maxEmbeddedBytesForExtraction - bytesExtracted;
-
-            try (BoundedInputStream boundedIs = new BoundedInputStream(maxToRead, is)) {
-                unpackHandler.add(id, metadata, boundedIs);
-                byteCount.add(boundedIs.getPos());
-                if (boundedIs.hasHitBound()) {
-                    throw new IOException("Bytes extracted (" + byteCount.get() +
-                            ") >= max allowed (" + maxEmbeddedBytesForExtraction + "). Truncated " +
-                            "bytes");
-                }
+            try (InputStream is = Files.newInputStream(p)) {
+                unpackHandler.add(id, metadata, is);
             }
+            byteCount.add(size);
         } catch (IOException e) {
             LOGGER.warn("problem writing out embedded bytes", e);
+            // a package missing this file would look complete: fail the task, end the parse
+            byteCount.markStoreFailed(e);
+            throw e;
         }
+    }
+
+    // unchecked and passed through by CompositeParser, so it ends the file
+    private static EmbeddedLimitReachedException unpackLimitReached(ParseContext context) {
+        return new EmbeddedLimitReachedException(
+                EmbeddedLimitReachedException.LimitType.MAX_UNPACK_BYTES, getMaxUnpackBytes(context));
     }
 
     private static long getMaxUnpackBytes(ParseContext context) {
