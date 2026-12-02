@@ -204,6 +204,11 @@ Release 4.3.0 - ???
      paragraph style and the run's character style both set one, they cancel, as in
      Word (TIKA-5090).
 
+   * docx runs in a table take bold and italic from the table style: its own run
+     properties and its first-row and first-column formatting, where the table's look
+     turns those on. Last row, last column, banding and corner cells are not applied
+     (TIKA-5091).
+
    * A \binN payload in an Outlook message's RTF body is read as binary rather than as
      RTF, and a backslash before a digit or line break no longer fails the file.
      Pictures and objects in a message's RTF body are extracted once, not twice

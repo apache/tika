@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.apache.poi.openxml4j.opc.PackagePart;
 import org.xml.sax.Attributes;
@@ -49,6 +50,7 @@ public class XWPFStylesShim {
 
     private final Map<String, StyleInfo> styles = new HashMap<>();
     private String defaultParagraphStyleId;
+    private String defaultTableStyleId;
 
     private XWPFStylesShim() {
 
@@ -93,14 +95,7 @@ public class XWPFStylesShim {
      * says about bold; null if none does
      */
     public Boolean getBold(String styleId) {
-        StyleInfo info = styleId == null ? null : styles.get(styleId);
-        for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
-            if (info.bold != null) {
-                return info.bold;
-            }
-            info = info.basedOn == null ? null : styles.get(info.basedOn);
-        }
-        return null;
+        return nearest(styleId, info -> info.bold);
     }
 
     /**
@@ -116,10 +111,44 @@ public class XWPFStylesShim {
      * says about italics; null if none does
      */
     public Boolean getItalics(String styleId) {
+        return nearest(styleId, info -> info.italics);
+    }
+
+    /**
+     * @param tableStyleId the table's style, or null for the default table style
+     * @param firstRow     whether the cell is in the first row and the table's look
+     *                     turns the first-row formatting on
+     * @param firstCol     the same for the first column
+     * @return what the table style says about bold for a cell; null if nothing
+     */
+    public Boolean getTableBold(String tableStyleId, boolean firstRow, boolean firstCol) {
+        String id = tableStyleId == null ? defaultTableStyleId : tableStyleId;
+        Boolean b = firstRow ? nearest(id, info -> info.firstRowBold) : null;
+        if (b == null && firstCol) {
+            b = nearest(id, info -> info.firstColBold);
+        }
+        return b != null ? b : nearest(id, info -> info.bold);
+    }
+
+    /**
+     * As {@link #getTableBold(String, boolean, boolean)}, for italics
+     */
+    public Boolean getTableItalics(String tableStyleId, boolean firstRow, boolean firstCol) {
+        String id = tableStyleId == null ? defaultTableStyleId : tableStyleId;
+        Boolean b = firstRow ? nearest(id, info -> info.firstRowItalics) : null;
+        if (b == null && firstCol) {
+            b = nearest(id, info -> info.firstColItalics);
+        }
+        return b != null ? b : nearest(id, info -> info.italics);
+    }
+
+    // the value from the style or from the nearest style it is based on that has one
+    private Boolean nearest(String styleId, Function<StyleInfo, Boolean> property) {
         StyleInfo info = styleId == null ? null : styles.get(styleId);
         for (int i = 0; info != null && i < MAX_BASED_ON_DEPTH; i++) {
-            if (info.italics != null) {
-                return info.italics;
+            Boolean value = property.apply(info);
+            if (value != null) {
+                return value;
             }
             info = info.basedOn == null ? null : styles.get(info.basedOn);
         }
@@ -193,6 +222,11 @@ public class XWPFStylesShim {
         int ilvl = -1;
         Boolean bold;
         Boolean italics;
+        // a table style's w:tblStylePr blocks for the first row and the first column
+        Boolean firstRowBold;
+        Boolean firstRowItalics;
+        Boolean firstColBold;
+        Boolean firstColItalics;
         String vertAlign;
     }
 
@@ -237,6 +271,9 @@ public class XWPFStylesShim {
         boolean inStyleRPr = false;
         boolean inStylePPr = false;
         boolean inStyleNumPr = false;
+        // "firstRow" or "firstCol" inside that w:tblStylePr, else null
+        String region = null;
+        boolean inRegionRPr = false;
 
         @Override
         public void startElement(String uri, String localName, String qName, Attributes atts)
@@ -261,6 +298,13 @@ public class XWPFStylesShim {
                                     OOXMLWordAndPowerPointTextHandler.W_NS, "default"))) {
                         defaultParagraphStyleId = styleId;
                     }
+                    if (defaultTableStyleId == null
+                            && "table".equals(atts.getValue(
+                                    OOXMLWordAndPowerPointTextHandler.W_NS, "type"))
+                            && isOn(atts.getValue(
+                                    OOXMLWordAndPowerPointTextHandler.W_NS, "default"))) {
+                        defaultTableStyleId = styleId;
+                    }
                 }
             } else if (current == null) {
                 return;
@@ -274,6 +318,23 @@ public class XWPFStylesShim {
                 inStyleRPr = true;
             } else if (depth == 1 && "pPr".equals(localName)) {
                 inStylePPr = true;
+            } else if (depth == 1 && "tblStylePr".equals(localName)) {
+                String type = atts.getValue(OOXMLWordAndPowerPointTextHandler.W_NS, "type");
+                region = "firstRow".equals(type) || "firstCol".equals(type) ? type : null;
+            } else if (depth == 2 && region != null && "rPr".equals(localName)) {
+                inRegionRPr = true;
+            } else if (depth == 3 && inRegionRPr && "b".equals(localName)) {
+                if ("firstRow".equals(region)) {
+                    current.firstRowBold = getOnOff(atts);
+                } else {
+                    current.firstColBold = getOnOff(atts);
+                }
+            } else if (depth == 3 && inRegionRPr && "i".equals(localName)) {
+                if ("firstRow".equals(region)) {
+                    current.firstRowItalics = getOnOff(atts);
+                } else {
+                    current.firstColItalics = getOnOff(atts);
+                }
             } else if (depth == 2 && inStylePPr && "numPr".equals(localName)) {
                 inStyleNumPr = true;
             } else if (depth == 3 && inStyleNumPr && "numId".equals(localName)) {
@@ -301,9 +362,11 @@ public class XWPFStylesShim {
             if (depth == 1) {
                 inStyleRPr = false;
                 inStylePPr = false;
+                region = null;
             }
             if (depth == 2) {
                 inStyleNumPr = false;
+                inRegionRPr = false;
             }
             depth--;
         }

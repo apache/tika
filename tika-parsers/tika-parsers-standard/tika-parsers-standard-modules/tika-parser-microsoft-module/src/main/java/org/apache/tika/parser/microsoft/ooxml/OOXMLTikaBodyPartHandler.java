@@ -61,6 +61,7 @@ public class OOXMLTikaBodyPartHandler
     private final XWPFStylesShim styles;
     // per open paragraph: the paragraph style its runs take bold and italics from
     private final Deque<String> paragraphFontStyles = new ArrayDeque<>();
+    private final Deque<TableState> tables = new ArrayDeque<>();
     private final Metadata metadata;
 
     private int pDepth = 0; //paragraph depth
@@ -149,17 +150,26 @@ public class OOXMLTikaBodyPartHandler
         if (NO_STYLE.equals(paragraphStyleId)) {
             paragraphStyleId = null;
         }
-        if (styles == null || (styleId == null && paragraphStyleId == null)) {
+        // a nested table takes nothing from the cell that holds it
+        TableState table = tableCellDepth > 0 ? tables.peek() : null;
+        if (table != null && table.column == 0) {
+            table = null;
+        }
+        if (styles == null || (styleId == null && paragraphStyleId == null && table == null)) {
             formattingTags.applyFormatting(runProperties);
         } else {
+            boolean firstRow = table != null && table.firstRow && table.row == 1;
+            boolean firstColumn = table != null && table.firstColumn && table.column == 1;
             effectiveRunProperties.copyFrom(runProperties);
             if (!runProperties.isBoldSet()) {
                 effectiveRunProperties.bold = fromStyles(styles.getBold(styleId),
-                        styles.getBold(paragraphStyleId));
+                        styles.getBold(paragraphStyleId), table == null ? null :
+                                styles.getTableBold(table.styleId, firstRow, firstColumn));
             }
             if (!runProperties.isItalicsSet()) {
                 effectiveRunProperties.italics = fromStyles(styles.getItalics(styleId),
-                        styles.getItalics(paragraphStyleId));
+                        styles.getItalics(paragraphStyleId), table == null ? null :
+                                styles.getTableItalics(table.styleId, firstRow, firstColumn));
             }
             if (styleId != null && !runProperties.isVerticalAlignSet()) {
                 String styleVertAlign = styles.getVerticalAlign(styleId);
@@ -173,10 +183,21 @@ public class OOXMLTikaBodyPartHandler
         xhtml.characters(contents);
     }
 
-    // Word toggles between the two style types: both on is off, and a character style
-    // that says off leaves the paragraph style's value alone
-    private static boolean fromStyles(Boolean characterStyle, Boolean paragraphStyle) {
-        return Boolean.TRUE.equals(characterStyle) ^ Boolean.TRUE.equals(paragraphStyle);
+    // Word toggles between the style types: two that are on cancel, and one that says
+    // off leaves the others' value alone
+    private static boolean fromStyles(Boolean characterStyle, Boolean paragraphStyle,
+                                      Boolean tableStyle) {
+        return Boolean.TRUE.equals(characterStyle) ^ Boolean.TRUE.equals(paragraphStyle)
+                ^ Boolean.TRUE.equals(tableStyle);
+    }
+
+    // an open table: its style and look, and the row and cell the parse is in
+    private static class TableState {
+        String styleId;
+        boolean firstRow = true;
+        boolean firstColumn = true;
+        int row;
+        int column;
     }
 
     private String getSpanClass(String styleId) {
@@ -350,6 +371,7 @@ public class OOXMLTikaBodyPartHandler
         formattingTags.closeAll();
         xhtml.startElement("table");
         openStructuralTags.push("table");
+        tables.push(new TableState());
         tableDepth++;
 
     }
@@ -359,12 +381,28 @@ public class OOXMLTikaBodyPartHandler
 
         xhtml.endElement("table");
         popExpected("table");
+        tables.poll();
         tableDepth--;
 
     }
 
     @Override
+    public void tableProperties(String styleId, boolean firstRow, boolean firstColumn) {
+        TableState table = tables.peek();
+        if (table != null) {
+            table.styleId = styleId;
+            table.firstRow = firstRow;
+            table.firstColumn = firstColumn;
+        }
+    }
+
+    @Override
     public void startTableRow() throws SAXException {
+        TableState table = tables.peek();
+        if (table != null) {
+            table.row++;
+            table.column = 0;
+        }
         xhtml.startElement("tr");
         openStructuralTags.push("tr");
     }
@@ -377,6 +415,10 @@ public class OOXMLTikaBodyPartHandler
 
     @Override
     public void startTableCell() throws SAXException {
+        TableState table = tables.peek();
+        if (table != null) {
+            table.column++;
+        }
         xhtml.startElement("td");
         openStructuralTags.push("td");
         tableCellDepth++;
