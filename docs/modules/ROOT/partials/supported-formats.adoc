@@ -173,6 +173,9 @@
 ** `application/vnd.apple.keynote.18`
 ** `application/vnd.apple.numbers.18`
 ** `application/vnd.apple.pages.18`
+* `org.apache.tika.parser.json.` link:{tika-javadoc-url}/org/apache/tika/parser/json/JsonParser.html[JsonParser]
+** `application/json`
+** `application/x-ndjson`
 * `org.apache.tika.parser.jupyter.` link:{tika-javadoc-url}/org/apache/tika/parser/jupyter/JupyterParser.html[JupyterParser]
 ** `application/x-ipynb+json`
 * `org.apache.tika.parser.mail.` link:{tika-javadoc-url}/org/apache/tika/parser/mail/RFC822Parser.html[RFC822Parser]

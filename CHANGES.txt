@@ -553,6 +553,24 @@ Release 4.3.0 - ???
      WebVTT with a title or tab after "WEBVTT", with a UTF-8 BOM and a title, or in
      UTF-16 (TIKA-5028).
 
+   * New JsonDetector and JsonParser. JSON is now detected from content: the first 8 KB
+     must parse as objects or arrays with at least one key or string. One value is
+     application/json; several are the new application/x-ndjson (JSON Lines, also by
+     the names .jsonl and .ndjson). Parsing is lenient (comments, trailing commas,
+     single quotes, unquoted keys) and a cut-off document still counts. Markup quoted
+     in a JSON string no longer decides the type: a JSON file quoting <html> was
+     text/html, even when named .json, and one quoting %PDF- was application/pdf.
+     Arrays of bare numbers are not detected by content, and a JSON Lines file whose
+     first value fills the 8 KB is application/json unless its name says otherwise.
+     JsonParser emits one <p> per scalar, "key: value" for object members, with
+     strings unescaped; JSON was parsed as plain text before, escapes included.
+     To keep the plain-text output, exclude JsonParser in the Tika config; JSON
+     then falls back to the text parser and detection is not affected.
+     Detection does not depend on the encoding, and the encoding detectors still
+     pick it, so JSON in a legacy encoding is covered. A .json file that is not JSON
+     still goes to the text parser. One that breaks after the first 8 KB keeps its
+     text up to that point and fails with an exception (TIKA-5067).
+
    * Detect Python scripts with /usr/bin/env python shebangs as text/x-python
      instead of application/x-sh (TIKA-4408).
 
