@@ -1,0 +1,11 @@
+{
+  "parsers": [
+    {
+      "default-parser": {
+        "exclude": [
+          "json-parser"
+        ]
+      }
+    }
+  ]
+}
