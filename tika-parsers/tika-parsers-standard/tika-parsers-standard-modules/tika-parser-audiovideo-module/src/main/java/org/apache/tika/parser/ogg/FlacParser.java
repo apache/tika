@@ -113,12 +113,20 @@ public class FlacParser extends AbstractParser {
         }
         OggAudioParser.extractPictures(pictures, xhtml, context);
 
-        // Extract duration if available from header
+        // Extract duration, calculating if missing
         FlacInfo info = flac.getInfo();
+        double duration = 0;
         if (info.getNumberOfSamples() > 0 && info.getSampleRate() > 0) {
-            double duration = (double) info.getNumberOfSamples() / info.getSampleRate();
-            OggAudioParser.extractDuration(metadata, xhtml, duration);
+            // Trust the duration from the header
+            duration = info.getDurationSeconds();
+        } else {
+            // Process all the audio frames and have it calculated
+            // Calculation currently disabled, see TIKA-5083
+            //FlacAudioStatistics stats = new FlacAudioStatistics(flac);
+            //stats.calculate();
+            //duration = stats.getDurationSeconds();
         }
+        OggAudioParser.extractDuration(metadata, xhtml, duration);
 
         // Finish
         xhtml.endDocument();

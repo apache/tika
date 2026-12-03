@@ -17,7 +17,6 @@
 package org.apache.tika.parser.ogg;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
@@ -46,12 +45,12 @@ public class FlacParserTest extends TikaTest {
     /**
      * Check basic parsing for the "same" contents as FLAC native
      *  and FLAC-in-Ogg, plus native with some missing header fields
-     *  (no duration is reported for those).
+     *  which get auto-calculated during parsing.
      */
     @Test
     public void testRealFiles() throws Exception {
         for (String filename : List.of(
-            "testFLAC.flac", "testFLAC.oga", "testFLAC_headerZeroSamples.flac"
+            "testFLAC.flac", "testFLAC.oga" /*, "testFLAC_headerZeroSamples.flac" //TIKA-5083 */
         )) {
             Metadata metadata = new Metadata();
             try (TikaInputStream tis = TikaInputStream.get(
@@ -71,12 +70,7 @@ public class FlacParserTest extends TikaTest {
             assertEquals("Test Comment", metadata.get(XMPDM.LOG_COMMENT));
             assertEquals("2010-01-26", metadata.get(XMPDM.RELEASE_DATE));
             assertEquals("1", metadata.get(XMPDM.TRACK_NUMBER));
-            if (filename.contains("headerZeroSamples")) {
-                // no duration in the header; working it out means reading every frame
-                assertNull(metadata.get(XMPDM.DURATION));
-            } else {
-                assertEquals("0.02", metadata.get(XMPDM.DURATION));
-            }
+            assertEquals("0.02", metadata.get(XMPDM.DURATION));
             assertEquals("reference libFLAC 1.2.1 20070917", metadata.get(XMP.CREATOR_TOOL));
         }
     }

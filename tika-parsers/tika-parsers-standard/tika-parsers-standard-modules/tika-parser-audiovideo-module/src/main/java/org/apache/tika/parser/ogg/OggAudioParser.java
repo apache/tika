@@ -420,6 +420,7 @@ public abstract class OggAudioParser extends AbstractParser {
     protected static void extractDuration(Metadata metadata, XHTMLContentHandler xhtml,
             OggAudioHeaders headers, OggAudioStream audio) throws IOException, SAXException {
         // Have the statistics calculated
+        // TODO Do we want this on without a setting flag? See TIKA-5083
         OggAudioStatistics stats = new OggAudioStatistics(headers, audio);
         stats.calculate();
 
