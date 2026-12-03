@@ -75,7 +75,7 @@ operator sets them with `-Djdk.xml.*` flags. Tika reports a parse stopped by one
 `XMLParserLimitException` rather than returning truncated text. Java 24 tightened the defaults
 enough to cut off large spreadsheets; xref:configuration/xml-parser-limits.adoc[XML Parser
 Limits] gives the flags that restore the Java 17–23 values while still stopping entity expansion
-attacks.
+attacks. The Tika Docker images set them.
 
 === Tika Server and gRPC Trust Model
 

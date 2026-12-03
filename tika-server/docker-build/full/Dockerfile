@@ -78,11 +78,11 @@ ARG TIKA_VERSION
 ENV TIKA_VERSION=$TIKA_VERSION
 # tesseract links libgomp; one thread per OCR process - parallelism comes from the forked parse workers
 ENV OMP_THREAD_LIMIT=1
-# Java 24 cut two XML entity size limits to 100,000 and counts every &lt; &amp; &quot; in a
-# document against them, which stops large spreadsheets partway. Restore the Java 17-23 values.
-# Entity expansion attacks are still stopped (JdkXmlLimitFlagsTest). The forked parse JVMs
-# inherit this; set JAVA_TOOL_OPTIONS yourself and include these flags to keep them.
-ENV JAVA_TOOL_OPTIONS="-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000"
+# Java 24 tightened seven XML parser limits, which large spreadsheets and deeply nested
+# documents hit. Restore the Java 17-23 values; entity expansion attacks are still stopped
+# (JdkXmlLimitFlagsTest). The forked parse JVMs inherit this; if you set JAVA_TOOL_OPTIONS
+# yourself, include these flags.
+ENV JAVA_TOOL_OPTIONS="-Djdk.xml.entityExpansionLimit=64000 -Djdk.xml.elementAttributeLimit=10000 -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -Djdk.xml.maxElementDepth=0 -Djdk.xml.entityReplacementLimit=3000000 -Djdk.xml.maxParameterEntitySizeLimit=1000000"
 
 COPY --from=fetch_tika /opt/tika-server /opt/tika-server
 # plugin zips a user mounts or copies here are unzipped in place, so the server must own it
