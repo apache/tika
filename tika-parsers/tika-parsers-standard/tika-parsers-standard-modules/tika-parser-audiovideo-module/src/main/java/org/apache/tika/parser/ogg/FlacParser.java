@@ -28,7 +28,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import org.gagravarr.flac.FlacAudioStatistics;
 import org.gagravarr.flac.FlacFile;
 import org.gagravarr.flac.FlacInfo;
 import org.gagravarr.flac.FlacOggFile;
@@ -122,9 +121,10 @@ public class FlacParser extends AbstractParser {
             duration = info.getDurationSeconds();
         } else {
             // Process all the audio frames and have it calculated
-            FlacAudioStatistics stats = new FlacAudioStatistics(flac);
-            stats.calculate();
-            duration = stats.getDurationSeconds();
+            // Calculation currently disabled, see TIKA-5083
+            //FlacAudioStatistics stats = new FlacAudioStatistics(flac);
+            //stats.calculate();
+            //duration = stats.getDurationSeconds();
         }
         OggAudioParser.extractDuration(metadata, xhtml, duration);
 

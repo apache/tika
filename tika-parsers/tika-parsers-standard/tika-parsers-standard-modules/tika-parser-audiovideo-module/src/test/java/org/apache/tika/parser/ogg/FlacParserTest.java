@@ -50,7 +50,7 @@ public class FlacParserTest extends TikaTest {
     @Test
     public void testRealFiles() throws Exception {
         for (String filename : List.of(
-            "testFLAC.flac", "testFLAC.oga", "testFLAC_headerZeroSamples.flac"
+            "testFLAC.flac", "testFLAC.oga" /*, "testFLAC_headerZeroSamples.flac" //TIKA-5083 */
         )) {
             Metadata metadata = new Metadata();
             try (TikaInputStream tis = TikaInputStream.get(
