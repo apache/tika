@@ -90,7 +90,7 @@ Release 4.3.0 - ???
 
    * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
      tk:chunks to a Qdrant collection as points, with one named vector per inference
-     binding, through the Qdrant REST API (TIKA-5095).
+     binding, through the Qdrant REST API (TIKA-5078).
 
    * New temp-limits setting: tika-pipes bounds the bytes a task holds at once in the
      temp files Tika itself writes (maxTempBytes, 50 GiB by default, -1 for none;
