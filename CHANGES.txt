@@ -192,6 +192,11 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * In /rmeta and tika-pipes output, the OCR text of an inline image in an embedded
+     document (a picture in a spreadsheet embedded in a pptx, say) is written into that
+     embedded document's content. It used to go to the container's: the image's
+     ParentContentHandler was the root document's at every depth (TIKA-5096).
+
    * docx equations (OMML) are no longer flattened to a run of letters. Written out:
      delimiter brackets and separators, the n-ary operator (sum, integral), the radical
      sign, a fraction as (numerator)/(denominator), matrix cells (space between cells, a

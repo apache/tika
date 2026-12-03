@@ -18,13 +18,28 @@ package org.apache.tika.extractor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 import org.xml.sax.ContentHandler;
+import org.xml.sax.SAXException;
 
+import org.apache.tika.exception.TikaException;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.mime.MediaType;
+import org.apache.tika.mime.MediaTypeRegistry;
+import org.apache.tika.parser.CompositeParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.Parser;
+import org.apache.tika.parser.RecursiveParserWrapper;
+import org.apache.tika.sax.BasicContentHandlerFactory;
+import org.apache.tika.sax.RecursiveParserWrapperHandler;
 import org.apache.tika.sax.ToTextContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
 
@@ -45,6 +60,67 @@ public class InlineImageTextTest {
             // labelled inline, but not an image
             assertEquals("|ocr", write(mode, true, true, "application/pdf"), mode.name());
             assertEquals("|ocr", write(mode, true, true, null), mode.name());
+        }
+    }
+
+    @Test
+    public void testParentIsTheHoldingDocumentNotTheRoot() throws Exception {
+        RecursiveParserWrapper wrapper = new RecursiveParserWrapper(
+                new CompositeParser(new MediaTypeRegistry(), new DeckParser()));
+        RecursiveParserWrapperHandler handler = new RecursiveParserWrapperHandler(
+                new BasicContentHandlerFactory(BasicContentHandlerFactory.HANDLER_TYPE.TEXT, -1));
+        Metadata metadata = new Metadata();
+        metadata.set(HttpHeaders.CONTENT_TYPE, DECK.toString());
+        try (TikaInputStream tis = TikaInputStream.get("0".getBytes(StandardCharsets.UTF_8))) {
+            wrapper.parse(tis, handler, metadata, new ParseContext());
+        }
+        List<Metadata> documents = handler.getMetadataList();
+        assertEquals(3, documents.size());
+        for (Metadata document : documents) {
+            String content = document.get(TikaCoreProperties.TIKA_CONTENT);
+            content = content == null ? "" : content.strip();
+            switch (document.getInt(TikaCoreProperties.EMBEDDED_DEPTH)) {
+                case 0 -> assertEquals("deck", content);
+                case 1 -> assertEquals("sheet ocr", content.replaceAll("\\s+", " "));
+                default -> assertEquals("", content);
+            }
+        }
+    }
+
+    private static final MediaType DECK = MediaType.application("x-deck");
+    private static final MediaType PICTURE = MediaType.image("x-deck-picture");
+
+    /** A deck (0) holds a sheet (1) as an attachment; the sheet holds an inline image (2). */
+    private static class DeckParser implements Parser {
+        @Override
+        public Set<MediaType> getSupportedTypes(ParseContext context) {
+            return Set.of(DECK, PICTURE);
+        }
+
+        @Override
+        public void parse(TikaInputStream stream, ContentHandler handler, Metadata metadata,
+                          ParseContext context) throws IOException, SAXException, TikaException {
+            int level = Integer.parseInt(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            if (level == 2) {
+                handler = InlineImageText.PARENT.route(handler, metadata, context);
+            }
+            XHTMLContentHandler xhtml = new XHTMLContentHandler(handler, metadata, context);
+            xhtml.startDocument();
+            xhtml.element("p", level == 0 ? "deck" : level == 1 ? "sheet" : "ocr");
+            if (level < 2) {
+                Metadata child = new Metadata();
+                child.set(HttpHeaders.CONTENT_TYPE, (level == 0 ? DECK : PICTURE).toString());
+                child.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE, (level == 0
+                        ? TikaCoreProperties.EmbeddedResourceType.ATTACHMENT
+                        : TikaCoreProperties.EmbeddedResourceType.INLINE).name());
+                EmbeddedDocumentExtractor extractor =
+                        EmbeddedDocumentUtil.getEmbeddedDocumentExtractor(context);
+                try (TikaInputStream tis = TikaInputStream.get(
+                        String.valueOf(level + 1).getBytes(StandardCharsets.UTF_8))) {
+                    extractor.parseEmbedded(tis, xhtml, child, context, false);
+                }
+            }
+            xhtml.endDocument();
         }
     }
 
