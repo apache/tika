@@ -275,9 +275,11 @@ public class RecursiveParserWrapper extends ParserDecorator {
             context.set(ParentContentHandler.class, new ParentContentHandler(preParseHandler));
             ParentMetadata preParseParentMetadata = context.get(ParentMetadata.class);
             context.set(ParentMetadata.class, new ParentMetadata(parentMetadata));
-            ContentHandler secureContentHandler =
+            RecursivelySecureContentHandler secureContentHandler =
                     new RecursivelySecureContentHandler(localHandler, tis, preParseHandler.handlerCounter,
                     preParseHandler.throwOnWriteLimitReached, context);
+            // this document is the parent of what it embeds
+            context.set(RecursivelySecureContentHandler.class, secureContentHandler);
 
             try {
                 tis.setCloseShield();
