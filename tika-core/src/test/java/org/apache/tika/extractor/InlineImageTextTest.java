@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.ContentHandler;
 
+import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
@@ -31,22 +32,25 @@ public class InlineImageTextTest {
 
     @Test
     public void testRoutes() throws Exception {
-        assertEquals("|ocr", write(InlineImageText.IMAGE, true, true));
-        assertEquals("ocr|", write(InlineImageText.PARENT, true, true));
-        assertEquals("ocr|ocr", write(InlineImageText.BOTH, true, true));
+        assertEquals("|ocr", write(InlineImageText.IMAGE, true, true, "image/png"));
+        assertEquals("ocr|", write(InlineImageText.PARENT, true, true, "image/png"));
+        assertEquals("ocr|ocr", write(InlineImageText.BOTH, true, true, "image/png"));
     }
 
     @Test
     public void testOnlyInlineImagesWithAParent() throws Exception {
         for (InlineImageText mode : InlineImageText.values()) {
-            assertEquals("|ocr", write(mode, false, true), mode.name());
-            assertEquals("|ocr", write(mode, true, false), mode.name());
+            assertEquals("|ocr", write(mode, false, true, "image/png"), mode.name());
+            assertEquals("|ocr", write(mode, true, false, "image/png"), mode.name());
+            // labelled inline, but not an image
+            assertEquals("|ocr", write(mode, true, true, "application/pdf"), mode.name());
+            assertEquals("|ocr", write(mode, true, true, null), mode.name());
         }
     }
 
     // returns parent text | image text
-    private static String write(InlineImageText mode, boolean inline, boolean hasParent)
-            throws Exception {
+    private static String write(InlineImageText mode, boolean inline, boolean hasParent,
+                                String mime) throws Exception {
         ContentHandler parent = new ToTextContentHandler();
         ContentHandler image = new ToTextContentHandler();
         ParseContext context = new ParseContext();
@@ -54,6 +58,9 @@ public class InlineImageTextTest {
             context.set(ParentContentHandler.class, new ParentContentHandler(parent));
         }
         Metadata metadata = new Metadata();
+        if (mime != null) {
+            metadata.set(HttpHeaders.CONTENT_TYPE, mime);
+        }
         metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
                 (inline ? TikaCoreProperties.EmbeddedResourceType.INLINE :
                         TikaCoreProperties.EmbeddedResourceType.ATTACHMENT).name());

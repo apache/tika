@@ -18,6 +18,7 @@ package org.apache.tika.extractor;
 
 import org.xml.sax.ContentHandler;
 
+import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
@@ -28,7 +29,8 @@ import org.apache.tika.sax.TeeContentHandler;
 /**
  * Where the text recognized in an inline image (embedded resource type {@code INLINE}) is
  * written when documents are handled one by one, as in /rmeta and tika-pipes. Any other
- * image, and any parse without a {@link ParentContentHandler}, writes to its own handler.
+ * image, an inline part that is not an image, and any parse without a
+ * {@link ParentContentHandler}, writes to its own handler.
  *
  * @since Apache Tika 4.3
  */
@@ -54,6 +56,11 @@ public enum InlineImageText {
         }
         String type = metadata.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
         if (!TikaCoreProperties.EmbeddedResourceType.INLINE.name().equals(type)) {
+            return handler;
+        }
+        // a mislabelled document keeps its own text
+        String mime = metadata.get(HttpHeaders.CONTENT_TYPE);
+        if (mime == null || !mime.startsWith("image/")) {
             return handler;
         }
         ContentHandler toParent = new EmbeddedContentHandler(
