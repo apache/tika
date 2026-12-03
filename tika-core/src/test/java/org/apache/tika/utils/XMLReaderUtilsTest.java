@@ -294,35 +294,20 @@ public class XMLReaderUtilsTest {
 
     @Test
     public void testStaxBillionLaughs() throws Exception {
-        /*
-            Turning off dtd support of the XMLInputFactory in XMLReaderUtils turns off entity expansions and
-            causes a "NoSuchElementException" with the "'lol9' was referenced but not declared" message with this line:
-                    tryToSetStaxProperty(factory, XMLInputFactory.SUPPORT_DTD, false);
-            If that line doesn't exist, then we get a
-            NoSuchElementException with: "The parser has encountered more than "20" entity expansions in this document; this is the limit imposed by the JDK."
-         */
-
+        // SUPPORT_DTD=false leaves the entities undeclared; the message text depends on the locale
         for (String xml : BILLION_LAUGHS) {
             XMLInputFactory xmlInputFactory = XMLReaderUtils.getXMLInputFactory(new ParseContext());
             XMLEventReader reader = xmlInputFactory.createXMLEventReader(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
-            try {
+            long[] chars = new long[1];
+            assertThrows(NoSuchElementException.class, () -> {
                 while (reader.hasNext()) {
-                    reader.next();
-                }
-            } catch (NoSuchElementException e) {
-                //full message on temurin-17: The entity "lol9" was referenced, but not declared.
-                String msg = e.getLocalizedMessage();
-
-                if (msg != null) {
-                    if (msg.contains("referenced") && msg.contains("not declared")) {
-                        continue;
-                    } else if (msg.contains("JAXP00010001")) {
-                        continue;
+                    XMLEvent event = (XMLEvent) reader.next();
+                    if (event.isCharacters()) {
+                        chars[0] += event.asCharacters().getData().length();
                     }
                 }
-                throw e;
-
-            }
+            });
+            assertTrue(chars[0] < xml.length(), "entities were expanded: " + chars[0] + " chars");
         }
     }
 
