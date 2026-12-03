@@ -2,6 +2,10 @@ Release 4.3.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * An inference binding with "enabled": false now runs for a request that names it in
+     "inference"."bindings", as documented; before, it could never run. A binding meant to be
+     unreachable must be removed from the config (TIKA-5098).
+
    * A parse stopped by one of the JDK's XML parser limits fails with
      XMLParserLimitException (the cause of the usual TikaException; HTTP 422 from
      tika-server). docx, xlsx and pptx used to record a warning and return the text of

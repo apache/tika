@@ -366,7 +366,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
         return false;
     }
 
-    /** The bindings of this kind that run for the request: enabled and selected. */
+    /** The bindings of this kind that run for the request: the selected ones, else the enabled ones. */
     private List<Bound> running(InputKind kind, ParseContext context) throws TikaException {
         List<Bound> result = new ArrayList<>();
         for (Bound b : bound) {
@@ -378,11 +378,9 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
     }
 
     private boolean runs(InferenceBinding binding, ParseContext context) throws TikaException {
-        if (!binding.isEnabled()) {
-            return false;
-        }
         Set<String> selected = state(context).selected(context, bound);
-        return selected == null || selected.contains(binding.getId());
+        // a disabled binding is opt-in: it runs only when a request names it
+        return selected == null ? binding.isEnabled() : selected.contains(binding.getId());
     }
 
     private static State state(ParseContext context) {
