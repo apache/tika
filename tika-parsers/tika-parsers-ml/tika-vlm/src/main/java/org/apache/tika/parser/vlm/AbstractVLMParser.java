@@ -39,7 +39,7 @@ import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
-import org.apache.tika.extractor.ParentContentHandler;
+import org.apache.tika.extractor.InlineImageText;
 import org.apache.tika.http.TikaHttpClient;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
@@ -51,9 +51,6 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.enricher.OcrWarnings;
 import org.apache.tika.parser.enricher.TextRecognizer;
-import org.apache.tika.sax.BodyContentHandler;
-import org.apache.tika.sax.EmbeddedContentHandler;
-import org.apache.tika.sax.TeeContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
 
 /**
@@ -285,8 +282,8 @@ public abstract class AbstractVLMParser implements Parser, Initializable, Closea
         metadata.set(VLM_MODEL, config.getModel());
         checkOutput(parseContext, metadata, responseText);
 
-        ContentHandler baseHandler = getContentHandler(
-                config.isInlineContent(), handler, metadata, parseContext);
+        ContentHandler baseHandler =
+                config.getInlineImageText().route(handler, metadata, parseContext);
         XHTMLContentHandler xhtml = new XHTMLContentHandler(baseHandler, metadata, parseContext);
         xhtml.startDocument();
         writeOutput(xhtml, responseText);
@@ -384,27 +381,6 @@ public abstract class AbstractVLMParser implements Parser, Initializable, Closea
             }
         }
         return "image/png";
-    }
-
-    private ContentHandler getContentHandler(boolean isInlineContent, ContentHandler handler,
-                                             Metadata metadata, ParseContext parseContext) {
-        if (!isInlineContent) {
-            return handler;
-        }
-        ParentContentHandler parentContentHandler =
-                parseContext.get(ParentContentHandler.class);
-        if (parentContentHandler == null) {
-            return handler;
-        }
-        String embeddedType = metadata.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
-        if (!TikaCoreProperties.EmbeddedResourceType.INLINE.name().equals(embeddedType)) {
-            return handler;
-        }
-        return new TeeContentHandler(
-                new EmbeddedContentHandler(
-                        new BodyContentHandler(
-                                parentContentHandler.getContentHandler())),
-                handler);
     }
 
     private void writeOutput(XHTMLContentHandler xhtml, String text) throws SAXException {
@@ -564,10 +540,16 @@ public abstract class AbstractVLMParser implements Parser, Initializable, Closea
         defaultConfig.setApiKey(apiKey);
     }
 
-    public boolean isInlineContent() {
-        return defaultConfig.isInlineContent();
+    public InlineImageText getInlineImageText() {
+        return defaultConfig.getInlineImageText();
     }
 
+    public void setInlineImageText(InlineImageText inlineImageText) {
+        defaultConfig.setInlineImageText(inlineImageText);
+    }
+
+    /** @deprecated since 4.3.0; use {@link #setInlineImageText(InlineImageText)}. */
+    @Deprecated
     public void setInlineContent(boolean inlineContent) {
         defaultConfig.setInlineContent(inlineContent);
     }

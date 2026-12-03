@@ -20,6 +20,7 @@ import java.io.Serializable;
 
 import org.apache.tika.config.OperatorOnly;
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.extractor.InlineImageText;
 
 /**
  * Configuration for {@link AbstractVLMParser} and its subclasses.
@@ -87,13 +88,8 @@ public class VLMOCRConfig implements Serializable {
     /** Optional API key for authenticated endpoints. Empty means no auth. */
     private String apiKey = "";
 
-    /**
-     * If {@code true}, when this parser is used on an inline image (embedded
-     * resource type {@code INLINE}), the OCR text is written into the parent
-     * document's content stream as well as the embedded handler. This mirrors
-     * the behaviour of {@code TesseractOCRParser}'s inline-content mode.
-     */
-    private boolean inlineContent = true;
+    /** Where the text of an inline image goes. */
+    private InlineImageText inlineImageText = InlineImageText.PARENT;
 
     /** Whether to skip VLM OCR entirely (runtime kill-switch). */
     private boolean skipOcr = false;
@@ -223,12 +219,22 @@ public class VLMOCRConfig implements Serializable {
         this.apiKey = apiKey;
     }
 
-    public boolean isInlineContent() {
-        return inlineContent;
+    public InlineImageText getInlineImageText() {
+        return inlineImageText;
     }
 
+    public void setInlineImageText(InlineImageText inlineImageText) {
+        this.inlineImageText = inlineImageText == null ? InlineImageText.PARENT : inlineImageText;
+    }
+
+    /**
+     * @deprecated since 4.3.0; use {@link #setInlineImageText(InlineImageText)}.
+     * {@code true} is {@link InlineImageText#BOTH}, {@code false} is
+     * {@link InlineImageText#IMAGE}.
+     */
+    @Deprecated
     public void setInlineContent(boolean inlineContent) {
-        this.inlineContent = inlineContent;
+        this.inlineImageText = inlineContent ? InlineImageText.BOTH : InlineImageText.IMAGE;
     }
 
     public boolean isSkipOcr() {
