@@ -145,6 +145,38 @@ test_docker_image_uat() {
   report_uat "$image" "$container_name" $?
 }
 
+# User JAVA_TOOL_OPTIONS reach the forked workers (TIKA-5092): emptied, Java 24's XML limits
+# stop the parse loudly (422); the image's value plus a tighter depth keeps the rest restored.
+test_docker_image_xml_overrides() {
+  image=$image_name:$1
+  container_name="$1-xml-overrides"
+  local dir esc deep restored
+  dir=$(mktemp -d)
+  esc="$dir/esc.xml"; deep="$dir/deep.xml"
+  { printf '<?xml version="1.0" encoding="UTF-8"?><r>'; head -c 150000 /dev/zero | tr '\0' 'x' | sed 's/x/a\&lt;/g'
+    printf 'END_OF_XML</r>'; } > "$esc"
+  { printf '<?xml version="1.0" encoding="UTF-8"?>'; for i in $(seq 1 150); do printf '<d>'; done
+    printf 'END_OF_XML'; for i in $(seq 1 150); do printf '</d>'; done; } > "$deep"
+  restored=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" | sed -n 's/^JAVA_TOOL_OPTIONS=//p')
+  [[ "$restored" == *jdk.xml.maxElementDepth=0* ]] || die "$image: JAVA_TOOL_OPTIONS lacks the jdk.xml flags: $restored"
+  # <JAVA_TOOL_OPTIONS> <expected esc code> <expected deep code>
+  for scenario in "|422|422" "$restored -Djdk.xml.maxElementDepth=50|200|422"; do
+    IFS='|' read -r opts want_esc want_deep <<< "$scenario"
+    docker run -d --name "$container_name" -p 127.0.0.1:9998:9998 -e "JAVA_TOOL_OPTIONS=$opts" "$image" \
+      || die "couldn't start $image"
+    wait_for_version || { stop_test_container "$container_name"; die "$image did not start"; }
+    got_esc=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -T "$esc" -H 'Content-Type: application/xml' http://localhost:9998/tika/text)
+    got_deep=$(curl -s -o /dev/null -w '%{http_code}' -X PUT -T "$deep" -H 'Content-Type: application/xml' http://localhost:9998/tika/text)
+    stop_test_container "$container_name"
+    if [[ "$got_esc" != "$want_esc" || "$got_deep" != "$want_deep" ]]; then
+      rm -rf "$dir"
+      die "$image JAVA_TOOL_OPTIONS='${opts:0:40}...': escaped $got_esc (want $want_esc), nested $got_deep (want $want_deep)"
+    fi
+  done
+  rm -rf "$dir"
+  echo "$(tput setaf 2)Image: $image - XML limit overrides passed$(tput sgr0)"
+}
+
 # Whether the image's HTTP client retries a 429 (TIKA-4912): the images carry no unzip, so the
 # jar is copied out of a stopped container and inspected on the host.
 image_client_retries() {
@@ -249,6 +281,8 @@ case "$subcommand" in
     test_docker_image_uat "${tika_docker_version}-full" "$uat_script" 1
     test_docker_image_uat_inference ${tika_docker_version} "$uat_script"
     test_docker_image_uat_inference "${tika_docker_version}-full" "$uat_script" 1
+    test_docker_image_xml_overrides "${tika_docker_version}"
+    test_docker_image_xml_overrides "${tika_docker_version}-full"
     ;;
 
   test-uat-snapshot)
@@ -277,6 +311,8 @@ case "$subcommand" in
     test_docker_image_uat "${tika_docker_version}-full" "$uat_script" 1
     test_docker_image_uat_inference "${tika_docker_version}" "$uat_script"
     test_docker_image_uat_inference "${tika_docker_version}-full" "$uat_script" 1
+    test_docker_image_xml_overrides "${tika_docker_version}"
+    test_docker_image_xml_overrides "${tika_docker_version}-full"
     ;;
 
   publish)

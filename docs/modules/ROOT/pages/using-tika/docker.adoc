@@ -136,18 +136,27 @@ See xref:using-tika/server/index.adoc#_configuration[Configuration] for the fiel
 
 Pass JVM options with `JAVA_TOOL_OPTIONS`; the JVMs that tika-server forks inherit it.
 
-The images set it already, to restore two XML parser limits that Java 24 tightened (see
+The images set it already, to restore the seven XML parser limits that Java 24 tightened (see
 xref:configuration/xml-parser-limits.adoc[XML Parser Limits]):
 
 ----
-JAVA_TOOL_OPTIONS=-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000
+JAVA_TOOL_OPTIONS=-Djdk.xml.entityExpansionLimit=64000 -Djdk.xml.elementAttributeLimit=10000 -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -Djdk.xml.maxElementDepth=0 -Djdk.xml.entityReplacementLimit=3000000 -Djdk.xml.maxParameterEntitySizeLimit=1000000
 ----
 
-Setting `JAVA_TOOL_OPTIONS` yourself replaces that value, so include those two flags in yours:
+Setting `JAVA_TOOL_OPTIONS` yourself replaces that value, so include those flags in yours.
+Without them, documents that hit a Java 24 limit fail with an `XMLParserLimitException`:
 
 [source,bash]
 ----
-docker run -e JAVA_TOOL_OPTIONS="-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -Dyour.option=..." ...
+docker run -e JAVA_TOOL_OPTIONS="-Djdk.xml.entityExpansionLimit=64000 -Djdk.xml.elementAttributeLimit=10000 -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -Djdk.xml.maxElementDepth=0 -Djdk.xml.entityReplacementLimit=3000000 -Djdk.xml.maxParameterEntitySizeLimit=1000000 -Dyour.option=..." ...
+----
+
+To change one XML limit, append it after the image's flags; when a flag appears twice, the last
+one wins. For example, to cap element depth at 500 and keep the rest:
+
+[source,bash]
+----
+docker run -e JAVA_TOOL_OPTIONS="-Djdk.xml.entityExpansionLimit=64000 -Djdk.xml.elementAttributeLimit=10000 -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -Djdk.xml.maxElementDepth=0 -Djdk.xml.entityReplacementLimit=3000000 -Djdk.xml.maxParameterEntitySizeLimit=1000000 -Djdk.xml.maxElementDepth=500" ...
 ----
 
 Each JVM prints a `Picked up JAVA_TOOL_OPTIONS: ...` line to stderr when it starts; that is the

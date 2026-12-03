@@ -211,7 +211,8 @@ java -Djdk.tls.server.cipherSuites=TLS_AES_256_GCM_SHA384,TLS_AES_128_GCM_SHA256
   -jar tika-server-standard.jar -c tika-config.json
 ----
 
-In a container, put the flags in `JAVA_TOOL_OPTIONS`. The `jdk.tls.server.*` properties apply
+In a container, put the flags in `JAVA_TOOL_OPTIONS`, after the XML parser flags the Tika images
+already set there (see xref:using-tika/docker.adoc#_java_options[Docker]). The `jdk.tls.server.*` properties apply
 only where Java is the TLS server, so outbound HTTPS from fetchers and parsers is unaffected. The
 reverse does not hold: `jdk.tls.client.protocols` restricts the server too, since Jetty starts
 from the JVM's client-side protocol defaults, so the server offers only protocols both properties

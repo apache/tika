@@ -196,19 +196,27 @@ else
 fi
 rm -f "$CORRUPT"
 
-# --- XML limits (TIKA-5092): the docker images restore the Java 17-23 entity size limits for
-# the forked workers too; 150,000 escaped characters must come back in full. A server started
-# without those flags on Java 24+ stops at the limit, so this is a skip unless required. ---
+# --- XML limits (TIKA-5092): the docker images restore the Java 17-23 XML parser limits for
+# the forked workers too; documents over the Java 24 limits must come back in full. A server
+# started without those flags on Java 24+ stops at the limit, so these skip unless required. ---
+# check_xml_read <id> <label> <file>
+check_xml_read() {
+  local text
+  text=$(curl -s -X PUT -T "$3" -H 'Content-Type: application/xml' "$BASE/tika/text")
+  if printf '%s' "$text" | grep -qF 'END_OF_XML'; then
+    ok "$1 PUT /tika/text, $2, read to the end"
+  elif [[ -n "${TIKA_UAT_REQUIRE_XML_LIMITS:-}" ]]; then
+    bad "$1 PUT /tika/text, $2" "text ending in END_OF_XML" "$(printf '%s' "$text" | tail -c 200)"
+  else
+    skip "$1 $2: stopped by the JVM's XML limits (Java 24+ without -Djdk.xml flags)"
+  fi
+}
 BIGXML=$(mktemp)
 { printf '<?xml version="1.0" encoding="UTF-8"?><r>'; head -c 150000 /dev/zero | tr '\0' 'x' | sed 's/x/a\&lt;/g'; printf 'END_OF_XML</r>'; } > "$BIGXML"
-XMLTEXT=$(curl -s -X PUT -T "$BIGXML" -H 'Content-Type: application/xml' "$BASE/tika/text")
-if printf '%s' "$XMLTEXT" | grep -qF 'END_OF_XML'; then
-  ok "T40 PUT /tika/text, 150,000 escaped characters, read to the end"
-elif [[ -n "${TIKA_UAT_REQUIRE_XML_LIMITS:-}" ]]; then
-  bad "T40 PUT /tika/text, 150,000 escaped characters" "text ending in END_OF_XML" "$(printf '%s' "$XMLTEXT" | tail -c 200)"
-else
-  skip "T40 150,000 escaped characters: stopped by the JVM's XML limits (Java 24+ without -Djdk.xml flags)"
-fi
+check_xml_read T19 "150,000 escaped characters" "$BIGXML"
+{ printf '<?xml version="1.0" encoding="UTF-8"?>'; for i in $(seq 1 150); do printf '<d>'; done
+  printf 'END_OF_XML'; for i in $(seq 1 150); do printf '</d>'; done; } > "$BIGXML"
+check_xml_read T23 "elements nested 150 deep" "$BIGXML"
 rm -f "$BIGXML"
 
 # --- XML attacks: with the limits above restored, entity expansion must still be stopped and
@@ -236,9 +244,9 @@ ATTACK=$(mktemp)
   printf ']><r>&l9;</r>'; } > "$ATTACK"
 put_xml "$ATTACK"
 if [[ "$CODE" != "000" && "$CODE" != "notxml" && "$SIZE" -lt 1000000 ]]; then
-  ok "T41 billion laughs stopped (HTTP $CODE, $SIZE bytes)"
+  ok "T20 billion laughs stopped (HTTP $CODE, $SIZE bytes)"
 else
-  bad "T41 billion laughs" "a response under 1 MB" "HTTP $CODE, $SIZE bytes"
+  bad "T20 billion laughs" "a response under 1 MB" "HTTP $CODE, $SIZE bytes"
 fi
 
 # 30,000 characters keeps the root element inside the detection window
@@ -246,9 +254,9 @@ fi
   printf '">]><r>'; for i in $(seq 1 10000); do printf '&e;'; done; printf '</r>'; } > "$ATTACK"
 put_xml "$ATTACK"
 if [[ "$CODE" != "000" && "$CODE" != "notxml" && "$SIZE" -le 60000000 ]]; then
-  ok "T42 one large entity referenced 10,000 times stopped (HTTP $CODE, $SIZE bytes)"
+  ok "T21 one large entity referenced 10,000 times stopped (HTTP $CODE, $SIZE bytes)"
 else
-  bad "T42 repeated large entity" "a response of at most 60,000,000 bytes" "HTTP $CODE, $SIZE bytes"
+  bad "T21 repeated large entity" "a response of at most 60,000,000 bytes" "HTTP $CODE, $SIZE bytes"
 fi
 
 for xxe in \
@@ -258,9 +266,9 @@ for xxe in \
   printf '%s%s' "$XMLDECL" "$xxe" > "$ATTACK"
   put_xml "$ATTACK"
   if [[ "$CODE" != "000" && "$CODE" != "notxml" ]] && ! printf '%s' "$BODY" | grep -qE 'root:|nologin'; then
-    ok "T43 external entity not read: ${xxe:0:40}..."
+    ok "T22 external entity not read: ${xxe:0:40}..."
   else
-    bad "T43 external entity read: ${xxe:0:40}..." "no /etc/passwd content" "HTTP $CODE $BODY"
+    bad "T22 external entity read: ${xxe:0:40}..." "no /etc/passwd content" "HTTP $CODE $BODY"
   fi
 done
 rm -f "$ATTACK"

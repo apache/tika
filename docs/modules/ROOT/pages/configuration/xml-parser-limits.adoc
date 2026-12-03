@@ -44,12 +44,13 @@ Java 24 tightened seven defaults
 |`jdk.xml.maxParameterEntitySizeLimit` |1,000,000 |15,000 |
 |===
 
-Two of these catch ordinary documents. The JDK counts every built-in entity reference in a
-document (`+&lt;+`, `+&gt;+`, `+&amp;+`, `+&quot;+`, `+&apos;+`) against
-`maxGeneralEntitySizeLimit` and `totalEntitySizeLimit`, summed over the whole document. A
-spreadsheet whose formulas or cells hold more than 100,000 escaped characters stops partway. In a
-regression run over 1.2 million files on Java 25, 267 files hit this, most of them large ODS and
-xlsx spreadsheets.
+These catch ordinary documents. The JDK counts every built-in entity reference in a document
+(`+&lt;+`, `+&gt;+`, `+&amp;+`, `+&quot;+`, `+&apos;+`) against `maxGeneralEntitySizeLimit`
+and `totalEntitySizeLimit`, summed over the whole document, so a spreadsheet whose formulas or
+cells hold more than 100,000 escaped characters stops partway. In a regression run over 1.2
+million files on Java 25, about 290 files hit a limit: 275 of them on entity size (mostly large
+ODS and xlsx spreadsheets), and the rest on element depth (ODF documents nested more than 100
+deep), entity expansions or attributes per element.
 
 == What you see
 
@@ -76,25 +77,31 @@ Tika then treats a limit like any other XML error.
 
 == Restoring the Java 17–23 behaviour
 
-The Tika Docker images already do this. Elsewhere, these two flags put the entity size limits back to their Java 17–23 values:
+The Tika Docker images already do this. Elsewhere, these flags put all seven limits back to
+their Java 17–23 values (shown one per line; on a command line they are separated by spaces):
 
 ----
--Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000
+-Djdk.xml.entityExpansionLimit=64000
+-Djdk.xml.elementAttributeLimit=10000
+-Djdk.xml.maxGeneralEntitySizeLimit=0
+-Djdk.xml.totalEntitySizeLimit=50000000
+-Djdk.xml.maxElementDepth=0
+-Djdk.xml.entityReplacementLimit=3000000
+-Djdk.xml.maxParameterEntitySizeLimit=1000000
 ----
 
 They are safe in the sense that matters: entity expansion attacks are still stopped. Billion
-laughs (entities nested inside entities) is stopped by `entityExpansionLimit`, which the flags
-leave alone. A single large entity referenced thousands of times is stopped by
-`totalEntitySizeLimit` at 50 million characters, or sooner by `entityReplacementLimit` on Java
-24 and later. Tika's test suite checks both in a JVM started with exactly these flags
+laughs (entities nested inside entities) is stopped by `entityExpansionLimit` at 64,000
+expansions. A single large entity referenced thousands of times is stopped by
+`totalEntitySizeLimit` at 50 million characters. Tika's test suite checks both, and that ordinary documents
+over the Java 24 limits parse in full, in a JVM started with exactly these flags
 (`JdkXmlLimitFlagsTest`).
 
 Do not set `totalEntitySizeLimit` to `0`. On Java 17 to 23 a 215 KB file that references one
 200,000-character entity 5,000 times then produces 384 million characters before
 `entityReplacementLimit` stops it; with `50000000` it stops at 50 million.
 
-If a document hits one of the other limits, raise that property the same way. The Java 17–23
-values in the table above are a reasonable ceiling.
+To keep a Java 24 default, leave its flag out.
 
 == Where to put the flags
 
@@ -103,7 +110,7 @@ values in the table above are a reasonable ceiling.
 |How you run Tika |Where the flags go
 
 |`tika-app` or your own Java application
-|On the `java` command line: `java -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000 -jar tika-app.jar ...`
+|On the `java` command line, before `-jar`: `java -Djdk.xml.entityExpansionLimit=64000 ... -jar tika-app.jar ...`
 
 |tika-server, tika-grpc, Pipes, `PipesForkParser`
 |Parsing happens in forked JVMs, which do not inherit the parent's `-D` flags. Put them in
@@ -111,10 +118,11 @@ xref:pipes/configuration.adoc[`pipes.forkedJvmArgs`], or in `JAVA_TOOL_OPTIONS` 
 
 |The Docker images (tika-server, tika-grpc)
 |Nothing to do: the images set the flags in `JAVA_TOOL_OPTIONS`. If you set `JAVA_TOOL_OPTIONS`
-yourself, include them (see xref:using-tika/docker.adoc[Docker]).
+yourself, include them, and append any limit you want to change: the last copy of a flag wins
+(see xref:using-tika/docker.adoc#_java_options[Docker]).
 
 |Anywhere else you control the environment
-|`JAVA_TOOL_OPTIONS="-Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=50000000"`.
+|`JAVA_TOOL_OPTIONS="-Djdk.xml.entityExpansionLimit=64000 ..."` with all seven flags.
 The forked JVMs inherit the environment, so this one setting covers the parent and every fork.
 |===
 

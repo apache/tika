@@ -40,9 +40,15 @@ import org.junit.jupiter.api.Test;
 public class JdkXmlLimitFlagsTest {
 
     // keep in step with docs/modules/ROOT/pages/configuration/xml-parser-limits.adoc
+    // the Java 17-23 values of every limit Java 24 changed
     static final List<String> RECOMMENDED_FLAGS = List.of(
+            "-Djdk.xml.entityExpansionLimit=64000",
+            "-Djdk.xml.elementAttributeLimit=10000",
             "-Djdk.xml.maxGeneralEntitySizeLimit=0",
-            "-Djdk.xml.totalEntitySizeLimit=50000000");
+            "-Djdk.xml.totalEntitySizeLimit=50000000",
+            "-Djdk.xml.maxElementDepth=0",
+            "-Djdk.xml.entityReplacementLimit=3000000",
+            "-Djdk.xml.maxParameterEntitySizeLimit=1000000");
 
     static final Map<String, String> CASES = new LinkedHashMap<>();
 
@@ -50,6 +56,14 @@ public class JdkXmlLimitFlagsTest {
         // a large spreadsheet: many escaped characters, no DTD
         CASES.put("builtins", "<r a=\"" + "x&quot;".repeat(150_000) + "\">" +
                 "y&lt;".repeat(150_000) + "</r>");
+        CASES.put("deepNesting", "<r>".repeat(150) + "z" + "</r>".repeat(150));
+        StringBuilder attrs = new StringBuilder("<r");
+        for (int i = 0; i < 300; i++) {
+            attrs.append(" a").append(i).append("=\"v\"");
+        }
+        CASES.put("manyAttributes", attrs + "/>");
+        CASES.put("smallEntityOften", "<!DOCTYPE r [<!ENTITY n \"&#160;\">]><r>" +
+                "w&n;".repeat(3_000) + "</r>");
         StringBuilder laughs = new StringBuilder("<!DOCTYPE r [<!ENTITY l0 \"lol\">");
         for (int i = 1; i <= 9; i++) {
             laughs.append("<!ENTITY l").append(i).append(" \"")
@@ -64,6 +78,9 @@ public class JdkXmlLimitFlagsTest {
                 "\">]><r>" + "&e;".repeat(5_000) + "</r>");
     }
 
+    // each hits a Java 24+ default limit
+    static final String[] ORDINARY = {"builtins", "deepNesting", "manyAttributes", "smallEntityOften"};
+
     static final String[] ATTACKS = {"billionLaughs", "billionLaughsInAttribute", "repeatedLargeEntity"};
 
     // what a document can produce before the parser stops it
@@ -73,7 +90,9 @@ public class JdkXmlLimitFlagsTest {
     public void testRecommendedFlags() throws Exception {
         Map<String, String[]> results = probe(RECOMMENDED_FLAGS);
         for (String api : new String[]{"SAX", "DOM"}) {
-            assertEquals("OK", results.get("builtins\t" + api)[0], api);
+            for (String doc : ORDINARY) {
+                assertEquals("OK", results.get(doc + "\t" + api)[0], doc + " " + api);
+            }
             for (String attack : ATTACKS) {
                 assertAttackStopped(results, attack, api);
             }
@@ -85,7 +104,13 @@ public class JdkXmlLimitFlagsTest {
         Map<String, String[]> results = probe(List.of());
         boolean java24OrLater = Runtime.version().feature() >= 24;
         for (String api : new String[]{"SAX", "DOM"}) {
-            assertEquals(java24OrLater ? "LIMIT" : "OK", results.get("builtins\t" + api)[0], api);
+            for (String doc : ORDINARY) {
+                // DOM leaves entity references unexpanded, so expansions are not counted
+                boolean limited = java24OrLater &&
+                        !(api.equals("DOM") && doc.equals("smallEntityOften"));
+                assertEquals(limited ? "LIMIT" : "OK", results.get(doc + "\t" + api)[0],
+                        doc + " " + api);
+            }
             for (String attack : ATTACKS) {
                 assertAttackStopped(results, attack, api);
             }
