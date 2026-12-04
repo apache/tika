@@ -584,8 +584,9 @@ Release 4.3.0 - ???
      then falls back to the text parser and detection is not affected.
      Detection does not depend on the encoding, and the encoding detectors still
      pick it, so JSON in a legacy encoding is covered. A .json file that is not JSON
-     still goes to the text parser. One that breaks after the first 8 KB keeps its
-     text up to that point and fails with an exception (TIKA-5067).
+     still goes to the text parser. One that breaks after the first 8 KB (cut off, or
+     a bad line in JSON Lines) keeps its text up to that point, writes the rest as
+     plain text and records a warning in tk:exception:warn (TIKA-5067).
 
    * Detect Python scripts with /usr/bin/env python shebangs as text/x-python
      instead of application/x-sh (TIKA-4408).

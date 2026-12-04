@@ -17,7 +17,6 @@
 package org.apache.tika.parser.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -32,9 +31,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.config.ExceptionReporting;
 import org.apache.tika.config.loader.TikaLoader;
 import org.apache.tika.detect.json.JsonSniffer;
-import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
@@ -186,24 +185,69 @@ public class JsonParserTest extends TikaTest {
         assertEquals("last: kept", paragraphs.get(paragraphs.size() - 1));
     }
 
-    // content before the damage is kept; the failure is reported
-    @ParameterizedTest
-    @ValueSource(strings = {"\"last\": tru", "\"last\": 1} trailing prose", "\"last\" 1}"})
-    public void testDamagePastThePrefix(String damage) throws Exception {
-        StringBuilder sb = new StringBuilder("{\"first\": \"kept\",\n");
+    private static String padding(String prefix) {
+        StringBuilder sb = new StringBuilder(prefix);
         for (int i = 0; sb.length() < 2 * JsonSniffer.PREFIX_LENGTH; i++) {
             sb.append("\"k").append(i).append("\": \"v").append(i).append("\",\n");
         }
-        sb.append(damage);
-        ToTextContentHandler text = new ToTextContentHandler();
-        Metadata metadata = new Metadata();
-        try (TikaInputStream tis =
-                     TikaInputStream.get(sb.toString().getBytes(StandardCharsets.UTF_8))) {
-            assertThrows(TikaException.class,
-                    () -> AUTO_DETECT_PARSER.parse(tis, text, metadata, new ParseContext()));
+        return sb.toString();
+    }
+
+    // the text before the damage is parsed, the rest is kept as text, and a warning is recorded
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "\"last\": tru|\"last\": tru",
+            "\"last\": 1} trailing prose|trailing prose",
+            "\"last\" 1}|\"last\" 1}",
+            "\"src\": [\"function truncated() { return|\"function truncated() { return",
+    })
+    public void testDamagePastThePrefix(String damage, String tail) throws Exception {
+        XMLResult r = parse(padding("{\"first\": \"kept\",\n") + damage, null);
+        List<String> paragraphs = paragraphs(r);
+        assertEquals("first: kept", paragraphs.get(0));
+        assertContains("k100: v100", paragraphs);
+        String last = paragraphs.get(paragraphs.size() - 1);
+        assertContains(tail, last);
+        assertNotContained("v100", last);
+        assertContainsCount(tail, String.join("\n", paragraphs), 1);
+        assertContains("Malformed JSON at character",
+                r.metadata.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+    }
+
+    @Test
+    public void testBadLineInJsonLinesKeepsLaterLines() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; sb.length() < 2 * JsonSniffer.PREFIX_LENGTH; i++) {
+            sb.append("{\"line\": ").append(i).append("}\n");
         }
-        assertContains("first: kept", text.toString());
-        assertContains("k100: v100", text.toString());
+        sb.append("2026-12-04 not json at all\n{\"after\": \"kept\"}\n{\"also\": 2}\n");
+        XMLResult r = parse(sb.toString(), "app.jsonl");
+        assertEquals("application/x-ndjson", baseType(r));
+        List<String> paragraphs = paragraphs(r);
+        assertEquals("line: 0", paragraphs.get(0));
+        String rest = paragraphs.get(paragraphs.size() - 1);
+        assertContains("not json at all", rest);
+        assertContains("{\"after\": \"kept\"}\n{\"also\": 2}", rest);
+        assertEquals(1, r.metadata.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING).length);
+    }
+
+    @Test
+    public void testWarningRedactsDocumentContent() throws Exception {
+        String doc = padding("{") + "\"secret\": undefinedtoken}";
+        for (ExceptionReporting.Level level : ExceptionReporting.Level.values()) {
+            ParseContext context = new ParseContext();
+            context.set(ExceptionReporting.class, new ExceptionReporting(level, 1000));
+            Metadata metadata = new Metadata();
+            ToTextContentHandler text = new ToTextContentHandler();
+            try (TikaInputStream tis =
+                         TikaInputStream.get(doc.getBytes(StandardCharsets.UTF_8))) {
+                new JsonParser().parse(tis, text, metadata, context);
+            }
+            String warning = metadata.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
+            assertEquals(level == ExceptionReporting.Level.FULL,
+                    warning.contains("undefinedtoken"), level + ": " + warning);
+            assertContains("\"secret\": undefinedtoken}", text.toString());
+        }
     }
 
     @Test
