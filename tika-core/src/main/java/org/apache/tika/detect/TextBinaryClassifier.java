@@ -293,15 +293,73 @@ public final class TextBinaryClassifier {
     }
 
     /**
-     * @return true if the bytes are printable ASCII or the model reads them as text; false for
-     *         binary or input under {@link #MIN_LENGTH}
+     * @return true if the bytes are printable ASCII, printable UTF-8, or the model reads them as
+     *         text; false for binary or input under {@link #MIN_LENGTH}
      */
     public static boolean isText(byte[] data) {
         if (data.length < MIN_LENGTH) {
             return false;
         }
         // printable ASCII only: text by definition (the trainer dropped such binary windows)
-        return isPrintableAscii(data) || probability(data) >= THRESHOLD;
+        // well-formed UTF-8: the model is unsure of short CJK, Thai and Greek, and binary does not pass
+        return isPrintableAscii(data) || isPrintableUtf8(data) || probability(data) >= THRESHOLD;
+    }
+
+    /**
+     * Strict UTF-8 (no overlong forms, surrogates or code points past U+10FFFF) with no control
+     * characters but tab, LF, FF and CR. A sequence cut off by the end of the data is accepted.
+     */
+    static boolean isPrintableUtf8(byte[] data) {
+        int n = data.length;
+        int i = 0;
+        while (i < n) {
+            int c = data[i] & 0xFF;
+            if (c < 0x80) {
+                if (c == 0x7F || (c < 0x20 && c != 9 && c != 10 && c != 12 && c != 13)) {
+                    return false;
+                }
+                i++;
+                continue;
+            }
+            int len;
+            int lo = 0x80;
+            int hi = 0xBF;
+            if (c >= 0xC2 && c <= 0xDF) {
+                len = 2;
+                if (c == 0xC2) {
+                    lo = 0xA0; // U+0080..U+009F are C1 controls
+                }
+            } else if (c >= 0xE0 && c <= 0xEF) {
+                len = 3;
+                if (c == 0xE0) {
+                    lo = 0xA0;
+                } else if (c == 0xED) {
+                    hi = 0x9F;
+                }
+            } else if (c >= 0xF0 && c <= 0xF4) {
+                len = 4;
+                if (c == 0xF0) {
+                    lo = 0x90;
+                } else if (c == 0xF4) {
+                    hi = 0x8F;
+                }
+            } else {
+                return false;
+            }
+            for (int k = 1; k < len; k++) {
+                if (i + k == n) {
+                    return true;
+                }
+                int t = data[i + k] & 0xFF;
+                if (t < lo || t > hi) {
+                    return false;
+                }
+                lo = 0x80;
+                hi = 0xBF;
+            }
+            i += len;
+        }
+        return true;
     }
 
     private static boolean isPrintableAscii(byte[] data) {

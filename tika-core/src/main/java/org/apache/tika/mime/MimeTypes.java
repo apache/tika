@@ -445,7 +445,7 @@ public final class MimeTypes implements Detector, Serializable {
             return data;
         }
         for (int i = 0; i < end; i++) {
-            if (data[i] == '\n') {
+            if (data[i] == '\n' || data[i] == '\r') {
                 return Arrays.copyOf(data, end);
             }
         }

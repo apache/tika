@@ -135,6 +135,54 @@ public class TextBinaryClassifierTest {
     }
 
     @Test
+    public void shortUtf8IsText() throws Exception {
+        // one-line messages the model alone scores binary; 4.2.0 read them as text
+        String[] lines = {"На решение задачи участникам будет отведено два дня",
+                "对不起，系统出现故障，请联系管理员", "Nie można ocenić komentarza",
+                "システムエラーが発生しました。管理者に連絡してください。",
+                "ขออภัย ระบบเกิดข้อผิดพลาด กรุณาติดต่อผู้ดูแลระบบ",
+                "Η απόφαση θα ανακοινωθεί την επόμενη εβδομάδα"};
+        MimeTypes types = MimeTypes.getDefaultMimeTypes();
+        int modelSaysBinary = 0;
+        for (String line : lines) {
+            byte[] bytes = line.getBytes(UTF_8);
+            if (TextBinaryClassifier.probability(bytes) < TextBinaryClassifier.THRESHOLD) {
+                modelSaysBinary++;
+            }
+            assertText(bytes);
+            assertEquals(MediaType.TEXT_PLAIN, detect(types, bytes), line);
+        }
+        assertTrue(modelSaysBinary >= 3, "the shortcut, not the model, carries these: " + modelSaysBinary);
+        // a prefix that ends inside a character
+        byte[] chinese = CHINESE.getBytes(UTF_8);
+        assertTrue(TextBinaryClassifier.isPrintableUtf8(Arrays.copyOf(chinese, 17)));
+    }
+
+    @Test
+    public void malformedUtf8IsNotShortcut() {
+        byte[] ok = "对不起，系统出现故障，请联系管理员".getBytes(UTF_8);
+        assertTrue(TextBinaryClassifier.isPrintableUtf8(ok));
+        int[][] bad = {{0xC0, 0x80}, {0xC1, 0xBF}, {0xE0, 0x80, 0x80}, {0xED, 0xA0, 0x80},
+                {0xF0, 0x80, 0x80, 0x80}, {0xF4, 0x90, 0x80, 0x80}, {0xF5, 0x80, 0x80, 0x80}, {0x80},
+                {0xE4, 0x41}, {0xC2, 0x85}, {0x00}, {0x01}, {0x1B}, {0x7F}, {0xFF}};
+        for (int[] seq : bad) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            bos.write(ok, 0, 18);
+            for (int b : seq) {
+                bos.write(b);
+            }
+            bos.write(ok, 18, ok.length - 18);
+            assertFalse(TextBinaryClassifier.isPrintableUtf8(bos.toByteArray()), Arrays.toString(seq));
+        }
+        Random random = new Random(20261204);
+        for (int i = 0; i < 10_000; i++) {
+            byte[] noise = new byte[16 + random.nextInt(48)];
+            random.nextBytes(noise);
+            assertFalse(TextBinaryClassifier.isPrintableUtf8(noise));
+        }
+    }
+
+    @Test
     public void shortInputIsNotClassified() {
         assertFalse(TextBinaryClassifier.isText("fifteen bytes!!".getBytes(US_ASCII)));
     }
@@ -146,6 +194,9 @@ public class TextBinaryClassifierTest {
         assertEquals(MediaType.TEXT_PLAIN, detect(types, russian));
         byte[] fill = repeat(new byte[] {(byte) 0xC7, (byte) 0xC7, (byte) 0xC7, (byte) 0xC7, '\n'}, 60);
         assertEquals(MediaType.OCTET_STREAM, detect(types, fill));
+        // CR-only lines (old Mac) before a NUL-padded tail: the tail is dropped, as with LF
+        byte[] crLines = "ORIGX1      1.000000  0.000000  0.000000        0.00000\r".repeat(8).getBytes(US_ASCII);
+        assertEquals(MediaType.TEXT_PLAIN, detect(types, Arrays.copyOf(crLines, crLines.length + 279)));
         // 15 bytes stay on the control-byte check
         assertEquals(MediaType.TEXT_PLAIN, detect(types, "fifteen bytes!!".getBytes(US_ASCII)));
         assertEquals(MediaType.OCTET_STREAM, detect(types, new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}));
