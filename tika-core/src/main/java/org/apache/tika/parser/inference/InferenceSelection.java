@@ -25,8 +25,9 @@ import org.apache.tika.annotation.TikaComponent;
 /**
  * Per-request choice among the configured bindings, under {@code "inference"} in
  * {@code parse-context}: {@code enabled: false} runs none; {@code bindings} names the ones
- * that run, every enabled binding when absent. Names only, so it is wire-safe; a name not
- * in the configured list fails the request.
+ * that run, every enabled binding when absent; a named binding runs even if it is configured
+ * with {@code enabled: false}. Names only, so it is wire-safe; a name not in the configured
+ * list fails the request.
  */
 @TikaComponent(name = "inference", spi = false)
 public class InferenceSelection implements Serializable {

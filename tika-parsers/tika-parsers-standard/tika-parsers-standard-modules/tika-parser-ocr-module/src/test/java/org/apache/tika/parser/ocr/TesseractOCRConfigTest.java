@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 
 import org.apache.tika.TikaTest;
 import org.apache.tika.config.loader.TikaLoader;
+import org.apache.tika.extractor.InlineImageText;
 import org.apache.tika.parser.inference.EngineRegistry;
 
 public class TesseractOCRConfigTest extends TikaTest {
@@ -45,6 +46,7 @@ public class TesseractOCRConfigTest extends TikaTest {
         assertEquals("gray", config.getColorspace(), "Invalid default colorpsace value");
         assertEquals("triangle", config.getFilter(), "Invalid default filter value");
         assertEquals(200, config.getResize(), "Invalid default resize value");
+        assertEquals(InlineImageText.PARENT, config.getInlineImageText(), "Invalid default inlineImageText value");
         assertEquals(false, config.isApplyRotation(), "Invalid default applyRotation value");
     }
 

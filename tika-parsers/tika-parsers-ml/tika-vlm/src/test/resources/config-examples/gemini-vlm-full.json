@@ -8,7 +8,7 @@
         "maxTokens": 4096,
         "timeoutMillis": 300000,
         "apiKey": "your-gemini-api-key",
-        "inlineContent": true,
+        "inlineImageText": "PARENT",
         "skipOcr": false,
         "textRecognizer": true,
         "minFileSizeToOcr": 0,
