@@ -20,8 +20,8 @@
         // Directory holding the ImageMagick program (empty = on PATH). ImageMagick is
         // OPTIONAL -- used only when enableImagePreprocessing or applyRotation is true.
         "imageMagickPath": "",
-        // Write OCR output from embedded images inline into the parent document.
-        "inlineContent": false,
+        // Where an inline image's text goes in /rmeta and pipes output: PARENT, IMAGE or BOTH.
+        "inlineImageText": "PARENT",
         // Tesseract language(s); join multiple with '+', e.g. "eng+fra".
         "language": "eng",
         // Skip OCR for files larger than this many bytes.

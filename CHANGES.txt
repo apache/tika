@@ -2,6 +2,13 @@ Release 4.3.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * In /rmeta and tika-pipes output, the OCR text of an inline image (a picture in a
+     docx or pptx, say) is written into the content of the document that holds it, and
+     the image's own content is empty. TesseractOCRParser used to write it to the image
+     only, the VLM OCR parsers to both. The new inlineImageText (PARENT, IMAGE or BOTH)
+     on both replaces inlineContent, which is still read (true is BOTH, false is IMAGE);
+     isInlineContent() is gone (TIKA-5095).
+
    * A parse stopped by one of the JDK's XML parser limits fails with
      XMLParserLimitException (the cause of the usual TikaException; HTTP 422 from
      tika-server). docx, xlsx and pptx used to record a warning and return the text of
@@ -83,7 +90,7 @@ Release 4.3.0 - ???
 
    * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
      tk:chunks to a Qdrant collection as points, with one named vector per inference
-     binding, through the Qdrant REST API (TIKA-XXXX).
+     binding, through the Qdrant REST API (TIKA-5078).
 
    * New temp-limits setting: tika-pipes bounds the bytes a task holds at once in the
      temp files Tika itself writes (maxTempBytes, 50 GiB by default, -1 for none;

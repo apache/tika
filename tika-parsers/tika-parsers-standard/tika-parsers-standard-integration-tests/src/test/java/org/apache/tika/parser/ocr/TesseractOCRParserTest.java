@@ -38,6 +38,7 @@ import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.loader.TikaLoader;
 import org.apache.tika.config.loader.TikaObjectMapperFactory;
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.extractor.InlineImageText;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.PDF;
 import org.apache.tika.metadata.TIFF;
@@ -267,23 +268,66 @@ public class TesseractOCRParserTest extends TikaTest {
     }
 
     @Test
-    public void testInlining() throws Exception {
+    public void testInlineImageTextDefaultsToParent() throws Exception {
         assumeTrue(canRun(), "can run OCR");
+        //0 is main doc, 1 is embedded image, 2 is thumbnail
+        List<Metadata> metadataList = getRecursiveMetadata("testOCR.pptx", new ParseContext());
+        assertEquals(3, metadataList.size());
+        assertContains("This is some text", content(metadataList, 0));
+        assertContains("Happy New Year 2003", content(metadataList, 0));
+        assertNotContained("Happy New Year 2003", content(metadataList, 1));
+    }
+
+    @Test
+    public void testInlineImageTextBoth() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        List<Metadata> metadataList = inlineImageText(InlineImageText.BOTH);
+        assertContains("Happy New Year 2003", content(metadataList, 0));
+        assertContains("Happy New Year 2003", content(metadataList, 1));
+        assertNotContained("This is some text", content(metadataList, 1));
+    }
+
+    @Test
+    public void testInlineImageTextImage() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        List<Metadata> metadataList = inlineImageText(InlineImageText.IMAGE);
+        assertContains("This is some text", content(metadataList, 0));
+        assertNotContained("Happy New Year 2003", content(metadataList, 0));
+        assertContains("Happy New Year 2003", content(metadataList, 1));
+    }
+
+    @Test
+    public void testDeprecatedInlineContentJson() throws Exception {
+        ObjectMapper mapper = TikaObjectMapperFactory.getMapper();
+        assertEquals(InlineImageText.BOTH,
+                mapper.readValue("{\"inlineContent\": true}", TesseractOCRConfig.class)
+                        .getInlineImageText());
+        assertEquals(InlineImageText.IMAGE,
+                mapper.readValue("{\"inlineContent\": false}", TesseractOCRConfig.class)
+                        .getInlineImageText());
+        TesseractOCRConfig image = new TesseractOCRConfig();
+        image.setInlineImageText(InlineImageText.IMAGE);
+        String json = mapper.writeValueAsString(image);
+        assertNotContained("inlineContent", json);
+        assertEquals(InlineImageText.IMAGE,
+                mapper.readValue(json, TesseractOCRConfig.class).getInlineImageText());
+    }
+
+    private List<Metadata> inlineImageText(InlineImageText inlineImageText) throws Exception {
         TesseractOCRConfig config = new TesseractOCRConfig();
-        config.setInlineContent(true);
+        config.setInlineImageText(inlineImageText);
         ParseContext context = new ParseContext();
         context.set(TesseractOCRConfig.class, config);
         List<Metadata> metadataList = getRecursiveMetadata("testOCR.pptx", context);
-
-        //0 is main doc, 1 is embedded image, 2 is thumbnail
         assertEquals(3, metadataList.size());
-        assertContains("This is some text", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
-        assertNotContained("This is some text", metadataList.get(1).get(TikaCoreProperties.TIKA_CONTENT));
-        assertNotContained("This is some text", metadataList.get(2).get(TikaCoreProperties.TIKA_CONTENT));
-
-        assertContains("Happy New Year 2003", metadataList.get(0).get(TikaCoreProperties.TIKA_CONTENT));
-        assertContains("Happy New Year 2003", metadataList.get(1).get(TikaCoreProperties.TIKA_CONTENT));
+        return metadataList;
     }
+
+    private static String content(List<Metadata> metadataList, int i) {
+        String content = metadataList.get(i).get(TikaCoreProperties.TIKA_CONTENT);
+        return content == null ? "" : content;
+    }
+
     //TODO: add unit tests for jp2/jpx/ppm TIKA-2174
 
     @Test

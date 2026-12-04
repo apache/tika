@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 
 import org.apache.tika.config.OperatorOnly;
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.extractor.InlineImageText;
 import org.apache.tika.utils.StringUtils;
 
 /**
@@ -86,7 +87,7 @@ public class TesseractOCRConfig implements Serializable {
     private long timeoutMillis = 120_000;
     // See addOtherTesseractConfig.
     private HashMap<String, String> otherTesseractConfig = new HashMap<>();
-    private boolean inlineContent = false;
+    private InlineImageText inlineImageText = InlineImageText.PARENT;
     private boolean preloadLangs = false;
     private boolean inputNameOnStdin = true;
 
@@ -468,12 +469,22 @@ public class TesseractOCRConfig implements Serializable {
         return this.applyRotation;
     }
 
-    public void setInlineContent(boolean inlineContent) {
-        this.inlineContent = inlineContent;
+    public InlineImageText getInlineImageText() {
+        return inlineImageText;
     }
 
-    public boolean isInlineContent() {
-        return inlineContent;
+    public void setInlineImageText(InlineImageText inlineImageText) {
+        this.inlineImageText = inlineImageText == null ? InlineImageText.PARENT : inlineImageText;
+    }
+
+    /**
+     * @deprecated since 4.3.0; use {@link #setInlineImageText(InlineImageText)}.
+     * {@code true} is {@link InlineImageText#BOTH}, {@code false} is
+     * {@link InlineImageText#IMAGE}.
+     */
+    @Deprecated
+    public void setInlineContent(boolean inlineContent) {
+        this.inlineImageText = inlineContent ? InlineImageText.BOTH : InlineImageText.IMAGE;
     }
 
     public boolean isPreloadLangs() {

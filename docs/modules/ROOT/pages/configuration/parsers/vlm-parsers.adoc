@@ -229,11 +229,13 @@ xref:configuration/inference.adoc#concurrency[Hosted engines and concurrency].
 or query parameter). `${env:NAME}` reads it from the environment
 (xref:configuration/index.adoc#env[Secrets from the environment]).
 
-|`inlineContent`
-|`true`
-|When parsing inline images (embedded resource type `INLINE`), write OCR
-text into the parent document's content stream. Mirrors
-`TesseractOCRParser` inline behaviour.
+|`inlineImageText`
+|`PARENT`
+|Where the text of an inline image (embedded resource type `INLINE`) goes in
+`/rmeta` and pipes output: `PARENT` (the content of the document that holds the
+image), `IMAGE` (the image's own content) or `BOTH`. Same as
+`TesseractOCRParser`. The 4.2 `inlineContent` is still read: `true` is `BOTH`,
+`false` is `IMAGE`. Only an image the engine reads is recognized, and only then does its text move: a part marked `INLINE` that is not an `image/*` type keeps its own text. EMF and WMF pictures, which is what the preview of an embedded Office object usually is, are not recognized by any bundled engine. A raster preview is an inline picture like any other, so its recognized text lands in the parent next to the embedded object's own.
 
 |`skipOcr`
 |`false`
