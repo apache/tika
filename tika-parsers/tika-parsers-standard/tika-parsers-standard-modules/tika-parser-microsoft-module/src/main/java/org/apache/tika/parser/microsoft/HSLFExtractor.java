@@ -636,6 +636,8 @@ public class HSLFExtractor extends AbstractPOIFSExtractor {
                         pic.getIndex(), mediaType);
                 Metadata picMetadata = Metadata.newInstance(context);
                 picMetadata.set(TikaCoreProperties.RESOURCE_NAME_EXTENSION_INFERRED, true);
+                picMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                        TikaCoreProperties.EmbeddedResourceType.INLINE.name());
                 PageAnchoring.applyPageMetadata(picMetadata, picToSlides.get(pic.getIndex()));
                 handleEmbeddedResource(picIs, picMetadata, picName, null,
                         null, mediaType, xhtml, false);

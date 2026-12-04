@@ -196,6 +196,13 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * Pictures in the body of more formats are marked INLINE in
+     tk:embedded-resource-type (it was unset): doc, ppt and xls pictures, RTF \pict,
+     Word 2003 XML and Word 2006 XML pictures, flat OpenDocument images, FictionBook
+     images the text refers to, and EPUB and iBooks images a spine document shows. In an
+     eml, a part with no Content-Disposition that the html shows by its Content-ID
+     (src="cid:..." or a css url) is INLINE; it was ATTACHMENT (TIKA-5097).
+     
    * LVM2 physical volumes (application/x-lvm2) and SQL Server Compact 4.0 databases
      (application/x-sqlserver-compact) are detected. Their first 64 KB can read as text
      (LVM's plain-text metadata, SQL CE pages of UTF-16 strings), so the text/binary

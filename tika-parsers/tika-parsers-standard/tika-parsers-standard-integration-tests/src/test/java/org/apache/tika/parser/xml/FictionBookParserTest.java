@@ -17,7 +17,6 @@
 package org.apache.tika.parser.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.InputStream;
 import java.util.List;
@@ -52,7 +51,7 @@ public class FictionBookParserTest extends TikaTest {
     }
 
     @Test
-    public void testCoverIsThumbnail() throws Exception {
+    public void testCoverIsThumbnailAndBodyImageInline() throws Exception {
         List<Metadata> metadataList = getRecursiveMetadata("test.fb2");
         assertEquals(3, metadataList.size());
         for (Metadata m : metadataList.subList(1, metadataList.size())) {
@@ -61,7 +60,7 @@ public class FictionBookParserTest extends TikaTest {
             if ("cover.jpg".equals(name)) {
                 assertEquals(TikaCoreProperties.EmbeddedResourceType.THUMBNAIL.toString(), type);
             } else {
-                assertNull(type, name);
+                assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(), type, name);
             }
         }
     }

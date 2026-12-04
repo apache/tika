@@ -91,7 +91,7 @@ class Word2006MLDocHandler extends DefaultHandler {
 
         addPartHandler(new CorePropertiesHandler(metadata));
         addPartHandler(new ExtendedPropertiesHandler(metadata));
-        binaryDataHandler = new BinaryDataHandler(xhtml, metadata, context);
+        binaryDataHandler = new BinaryDataHandler(xhtml, metadata, context, relationshipsManager);
     }
 
     private void addPartHandler(PartHandler partHandler) {

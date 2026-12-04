@@ -16,12 +16,17 @@
  */
 package org.apache.tika.parser.xml;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.xml.sax.ContentHandler;
 
 import org.apache.tika.TikaTest;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.BodyContentHandler;
 
@@ -37,5 +42,22 @@ public class FictionBookParserTest extends TikaTest {
 
             assertContains("1812", content);
         }
+    }
+
+    @Test
+    public void testBodyImageIsInline() throws Exception {
+        List<Metadata> metadataList = getRecursiveMetadata("test.fb2");
+        String bodyType = null;
+        String coverType = null;
+        for (Metadata m : metadataList) {
+            String name = m.get(TikaCoreProperties.RESOURCE_NAME_KEY);
+            if ("tolstoy_port.png".equals(name)) {
+                bodyType = m.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
+            } else if ("cover.jpg".equals(name)) {
+                coverType = m.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
+            }
+        }
+        assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(), bodyType);
+        assertEquals(TikaCoreProperties.EmbeddedResourceType.THUMBNAIL.toString(), coverType);
     }
 }

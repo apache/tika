@@ -18,6 +18,7 @@ package org.apache.tika.parser.xml;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Set;
 
 import org.apache.commons.codec.binary.Base64;
@@ -70,6 +71,7 @@ public class FictionBookParser extends XMLParser {
         private boolean binaryMode = false;
         private boolean inCoverpage = false;
         private String coverId;
+        private final Set<String> bodyImageIds = new HashSet<>();
         private Metadata metadata;
 
         private BinaryElementsDataHandler(EmbeddedDocumentExtractor partExtractor,
@@ -89,6 +91,11 @@ public class FictionBookParser extends XMLParser {
                 if (href != null && href.startsWith("#")) {
                     coverId = href.substring(1);
                 }
+            } else if (!inCoverpage && ELEMENT_IMAGE.equals(localName)) {
+                String href = attributes.getValue(XLINK_NS, ATTRIBUTE_HREF);
+                if (href != null && href.startsWith("#")) {
+                    bodyImageIds.add(href.substring(1));
+                }
             }
             binaryMode = ELEMENT_BINARY.equals(localName);
             if (binaryMode) {
@@ -101,6 +108,9 @@ public class FictionBookParser extends XMLParser {
                 if (id != null && id.equals(coverId)) {
                     metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
                             TikaCoreProperties.EmbeddedResourceType.THUMBNAIL.toString());
+                } else if (id != null && bodyImageIds.contains(id)) {
+                    metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                            TikaCoreProperties.EmbeddedResourceType.INLINE.toString());
                 }
             }
         }

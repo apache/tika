@@ -92,6 +92,7 @@ import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
 import org.apache.tika.metadata.PageAnchoring;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.microsoft.FormattingUtils.Tag;
 import org.apache.tika.sax.XHTMLContentHandler;
@@ -969,6 +970,8 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
                         TikaInputStream tis = TikaInputStream.get(picture.getData());
 
                         Metadata embeddedMetadata = new Metadata();
+                        embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                                TikaCoreProperties.EmbeddedResourceType.INLINE.name());
                         Set<Integer> sheets = picToSheets.get(blipCounter[0]);
                         if (sheets != null) {
                             PageAnchoring.applySheetMetadata(embeddedMetadata, sheets);
