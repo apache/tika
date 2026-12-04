@@ -2,824 +2,255 @@ Release 4.3.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
-   * An inference binding with "enabled": false now runs for a request that names it in
-     "inference"."bindings", as documented; before, it could never run. A binding meant to be
-     unreachable must be removed from the config (TIKA-5098).
-     
-   * In /rmeta and tika-pipes output, the OCR text of an inline image (a picture in a
-     docx or pptx, say) is written into the content of the document that holds it, and
-     the image's own content is empty. TesseractOCRParser used to write it to the image
-     only, the VLM OCR parsers to both. The new inlineImageText (PARENT, IMAGE or BOTH)
-     on both replaces inlineContent, which is still read (true is BOTH, false is IMAGE);
-     isInlineContent() is gone (TIKA-5095).
+   * An inference binding with "enabled": false runs when a request names it; remove a
+     binding that must be unreachable (TIKA-5098).
 
-   * A parse stopped by one of the JDK's XML parser limits fails with
-     XMLParserLimitException (the cause of the usual TikaException; HTTP 422 from
-     tika-server). docx, xlsx and pptx used to record a warning and return the text of
-     the other parts, as if the parse had succeeded (TIKA-5092).
+   * The OCR text of an inline image goes into the document that holds it, at every depth,
+     and the image's own content is empty. inlineImageText (PARENT, IMAGE, BOTH) replaces
+     inlineContent on the Tesseract and VLM parsers; isInlineContent() is gone (TIKA-5095,
+     TIKA-5096).
 
-   * External tools and libraries are told which formats to read. GDALParser reads and
-     claims only the drivers in allowedFormats; media embedding reads only the ffmpeg
-     formats in media-formats.allowedFormats; ExternalParser passes its input as "input" plus the
-     detected type's extension (inputFileExtension overrides); ISArchiveParser reads files
-     beside the study only with readSiblingFiles (TIKA-5065).
+   * A parse stopped by a JDK XML parser limit fails with XMLParserLimitException (HTTP
+     422); docx, xlsx and pptx used to return partial text and a warning (TIKA-5092).
 
-   * tika-pipes-* and two tika-langdetect modules no longer pull in a log4j backend;
-     embedding apps (and their PipesServer forks) must add an slf4j binding, e.g.
-     log4j-slf4j2-impl (TIKA-5058).
+   * External tools and libraries read only what they are told to: GDALParser the drivers
+     in allowedFormats, media embedding the ffmpeg formats in media-formats.allowedFormats.
+     ExternalParser names its input "input" plus the detected extension; ISArchiveParser
+     reads files beside the study only with readSiblingFiles; RarParser no longer opens
+     other volumes of a multi-volume archive (TIKA-5065).
 
-   * Markdown output writes math as $`...`$ (a code span, which GitHub and GitLab
-     render as math) instead of raw $...$, so text in a math span can no longer become
-     HTML or links. Readers that only know $...$, such as pandoc, show it as code. Only
-     spans with class "math inline" or "math display" count as math; a PDF structure
-     type or Word style named "Math" is escaped like other text (TIKA-5056).
+   * PJL print jobs that switch to PostScript are application/postscript, which has no
+     parser; they were text/plain and their source was extracted as text (TIKA-5029).
 
-   * tika-ml-junkdetect has a new model and API. JunkDetector wraps a HashedJunkModel
-     (junkdetect.bin, format JUNKHNG1; the old model format is not read). knownScripts(),
-     scoreWithFeatureComponents() and the per-feature compute* methods are gone; use
-     getModel() for the trained scripts, the worst-window score and the pairwise head.
-     TextQualityScore.getZScore() is now a logit (positive = reads as clean text) with no
-     interval estimate, and is unknown for text with no letters or with letters only in
-     untrained scripts. JunkFilterEncodingDetector takes a HashedJunkModel instead of a
-     TextQualityDetector (TIKA-5027).
+   * JSON has a detector and a parser: output is "key: value" per scalar with strings
+     unescaped, not the raw text. Exclude JsonParser to keep the text parser (TIKA-5067).
 
-   * OneNote sections, .one and FSSHTTPB, give each page's current text and metadata
-     only, not every stored revision. Set includePageHistory on one-note-parser, in the
-     config or per request, for earlier revisions and saved page versions, and
-     includeDeletedContent for FSSHTTPB recycle-bin pages. All .one attachments are still
-     extracted. A file over a parse limit throws TikaMemoryLimitException instead of
-     falling back to the legacy text dump. OneNoteTreeWalkerOptions, the public
-     OneNoteLegacyDumpStrings settings and most public classes of the OneNote structure
-     model are removed (TIKA-5057).
+   * OneNote gives each page's current text only; includePageHistory and
+     includeDeletedContent bring back revisions and recycle-bin pages. A file over a parse
+     limit throws TikaMemoryLimitException. OneNoteTreeWalkerOptions and most classes of
+     the structure model are removed (TIKA-5057).
 
-   * FetcherManager.getFetcher and EmitterManager.getEmitter return a Lease
-     (AbstractComponentManager.getComponent is now acquire); close it when done with
-     the component and anything it returned. Pipes now closes a
-     Closeable fetcher or emitter when a runtime save or delete replaces it (after the
-     last task using it ends) and on graceful shutdown; nothing closed them before.
-     EmittingUnpackHandler takes the emitter, not the EmitterManager (TIKA-5001).
+   * Reaching unpack-config's maxUnpackBytes fails the file (UNPACK_LIMIT_REACHED, 422)
+     instead of truncating; 0 and values below -1 are rejected (TIKA-5075).
 
-   * tika-grpc refuses SaveFetcher with configStoreType memory (FAILED_PRECONDITION):
-     the forks never saw such a fetcher, so every fetch through it failed. Use file or
-     ignite (TIKA-5001).
+   * FetcherManager.getFetcher and EmitterManager.getEmitter return a Lease to close
+     (getComponent is now acquire). Pipes closes a Closeable fetcher or emitter when it is
+     replaced and on shutdown. EmittingUnpackHandler takes the emitter (TIKA-5001).
 
-   * A mime-types XML file that defines the same type twice, directly or through an
-     alias, fails to load with "Duplicate definition of ..."; the second definition's
-     magic and globs were silently added to the first, so tightening a rule in one copy
-     had no effect. A custom-mimetypes.xml that repeats a type within itself now stops
-     Tika from loading its types; merge the repeated blocks into one. A custom file may
-     still add globs or magic to a type defined in tika-mimetypes.xml. The eleven
-     duplicates in tika-mimetypes.xml are merged; detection is unchanged (TIKA-5029).
+   * tika-grpc refuses SaveFetcher with configStoreType memory; use file or ignite
+     (TIKA-5001).
 
-   * 3MF packages are detected as model/3mf, their IANA type, instead of
-     application/vnd.ms-package.3dmanufacturing-3dmodel+xml, which is the content type of
-     the model part inside the package. The old name is an alias, so it still resolves as
-     input, but detection output and metadata now carry model/3mf (TIKA-5049).
+   * tika-ml-junkdetect has a new model and API: HashedJunkModel (old model files are not
+     read), TextQualityScore.getZScore() is a logit, JunkFilterEncodingDetector takes a
+     HashedJunkModel (TIKA-5027).
 
-   * tika-app -T (--text-main) and the GUI's "Main content" view use Readability instead of
-     boilerpipe, and trim HTML pages only: other formats come out as full text, as with -t.
-     BoilerpipeContentHandler (tika-handler-boilerpipe) is deprecated (TIKA-5054).
+   * tika-pipes-* and two tika-langdetect modules no longer bring a log4j backend; add an
+     slf4j binding (TIKA-5058).
+
+   * A mime-types XML file that defines a type twice fails to load; merge the blocks
+     (TIKA-5029).
+
+   * 3MF packages are model/3mf; the old name is an alias (TIKA-5049).
+
+   * Markdown output writes math as $`...`$, not $...$, and only for spans with class
+     "math inline" or "math display" (TIKA-5056).
+
+   * tika-app -T and the GUI's main-content view use Readability and trim HTML only.
+     BoilerpipeContentHandler is deprecated (TIKA-5054).
 
   SERVER, PIPES AND OPERATIONS
-   * A short totalTaskTimeoutMillis now bounds a hung parse on its own. progressTimeoutMillis
-     is capped at a positive total, so with only the total set (tika-app -T 20000) a silent
-     parse is killed at the total instead of at the 2 minute progress default. The hard
-     watchdog fires at the total plus the new pipes.timeoutGraceMillis (5 seconds by
-     default) instead of the total plus the progress timeout; raise it if a slow emit
-     turns PARTIAL_TIMEOUT results into TIMEOUT (TIKA-5081).
 
-   * Forked pipes JVMs default to the parent's own Java (java.home) instead of java on
-     the PATH, so tika-app, tika-server and PipesForkParser run from a bundled or jlink
-     runtime with no Java installed. pipes.javaPath still overrides (TIKA-5080).
+   * progressTimeoutMillis is capped at totalTaskTimeoutMillis, so the total alone bounds a
+     hung parse; the hard watchdog fires at the total plus pipes.timeoutGraceMillis (5 s)
+     (TIKA-5081).
 
-   * The new tika-pipes-qdrant plugin adds a qdrant-emitter. It writes the vectors in
-     tk:chunks to a Qdrant collection as points, with one named vector per inference
-     binding, through the Qdrant REST API (TIKA-5078).
+   * New temp-limits: maxTempBytes (50 GiB in pipes, none in-process) bounds the temp files
+     Tika writes for a task; over it the file fails with TEMP_LIMIT_REACHED (422). Temp
+     files of third-party libraries and external programs are not counted (TIKA-5075).
 
-   * New temp-limits setting: tika-pipes bounds the bytes a task holds at once in the
-     temp files Tika itself writes (maxTempBytes, 50 GiB by default, -1 for none;
-     in-process there is no default, and AutoDetectParser applies it only when a
-     TempLimits is in the ParseContext):
-     spooled streams, parsers' own temp files, a document a fetcher downloads to
-     temp, and the files and zip UNPACK stages on disk until it emits them. Reaching it
-     fails that file with the new status TEMP_LIMIT_REACHED (a task exception;
-     tika-server returns a 422): nothing is emitted or passed back, and the fork
-     keeps running; a fetched document larger than the limit now fails.
-     In-process it is a TempLimitReachedException (unchecked). The default is a
-     backstop: it does not stop one document from writing several gigabytes.
-     Temp files written inside third-party libraries or by external programs
-     (tesseract, unrar, ...) are not counted, so it is not a bound on disk use
-     (TIKA-5075).
+   * UNPACK stages its files and emits them after the parse, so a failed parse leaves
+     nothing behind; a failed emit fails the file with EMIT_EXCEPTION. /unpack's 422 for a
+     parse exception is JSON (TIKA-5075).
 
-   * Reaching unpack-config's maxUnpackBytes now fails the file instead of
-     silently truncating, with the new status UNPACK_LIMIT_REACHED (a task
-     exception; tika-server returns a 422): nothing is emitted or passed back,
-     only the cause. With includeOriginal, the original counts toward the limit.
-     REGULAR output without zipEmbeddedFiles now stages its files in temp and
-     emits them after the parse, so a file that reaches a limit, or times out
-     or crashes in the parse, leaves nothing behind; a failed emit of one of
-     them now fails the file with EMIT_EXCEPTION, where it was logged and
-     skipped, and so does a failure to stage one (a full disk). maxUnpackBytes
-     must be positive, or -1 for no limit: 0 and anything below -1 are rejected
-     when the config is read. Reporters with an includes list need the two new
-     statuses added (TIKA-5075).
+   * A pipes fork that times out, crashes or runs out of memory is killed at once, with
+     its descendant processes, and its temp directory deleted (TIKA-5074, TIKA-5040).
 
-   * tika-server /unpack's 422 for a parse exception is now JSON, like its other
-     failures: {"status": "PARSE_EXCEPTION_NO_EMIT", "message": <the exception>}.
-     It was plain text (TIKA-5075).
+   * Forked pipes JVMs use the parent's Java (java.home), not the PATH's; pipes.javaPath
+     overrides (TIKA-5080).
 
-   * A pipes fork that times out, crashes or runs out of memory is killed and its temp
-     directory deleted at once, not when that client's next request arrives; an idle
-     server no longer keeps a stopped parse's temp files (TIKA-5074).
+   * An idle fork whose parent goes away exits with code 23 and one warning.
 
-   * An idle pipes fork whose parent closes or drops the connection without asking it
-     to shut down, as when tika-server is killed, logs one warning and exits with the
-     parent-gone code (23) instead of a "main loop error" stack trace and exit 19.
+   * A runtime fetcher or emitter save or delete reaches running workers at their next
+     fetch (TIKA-5001).
 
-   * A parse-context block (config file, preset, tika-server /config, gRPC
-     parse_context_json, pipes FetchEmitTuple) for a parser, detector, renderer or
-     translator that never reads one is logged as a warning instead of being silently
-     ignored; Tika 5.0 will refuse it. Parsers that read a block carry the new
-     @RequestConfigurable annotation, which a custom parser that reads its own block
-     should add; until then it still reads it, and a warning names the class (TIKA-5059).
+   * A parse-context block for a component that never reads one is logged as a warning
+     (refused in 5.0); components that read one carry @RequestConfigurable (TIKA-5059).
 
-   * tika-server sets any field of the config's "server" block from the command line
-     (--serverSetting <field>=<value>, repeatable) and the environment (TIKA_SERVER_SETTING_<FIELD>,
-     e.g. TIKA_SERVER_SETTING_MAX_REQUEST_SIZE_BYTES), over the file's own value, so raising the
-     1 GiB request body limit no longer needs a config file. The 413 names the limit and
-     where to raise it (TIKA-5025).
+   * tika-server: any "server" field can be set with --serverSetting <field>=<value> or
+     TIKA_SERVER_SETTING_<FIELD>, and the "server" block is optional (TIKA-5025).
 
-   * When pipes kills a forked server, it now kills the server's descendant processes too,
-     such as ExternalParser commands and their children; they kept running. On a timeout,
-     an interrupt or JVM shutdown, ProcessUtils.execute also kills the descendants of the
-     process it started (TIKA-5040).
+   * tika-grpc applies timeout-limits and exception-reporting in the server process; an
+     interrupted FetchAndParse closes with UNAVAILABLE. Thanks to Kristian Rickert and
+     Davide Polato (TIKA-5010).
 
-   * Fetchers and plugins built on HttpClientFactory (HTTP, Atlassian JWT, ES, OpenSearch,
-     Solr) no longer send Authorization or Cookie headers, or answer a 401 with the
-     configured password, after a redirect to another host, port or scheme. That includes
-     http to https, so use the https URL in the fetch key. Applies only with
-     maxRedirects > 0.
+   * HttpClientFactory clients (HTTP, Atlassian JWT, ES, OpenSearch, Solr) drop credentials
+     on a redirect to another host, port or scheme, http to https included.
 
-   * tika-server no longer requires a "server" block in its config file; an absent block
-     means the server defaults, as "server": {} did. A tika-app config, or the documented
-     Docker example { "text-recognizers": [] }, now works as is.
+   * New tika-pipes-qdrant plugin: qdrant-emitter writes the vectors in tk:chunks as points
+     (TIKA-5078).
 
-   * The tika-server full and tika-grpc Docker images no longer install
-     ttf-mscorefonts-installer, which downloaded Microsoft's fonts from SourceForge
-     at build time; non-embedded Verdana, Georgia, Trebuchet, Impact, Comic Sans and
-     Arial Black now render with Liberation fonts. The images add the IPA and
-     WenQuanYi fonts, so pages in non-embedded Japanese and Chinese fonts render
-     instead of showing empty boxes or nothing (TIKA-5005).
+   * S3 accepts credentialsProvider "web_identity" (IRSA) and "default" (TIKA-5006); GCS no
+     longer requires projectId (TIKA-5009).
 
-   * The S3 fetcher, emitter and pipes iterator accept credentialsProvider "web_identity"
-     for EKS IAM roles for service accounts (IRSA), and "default" for the AWS SDK default
-     chain, which covers ECS task roles and EKS Pod Identity; the plugin now bundles the
-     AWS STS module these need (TIKA-5006).
-
-   * tika-grpc applies parse-context.timeout-limits and exception-reporting in the server
-     process too, so its backstop for a hung worker no longer falls back to the built-in
-     timeouts. A FetchAndParse call interrupted before the parse finished (server shutdown)
-     closes with UNAVAILABLE; a unary call used to fail with INTERNAL "no value received",
-     a server-streaming call completed with no reply, and a bidirectional stream went on
-     to throw on the closed call. Thanks to Kristian Rickert and Davide Polato (TIKA-5010).
-
-   * The GCS fetcher, emitter and pipes iterator no longer require projectId. When it is
-     unset, the client resolves a project from the environment, as it does for its
-     credentials (TIKA-5009).
    * The Kafka emitter reports success only once Kafka has acknowledged every record
-     (per acks); a rejected or timed-out record fails the emit instead of being lost
-     silently, and the producer is flushed and closed on shutdown. (TIKA-5008).
+     (TIKA-5008); the JDBC emitter is thread-safe (TIKA-5007).
 
-   * The JDBC emitter is thread-safe: concurrent emits (shared-server mode, several
-     async emitter threads) shared one connection and prepared statement unguarded,
-     mixing values across rows and committing each other's batches (TIKA-5007).
+   * Pipes plugin zips can be built from Maven Central with
+     tika-plugin-maven-plugin:assemble; the tika-server Docker images load them from
+     /tika-plugins, and tika.plugins.extraRoots adds plugin roots (TIKA-5079).
+
+   * Docker: the tika-server and tika-grpc images set the seven XML parser limits Java 24
+     tightened back to their Java 17-23 values, which cut large XML-based files short; the
+     XML Parser Limits page has the flags (TIKA-5092). The full and grpc images drop
+     ttf-mscorefonts-installer and add IPA and WenQuanYi fonts (TIKA-5005).
+
+  DETECTION AND CHARSETS
+
+   * Content with no magic is judged text or binary by TextBinaryClassifier, a small model
+     over the 64 KB prefix: extensionless text in legacy encodings and logs with a few
+     control bytes or zero-filled holes are text/plain. Printable ASCII and well-formed
+     UTF-8 are always text (TIKA-5062).
+
+   * Binary content is no longer typed as text because of its name, a declared type, a
+     text header, a UTF-8 BOM or a weak text magic match (TIKA-5029).
+
+   * HTML that opens with a fragment (<meta>, <script>, <p>; pages that start with PHP
+     warnings) is text/html (TIKA-5029).
+
+   * JSON and JSON Lines (application/x-ndjson, new) are detected from content, so markup
+     quoted in a JSON string no longer decides the type (TIKA-5067).
+
+   * Many formats that were application/octet-stream are detected by content, among them
+     WOFF and WOFF2, SquashFS, OpenPGP keys and signatures, DER certificates and CRLs, glTF,
+     Blender, FBX, qcow, BAM, PJL and PCL print jobs, Python bytecode, git packfiles, LVM2
+     volumes and SQL Server Compact databases; see tika-mimetypes.xml (TIKA-5029).
+
+   * OLE2, OPC and zip containers are detected by their streams or entries: Revit, 3ds
+     Max, Ichitaro, Thumbs.db, SolidWorks, NuGet, FictionBook 3, Mozilla add-ons, MuseScore,
+     MusicXML, CorelDRAW, Power BI, FreeCAD, Anki, Scratch, USDZ and others (TIKA-5029).
+
+   * Scripts are detected by their shebang line (Python, Perl, Ruby, Node, PHP, Lua, Tcl),
+     and magic values with "\ " or "\t" match again: about 25 rules never did (TIKA-4408).
+
+   * Fixed magic: Emacs bytecode, Qt .qm, SELinux policy packages, binary FrameMaker, EOT,
+     torrent, MXF, Java serialization, SubRip and WebVTT. A test fails the build on rules
+     that can never match (TIKA-5029, TIKA-5028).
+
+   * Charset detection uses a hashed byte n-gram model that also covers UTF-16 and UTF-32,
+     and adds ISO-8859-5, ISO-8859-6, ISO-8859-7 and IBM437 (TIKA-5052, TIKA-5048,
+     TIKA-5019).
+
+   * A new junk model arbitrates between candidate charsets; a declared charset that
+     decodes worse than the best candidate no longer wins. tika-eval's languageness comes
+     from the same model and gains languagenessMin and languagenessCoverage (TIKA-5027,
+     TIKA-5044).
+
+   * A byte-order mark is a hint, honored only when the bytes decode in that charset; an
+     HTML meta charset naming UTF-16 or UTF-32 is read as UTF-8; UTF-8 with sparse
+     corruption is UTF-8 (TIKA-5019).
+
+   * Charset detection reads on past the first 16 KB to find non-ASCII text (TIKA-5046).
+
+   * Text decodes as browsers decode it: ISO-2022-JP as x-windows-50221, ISO-8859-1,
+     ISO-8859-9 and TIS-620 as their windows siblings (TIKA-5045); Big5 and EUC-JP with the
+     WHATWG mappings (tk:decoded-charset x-Big5-HKSCS-WHATWG, x-eucJP-Open-WHATWG)
+     (TIKA-5052).
 
   EXTRACTION AND FORMATS
 
-   * Pictures in the body of more formats are marked INLINE in
-     tk:embedded-resource-type (it was unset): doc, ppt and xls pictures, RTF \pict,
-     Word 2003 XML and Word 2006 XML pictures, flat OpenDocument images, FictionBook
-     images the text refers to, and EPUB and iBooks images a spine document shows. In an
-     eml, a part with no Content-Disposition that the html shows by its Content-ID
-     (src="cid:..." or a css url) is INLINE; it was ATTACHMENT (TIKA-5097).
-     
-   * LVM2 physical volumes (application/x-lvm2) and SQL Server Compact 4.0 databases
-     (application/x-sqlserver-compact) are detected. Their first 64 KB can read as text
-     (LVM's plain-text metadata, SQL CE pages of UTF-16 strings), so the text/binary
-     classifier typed them text/plain and the whole image was decoded as text (TIKA-5029).
+   * New parsers: Mobipocket and Kindle e-books (TIKA-5026), Jupyter notebooks (TIKA-5037),
+     Matroska and WebM (TIKA-5030), WebVTT and SubRip subtitles (TIKA-5028), Canon CR3
+     (TIKA-5042), JSON (TIKA-5067). RAR5 archives (TIKA-5043) and 3MF packages (TIKA-5031)
+     are parsed; ASX playlists go to JSoupParser and Texinfo to the text parser (TIKA-5029).
 
-   * A weak text magic match (an HTML fragment such as a PHP warning, "//", "/*") no longer
-     types binary content as text: a .doc, .mp3 or .zip a web server served behind a PHP
-     notice is application/octet-stream again, not text/html (TIKA-5029).
+   * MP4Parser and MatroskaParser extract text subtitle tracks as embedded text/vtt
+     (TIKA-5030); MP4Parser extracts CEA-608 closed captions (TIKA-5039) and keeps its
+     metadata past a box over 2 GB (TIKA-5051).
 
-   * The payload of a signed PKCS7/CMS message is parsed only when it is a document (id-data).
-     A Windows catalog's (.cat) certificate trust list and other DER structures of the
-     signature are no longer handed on and decoded as text (TIKA-5029).
+   * A stored preview is emitted as the THUMBNAIL: comic book archives (.cbz, .cbr, .cb7,
+     .cbt), Krita, OpenRaster, FreeCAD, Procreate, Sketch, 3MF, PSD, Blender, SketchUp and
+     the FictionBook cover (TIKA-5032, TIKA-5033, TIKA-5035, TIKA-5036, TIKA-5041).
 
-   * The symbol table of an ar archive or static library ("/", "/SYM64/", "__.SYMDEF") is no
-     longer extracted as a member (TIKA-5029).
+   * Superscript and subscript are kept as <sup>/<sub>: docx, pptx, doc, RTF and HTML
+     (TIKA-5016), xls and xlsx (TIKA-5071), ppt (TIKA-5072), VLM OCR output, and PDF with
+     detectSuperscriptSubscript (experimental, TIKA-5073).
 
-   * In /rmeta and tika-pipes output, the OCR text of an inline image in an embedded
-     document (a picture in a spreadsheet embedded in a pptx, say) is written into that
-     embedded document's content. It used to go to the container's: the image's
-     ParentContentHandler was the root document's at every depth (TIKA-5096).
+   * docx and pptx equations (OMML) keep their structure: fractions, radicals, brackets,
+     matrices, sub- and superscripts; f(x) was extracted as fx (TIKA-5087).
 
-   * docx equations (OMML) are no longer flattened to a run of letters. Written out:
-     delimiter brackets and separators, the n-ary operator (sum, integral), the radical
-     sign, a fraction as (numerator)/(denominator), matrix cells (space between cells, a
-     new line between rows), an accent, a space after a function name (sin x), and
-     subscripts, superscripts and limits as <sub>/<sup>. f(x) was extracted as fx. The same
-     applies to equations in pptx (TIKA-5087).
-     
-   * doc and docx list numbers restart where Word restarts them: a start override
-     (w:startOverride, or an LFOLVL start-at in .doc) was not applied, so every list
-     sharing a numbering definition counted on from the one before, and a lettered list
-     could begin at "aa)" (TIKA-5088).
+   * doc and docx list numbers restart where Word restarts them, and docx paragraphs
+     numbered through their paragraph style get their number or bullet (TIKA-5088).
 
-   * docx paragraphs that take their list from their paragraph style (numbered headings,
-     "List Bullet" and the like) now get their number or bullet; only paragraphs with
-     their own w:numPr were numbered. w:numStyleLink is followed, and the numbering a
-     paragraph had before a tracked change is no longer used. In doc and docx, a start
-     override on a sublevel applies each time that level restarts, not only the first
-     time (TIKA-5088).
+   * docx runs take bold and italic from their paragraph style and table style
+     (TIKA-5090, TIKA-5091).
 
-   * docx runs take bold and italic from their paragraph style, as .doc already does:
-     a paragraph styled bold or italic now gets <b>/<i>, except in headings. Where the
-     paragraph style and the run's character style both set one, they cancel, as in
-     Word (TIKA-5090).
+   * PPTX slides are extracted in presentation order, not relationship-id order
+     (TIKA-5017).
 
-   * docx runs in a table take bold and italic from the table style: its own run
-     properties and its first-row and first-column formatting, where the table's look
-     turns those on. Last row, last column, banding and corner cells are not applied
-     (TIKA-5091).
+   * Pictures in the body of doc, ppt, xls, RTF, Word 2003 and 2006 XML, flat OpenDocument,
+     FictionBook, EPUB and iBooks are marked INLINE in tk:embedded-resource-type; an eml
+     part the html shows by its Content-ID is INLINE, not ATTACHMENT (TIKA-5097).
 
-   * A \binN payload in an Outlook message's RTF body is read as binary rather than as
-     RTF, and a backslash before a digit or line break no longer fails the file.
-     Pictures and objects in a message's RTF body are extracted once, not twice
-     (TIKA-5084).
+   * .msg files report mapi:native-body, and extractAllAlternativesFromMSG is restored
+     (TIKA-5076). A \binN payload in RTF is read as binary and held to the embedded-object
+     size limit; pictures in a message's RTF body are extracted once (TIKA-5084,
+     TIKA-5089).
 
-   * RTF: a \binN payload over the embedded-object size limit is skipped rather than
-     parsed as text, and its declared length is no longer used to allocate (TIKA-5084).
+   * OpenDocument repeated cells and rows are written once per repeat, up to 10 million
+     characters and elements, and the parsers take includeMissingRows (TIKA-5014).
 
-   * .msg files report the body format they declare as native in mapi:native-body
-     (PidTagNativeBody). It is metadata only: the body extracted is still the first of
-     html, rtf, text. OfficeParserConfig.extractAllAlternativesFromMSG (default false),
-     dropped in 4.0.0, is restored: every body present is extracted as its own
-     embedded document, as in 3.x (TIKA-5076).
+   * OneNote: more sections parse structurally (OneNote 2007, Aspose.Note, .onetoc2), and
+     dropped or garbled text is extracted. Output adds attachment names, note tags,
+     hyperlinks, <img> alt text, OCR text and handwriting recognition. Password-protected
+     sections throw EncryptedDocumentException. CPU and memory are bounded on crafted
+     files, and small sections parse much faster (TIKA-5057).
 
-   * Superscript and subscript are kept as <sup>/<sub> in XHTML for .xls and .xlsx, in
-     rich text and in a cell's own font. An xlsx inline string's phonetic reading now
-     follows a space, as in shared strings, and is left out when phonetic runs are off
-     (TIKA-5071).
+   * JsonParser keeps the rest of a malformed or cut-off document as plain text and
+     records a warning in tk:exception:warn (TIKA-5067).
 
-   * Superscript and subscript are kept as <sup>/<sub> in XHTML for .ppt (TIKA-5072).
+   * EpubParser resolves manifest hrefs as URI references, so chapters and images with
+     '+' or '../' in their href are no longer skipped (TIKA-5050).
 
-   * PDFParser can write superscript and subscript as <sup>/<sub> in XHTML (experimental),
-     guessed from text smaller than its line and raised or lowered from the line's baseline,
-     in runs of three characters or fewer. Off by default: set detectSuperscriptSubscript.
-     Tagged PDFs are covered too: sup and sub sit inside the
-     elements the structure tree gives (TIKA-5073).
+   * PKCS7/CMS: PEM-armored input is parsed like DER (TIKA-5002), and a signed payload is
+     parsed only when it is a document (id-data), not a Windows catalog's trust list. An ar
+     archive's symbol table is not extracted as a member (TIKA-5029).
 
-   * A repeated \pict or \objdata in one group of an Outlook message's RTF body no
-     longer leaves a temp file and an open stream behind for each repeat (TIKA-5089).
+   * A tagged PDF paragraph no longer gets a second space where an artifact was cut out
+     (TIKA-5077). A PDF with pages that pages.ocr.maxPages kept from OCR records
+     skipped:max-pages in tk:ocr-warnings (TIKA-5013).
 
-   * A tagged PDF paragraph with an artifact (a running header, a page number) drawn inside it
-     no longer gets a second space where the artifact was cut out (TIKA-5077).
-   
-   * Comic book archives in RAR, 7z and tar (.cbr, .cb7, .cbt; application/vnd.comicbook-rar,
-     application/x-cb7, application/x-cbt, all new) have their first page in name order
-     emitted as the THUMBNAIL, as .cbz has. A tar is read as a stream, so a .cbt has its
-     cover marked only when "markCover" is set under "comic-book-tar-parser", as the
-     thumbnail and render-thumbnail presets do; that reads the entry headers once before
-     the parse. A name or declared type does not replace the versioned RAR magic type or
-     GNU tar's, so ComicBookDetector recognizes them by their name or declared type
-     together with the container's magic (TIKA-5041).
+   * XHTML output has no empty b, strong, i, em, sup or sub elements, and whitespace at
+     their edges is written outside them (TIKA-5018).
 
-   * ASX playlists (application/x-ms-asx) are parsed by JSoupParser; XMLParser failed on
-     many real ones (mixed-case or unclosed tags, raw '&', non-UTF-8 without a declaration).
-     Texinfo files are parsed as text; they produced no content (TIKA-5029).
+   * Markdown output keeps code inside its code spans and blocks and flattens nesting past
+     64 levels (TIKA-5061); a line break in a table cell is <br> (TIKA-5012); a table with
+     merged cells is written as an HTML table (TIKA-5015).
 
-   * Bare RPM headers (yum *.hdr files), pdf.js binary CMaps, Across Lite crosswords
-     (application/x-crossword), Commodore 64 tape images (application/x-commodore-tape),
-     OpenOffice.org 2.x/3.x registry cache files and LibreOffice user-profile backup
-     (user/pack) files are detected by content; they were application/octet-stream, or
-     application/x-git-pack for a pack file with two or three entries (TIKA-5029).
+   * VLM text recognizers keep LaTeX math verbatim, as <span class="math inline"> or
+     <span class="math display"> (TIKA-5011).
 
-   * ISO-2022-JP is decoded as x-windows-50221, so NEC/IBM extension characters (circled
-     numbers, Roman numerals) no longer become U+FFFD. ISO-8859-1, ISO-8859-9, TIS-620 and
-     ISO-8859-11 decode as windows-1252, windows-1254 and windows-874, as browsers do, when a
-     detector other than the default chain reports them (TIKA-5045).
-
-   * Binary files are no longer detected as text because of their name or a text header.
-     When content has no magic and at least 5% control bytes, and does not decode as
-     UTF-16 or UTF-32, a text type from the file name or Content-Type no longer wins: Terminal Reality
-     .pod archives, Mozilla startupCache bytecode named .js or .xul, CODESYS .meta files and
-     similar are now application/octet-stream. DefaultDetector no longer re-sniffs the first
-     512 bytes for text after MimeTypes found the 64 KB prefix binary, so a binary body
-     behind a short text header (Sass caches, BSB/KAP charts) is no longer text/plain;
-     zero fill after lines of text (a crashed or preallocated log) does not count as binary.
-     A UTF-8 BOM followed by binary magic (JPEG, PNG, GIF, ID3, zip, SQLite) is detected by
-     that magic instead of as text (TIKA-5029).
-
-   * Content with no magic is judged text or binary by TextBinaryClassifier, a small
-     model over byte statistics of the 64 KB prefix, instead of TextDetector's control-byte
-     check, which only accepted mostly-ASCII or valid UTF-8. Extensionless text in legacy
-     encodings (windows-1251, GB18030, Shift_JIS, EUC-JP, EUC-KR, KOI8-R and others), logs
-     with a few control bytes, zero-filled holes or backspace progress bars are now
-     text/plain; 3.x returned application/octet-stream for these, and 4.0-4.2 rescued
-     some only through a 512-byte re-sniff. Printable ASCII is always text; inputs under
-     16 bytes keep the old check. A text name or Content-Type still loses to content with
-     5% or more control bytes that the classifier calls binary (TIKA-5062).
-
-   * New or fixed magic: Emacs bytecode from every Emacs version (only version 19 matched
-     before, and *.elc is no longer also an octet-stream glob), Lua bytecode
-     (application/x-lua-bytecode), Qt .qm translations (application/x-qt-translation, were
-     text/html), SELinux policy packages (application/x-selinux-policy-package, were
-     text/x-pascal by *.pp), Performance Co-Pilot archives (application/x-pcp-archive), and
-     binary FrameMaker documents ("<MakerFile"), now application/vnd.framemaker instead of
-     the text MIF type application/vnd.mif (TIKA-5029).
-
-   * Markdown output keeps document code inside its code spans and blocks: a line of
-     backticks inside <pre> no longer closes the fenced code block, and a line break inside
-     inline code, alt text or a link destination, or a lone CR inside <pre>, no longer starts
-     a new markdown line, so none of them can turn the text after it into raw HTML. A
-     paragraph starting with "+ " stays a paragraph instead of becoming a list, and
-     elements nested more than 64 levels deep are flattened, so deep nesting can no longer
-     overflow the stack or make the output grow with the square of the depth (TIKA-5061).
-
-   * HTML main-content extraction: tika-readability is a jsoup-only Java port of Mozilla
-     Readability, and "readability-jsoup-filter" in the parse context runs it in JSoupParser
-     (off by default; HTML documents only, never message bodies or other HTML inside a
-     document, so .mht saved pages are not trimmed; tk:readability:* metadata). "jsoup-filters"
-     runs a list of jsoup filters, including your own JsoupFilter implementations, in order
-     (TIKA-5054).
-
-   * Container formats that were detected only as generic OLE2, OPC or zip are now detected by
-     their streams, package relationships or entries: Autodesk Revit projects and families,
-     3ds Max scenes, Ichitaro documents, Windows Thumbs.db caches and newer SolidWorks files
-     (OLE2); NuGet packages, FictionBook 3 e-books and Windows Hardware Lab Kit packages (OPC);
-     and Mozilla add-ons with an install.rdf or a Mozilla signature, which are now unpacked
-     as zip archives (TIKA-5029).
-
-   * Zip-based application packages are detected by their entries: MuseScore scores,
-     compressed MusicXML (by its score), zip-format CorelDRAW drawings, Power BI reports,
-     FreeCAD documents, SMART Notebook lessons, Anki decks, Fritzing sketches, Scratch 2 and 3
-     projects (by their project.json), LEGO Digital Designer models, App Inventor projects and
-     USDZ packages (model/vnd.usdz+zip). They are still unpacked as zip archives, and keep their
-     detected type in the output (TIKA-5029).
-
-   * MP4 and QuickTime files with a box over 2 GB, typically an mdat in front of
-     moov, keep their metadata: the walk skips such a box instead of stopping (TIKA-5051).
-
-   * OneNote FSSHTTPB sections extract each stored file once, not once per reference
-     to it (TIKA-5057).
-
-   * OneNote attachments and pictures carry their stored file name (resourceName) and,
-     for inserted files, the path they were inserted from (tk:orig-resource-name). .one
-     sections named none before, and an FSSHTTPB file's icon no longer takes the file's
-     name and ATTACHMENT type (TIKA-5057).
-
-   * OneNote note tag labels ("To Do", "Important", custom tags) are written before the
-     paragraphs they tag, as <p class="note-tag"> (TIKA-5057).
-
-   * OneNote pictures that are hyperlinks are written inside <a href>, so their URLs reach
-     link handlers (TIKA-5057).
-
-   * OneNoteParser parses .onetoc2 notebook tables of contents, listing their section
-     names (TIKA-5057).
-
-   * OneNote sections that fell back to the legacy text dump now parse structurally,
-     including OneNote 2007 sections, Aspose.Note files and sections with leftover bytes
-     from earlier saves. OneNote 2003 sections fall back to the dump instead of failing
-     (TIKA-5057).
-
-   * OneNote text that was dropped or garbled is extracted: objects edited in later
-     revisions, text behind element child references, and paragraphs with hyperlinks
-     (now <a href>). Extended ASCII is read as windows-1252, and NULs and U+FFFC
-     placeholders are removed (TIKA-5057).
-
-   * OneNote output adds pictures as <img> with alt text, OneNote's OCR text as
-     <div class="ocr">, and .one handwriting recognition as <span class="handwriting">
-     (TIKA-5057).
-
-   * Password-protected OneNote sections throw EncryptedDocumentException; FSSHTTPB
-     ones were never detected because their GUIDs were MD5-hashed. dc:creator includes
-     original authors. A file shorter than its header throws a TikaException
-     (TIKA-5057).
-
-   * OneNote parsing bounds CPU and memory on crafted files with limits scaled to file
-     size, and rejects more malformed structures up front (TIKA-5057).
-
-   * OneNote .one sections allocate far less and small ones parse much faster, reading
-     through a small page cache instead of one system call per field. Large
-     multi-revision sections can be slower, as every committed revision is now read
-     (TIKA-5057).
-
-   * OneNote legacy text dump: strings crossing a 1 MB read boundary are written once,
-     and strings are judged by the text-quality detector (tika-ml-junkdetect) when it is
-     on the class path (TIKA-5057).
-
-   * tika-ml-junkdetect: JunkDetector has a public no-arg constructor, so ServiceLoader
-     finds it on the class path (TIKA-5057).
-
-   * WOFF and WOFF2 fonts (font/woff, font/woff2), SquashFS images
-     (application/vnd.squashfs), Adobe Swatch Exchange files, PalmDOC e-books and binary
-     OpenPGP signatures (application/pgp-signature) are detected by content; they were
-     application/octet-stream. Together they are about a sixth of the Common Crawl files
-     Tika could not identify. MXF and Java serialization streams are detected by content
-     too (they had globs only), EOT fonts of version 0x00010000 and 0x00020001 are
-     detected (only 0x00020002 was), and torrent files whose first key is not "announce"
-     are detected (TIKA-5029).
-
-   * US FEC electronic filings (application/x-fec, a kind of text/plain, so their text is
-     extracted), gettext message catalogs, Garmin MapSource databases, Blizzard MPQ
-     archives and Warcraft III maps and replays, VCDIFF and Xdelta patches and Paint Shop
-     Pro images are detected by content; they were application/octet-stream. SID tunes
-     in RSID format are detected, and PSID needs a valid version after the magic
-     (TIKA-5029).
-
-   * HTML that opens with a fragment instead of <html> (a <meta>, <script>, <p>, <br>,
-     <table> or similar tag, as in pages that start with PHP warnings) is detected as
-     text/html, and Windows Media playlists without an XML declaration are detected as
-     application/x-ms-asx; they were application/octet-stream or text/plain. A PDF or
-     XHTML document with such a fragment in front keeps its type (TIKA-5029).
-
-   * A new test fails the build on tika-mimetypes.xml rules that load but can never
-     match as written (TIKA-5029).
-
-   * Elasto Mania levels, binary OpenPGP keys, StuffIt (SIT!) archives, MPEG transport
-     streams (video/mp2t, now also *.m2ts and *.m2t), Symbian 9 installers, FLC and FLI
-     animations, Microsoft Reader e-books, lrzip archives, Glulx games, Scream Tracker 3
-     modules and Monkey's Audio files are detected by content, and so are MARC records
-     with a blank bibliographic level; they were application/octet-stream (TIKA-5029).
-
-   * NoteWorthy Composer songs, Finale (Enigma binary) scores, ReCycle REX2 loops, i-mode
-     MFi melodies, TrackMania/ManiaPlanet GameBox files, PlayStation 3 packages and themes,
-     Trainz content packages, ZX Spectrum RZX recordings, Quake and Half-Life sprites,
-     NuFX (ShrinkIt) and Amiga LZX archives, MikroTik RouterOS packages and ClamAV
-     signature databases and updates, and Casio FX-Interface files are detected by
-     content; they were application/octet-stream (TIKA-5029).
-
-   * DER certificate revocation lists (application/pkix-crl), DER X.509 certificates
-     signed with any algorithm (only some RSA, DSA and ECDSA ones were matched, so SM2
-     and Ed25519 certificates were missed) and RFC 3161 time-stamp replies are detected
-     by content; they were application/octet-stream (TIKA-5029).
-
-   * glTF binary models, Blender scenes, Autodesk FBX (binary), Jw_cad and FastCAD drawings,
-     Valve Source maps, Unreal Tournament compressed packages, SoundFont 2 banks, zsync
-     control files and PhysioNet WFDB annotations are detected by content; they were
-     application/octet-stream in a recent Common Crawl sample (TIKA-5029).
-
-   * NEXRAD Level III radar products, UCSC bigBed, bigWig and 2bit files, uncompressed BAM
-     and BAM indexes, OpenStreetMap PBF, LIGO/Virgo frame files, QEMU qcow disks, ImageDisk
-     floppy images, MAME CHD, devicetree blobs and FIT images, U-Boot legacy images, UBI
-     images, AmigaOS executables, DirectDraw Surface images (image/vnd.ms-dds), YM chiptunes,
-     VST presets and older Jw_cad drawings are detected by content; they were
-     application/octet-stream in a recent Common Crawl sample (TIKA-5029).
-
-   * HP printer jobs are detected by content: PJL jobs by the language they enter (PCL,
-     PCL XL or PostScript), and raw PCL5 and PCL XL streams. So are IBM MO:DCA (AFP)
-     documents, Windows minidumps and kernel dumps, StarView metafiles, Lotus 1-2-3 files
-     with format version 0x1005, Promethean ActivInspire flipcharts, Casio calculator
-     (g1m family) files, Haihaisoft DRM-X protected files and Navitel maps; they were
-     application/octet-stream (TIKA-5029).
-
-   * gcov coverage data and notes, Python bytecode and pickles, Apache Lucene index files,
-     git packfiles, ACPI tables, TZif time zone files (application/tzif), Firefox mozLz4
-     files and JPEG XR images (image/jxr) are detected by content; they were
-     application/octet-stream (TIKA-5029).
-
-   * More variants are detected by content: OpenPGP keys and signatures in new-format
-     packets (as written for RFC 9580 v6 keys), v1 DER certificate revocation lists (no
-     version field), gettext catalogs with minor revision 1 and VCDIFF deltas in
-     open-vcdiff's SDCH format; they were application/octet-stream (TIKA-5029).
-
-   * EpubParser resolves manifest hrefs as URI references relative to the OPF: a '+' is
-     no longer read as a space, and '../' is followed, so such chapters and images are no
-     longer skipped. encryption.xml URIs are resolved the same way. The new
-     ZipEntryPaths in tika-parser-zip-commons does the resolving (TIKA-5050).
-
-   * Canon CR3 raws have a parser of their own, Cr3Parser in the image module, instead
-     of going through the MP4 parser: their Exif data (IFD0, Exif IFD, Canon maker note,
-     GPS) is extracted, the JPEG preview (PRVW, 1620x1080 on current bodies) is the
-     THUMBNAIL and the 160x120 THMB thumbnail is INLINE, so the thumbnail preset serves
-     a preview (TIKA-5042).
-
-   * Blender files (.blend, .blender, application/x-blender, new) yield the preview Blender stores
-     as the THUMBNAIL embedded document, for every file format version including the one
-     of Blender 5.0. A gzip- or zstd-compressed file is detected by its content and read
-     the same way; zstd needs zstd-jni on the classpath (TIKA-5036).
-
-   * RAR5 archives are parsed: RarParser no longer refuses them, junrar has read RAR5
-     since 8.0.0 (TIKA-5043).
-
-   * SketchUp models (application/vnd.sketchup.skp, new, detected by their header) yield
-     the preview SketchUp stores as the THUMBNAIL embedded document, from SketchUp 3 to
-     2026 (TIKA-5036).
-
-   * Jupyter notebooks (.ipynb, new type application/x-ipynb+json) are parsed: cell
-     sources and plain-text outputs as text, kernel, language and format version as
-     jupyter:kernel, jupyter:language and jupyter:nbformat, and the image outputs as
-     embedded documents, as are the images markdown cells carry as attachments. The
-     thumbnail is picked as nbsphinx picks it: the output a cell marked
-     nbsphinx-thumbnail names, else the last image in the notebook, given as PNG or
-     JPEG where the output also holds them as SVG (TIKA-5037).
-
-   * FictionBook marks the cover image named in <coverpage> as a THUMBNAIL embedded
-     resource, so the thumbnail preset serves it (TIKA-5035).
-
-   * MP4Parser extracts text subtitle tracks (tx3g/mov_text, QuickTime text) as
-     embedded text/vtt documents named track-<id>.vtt, synthesized from the samples
-     and parsed by SubtitleParser, with the track language as dc:language (ISO 639-2;
-     QuickTime Mac language codes are mapped); chapter tracks are skipped. Samples are
-     found through the sample tables, and through moof/traf/trun in fragmented files,
-     and read by seeking. This needs a file, content already in memory (a byte array
-     or a digest-drained stream), or an archive entry up to 1 MB (more within a cache
-     memory budget); other inputs are silently not searched. Off with extractSubtitles
-     on mp4-parser (TIKA-5030).
-
-   * New MatroskaParser for Matroska and WebM, which previously had no parser: it
-     extracts SubRip, ASS/SSA and WebVTT text subtitle tracks the same way, with the
-     track name as dc:title and the track language (BCP 47 or ISO 639-2; "eng" when
-     the track names none, as the format specifies). It stops at the first Cluster
-     when there is no text track; otherwise it reads every block header, seeking past
-     other tracks' blocks in a file and reading through them in a stream. No container
-     metadata yet. Off with extractSubtitles on matroska-parser (TIKA-5030).
-
-   * MP4Parser extracts CEA-608 closed captions (CC1-CC4) as embedded text/vtt
-     documents: from QuickTime c608 tracks by default (off with extractClosedCaptions),
-     and from H.264/HEVC SEI with videoCaptionScan PROBE or FULL. Caption reads have
-     their own per-file limits (TIKA-5039).
-
-   * Parse Mobipocket and Kindle ebooks (.mobi, .prc, .azw, .azw3): EXTH metadata, the
-     cover as the THUMBNAIL embedded document, the other images, and the text, stored,
-     PalmDOC- or HUFF/CDIC-compressed, through the HTML parser (of a KF8 book the HTML flow
-     only). A hybrid file yields its version 6 book; extractKf8 emits the KF8 copy as an
-     embedded document too. An encrypted book yields its metadata and images, sets
-     tika:encrypted and records the locked text as a warning. New keys mobi:version,
-     mobi:compression, mobi:encryption, mobi:cde-type, mobi:hybrid. maxTextLength caps the
-     text (16 MB, and 32 times the file size), maxFileSize the bytes read (256 MB).
-     application/vnd.amazon.mobi8-ebook (*.azw3) is new, and with
-     application/vnd.amazon.ebook a sub-type of application/x-mobipocket-ebook: a .azw file
-     is now detected as application/vnd.amazon.ebook, not application/x-mobipocket-ebook,
-     and a .prc or .azw that is not a Mobipocket book yields nothing and a warning
-     (TIKA-5026).
-
-   * Zip-based formats that carry a preview image have it emitted as the THUMBNAIL, so
-     the thumbnail preset serves it: comic book archives (.cbz, new type
-     application/vnd.comicbook+zip, the first page in name order), Krita (.kra,
-     preview.png), OpenRaster (.ora, Thumbnails/thumbnail.png), FreeCAD (.FCStd,
-     thumbnails/Thumbnail.png), Procreate (.procreate, QuickLook/Thumbnail.png) and
-     Sketch (.sketch, previews/preview.png). All six are new types and sub-types of
-     application/zip (TIKA-5032).
-
-   * PSD files emit the JPEG thumbnail Photoshop stores in image resource 0x040C as a
-     THUMBNAIL embedded resource, so the thumbnail preset serves it; one over
-     maxDataLengthBytes is skipped with a warning (TIKA-5033).
-
-   * 3MF packages are parsed as zip packages instead of failing as XML: the type is a
-     sub-type of application/zip, and the streaming zip detector recognizes it (TIKA-5031).
-
-   * 3MF packages have the image their package thumbnail relationship names emitted as the
-     THUMBNAIL, usually Metadata/thumbnail.png; a model part's own thumbnail is not taken
-     (TIKA-5032).
-
-   * New SubtitleParser for WebVTT (.vtt) and SubRip (.srt). Each cue becomes
-     <div class="cue"> with data-start/data-end (HH:MM:SS.mmm) and data-id, its text
-     cleaned of markup; WebVTT NOTE blocks become <div class="note"> and a Language
-     header sets dc:language. Both were parsed as plain text before, timings and
-     markup included. Magic fixes: SubRip with CRLF line endings (typo in the rule);
-     WebVTT with a title or tab after "WEBVTT", with a UTF-8 BOM and a title, or in
-     UTF-16 (TIKA-5028).
-
-   * New JsonDetector and JsonParser. JSON is now detected from content: the first 8 KB
-     must parse as objects or arrays with at least one key or string. One value is
-     application/json; several are the new application/x-ndjson (JSON Lines, also by
-     the names .jsonl and .ndjson). Parsing is lenient (comments, trailing commas,
-     single quotes, unquoted keys) and a cut-off document still counts. Markup quoted
-     in a JSON string no longer decides the type: a JSON file quoting <html> was
-     text/html, even when named .json, and one quoting %PDF- was application/pdf.
-     Arrays of bare numbers are not detected by content, and a JSON Lines file whose
-     first value fills the 8 KB is application/json unless its name says otherwise.
-     JsonParser emits one <p> per scalar, "key: value" for object members, with
-     strings unescaped; JSON was parsed as plain text before, escapes included.
-     To keep the plain-text output, exclude JsonParser in the Tika config; JSON
-     then falls back to the text parser and detection is not affected.
-     Detection does not depend on the encoding, and the encoding detectors still
-     pick it, so JSON in a legacy encoding is covered. A .json file that is not JSON
-     still goes to the text parser. One that breaks after the first 8 KB (cut off, or
-     a bad line in JSON Lines) keeps its text up to that point, writes the rest as
-     plain text and records a warning in tk:exception:warn (TIKA-5067).
-
-   * Detect Python scripts with /usr/bin/env python shebangs as text/x-python
-     instead of application/x-sh (TIKA-4408).
-
-   * Perl, Ruby, Node, PHP, Lua and Tcl scripts are detected by their shebang line
-     (#!/usr/bin/env ruby, #!/usr/local/bin/node, ...) instead of as application/x-sh.
-     Magic values with "\ " or "\t" now match a space or tab; the decoder wrote a NUL
-     byte instead, so about 25 rules never matched, among them Word 6 and Excel 5 at
-     offset 2080, BibTeX, KDE desktop entries and "#! /bin/sh". Of those, the text/x-diff
-     rules "*** " and "Only in " and the message/rfc822 rules "Forward to" and "Pipe to"
-     are dropped, and "diff " needs a "--- " or "*** " line within 1 KB (TIKA-4408).
-
-   * PPTX slides are extracted in presentation order (p:sldIdLst in presentation.xml)
-     instead of relationship-id order, which put rId10 before rId2; embedded-resource
-     page numbers follow the same order. Slides that are related but missing from the
-     list are extracted last and counted in msoffice:ppt:num-unlisted-slides (TIKA-5017).
-
-   * Superscript and subscript are kept as <sup>/<sub> in XHTML for docx (w:vertAlign,
-     directly or through a character style), pptx (a:rPr baseline), doc, RTF (\super,
-     \sub, \nosupersub) and HTML; they were dropped, so "x<sup>2</sup>" read "x2" and
-     footnote markers fused with the word before them. .ppt is not covered (TIKA-5016).
-
-   * VLM text recognizers (jina-ocr, OpenAI-compatible, Claude, Gemini) no longer corrupt
-     LaTeX math in model output: $...$, $$...$$, \(...\) and \[...\] are kept verbatim
-     instead of being read as Markdown, which dropped the backslash from \{, \} and \|
-     and split GFM table cells on |. Math is emitted as <span class="math inline"> or
-     <span class="math display">, and the Markdown writer outputs it unescaped (TIKA-5011).
-
-   * The OpenDocument parser writes repeated cells and rows (table:number-columns-repeated,
-     table:number-rows-repeated) once per repeat; a cell was written once with that
-     colspan and a row once, so values repeated across columns or rows were lost. As in
-     the Excel parsers, empty rows are dropped and empty cells are written only to pad
-     out to the next value in their row. Past 10 million characters and elements of
-     padding and repeated content per document, the rest are written once and padding
-     is dropped, with a tk:exception:warn entry (TIKA-5014).
-
-   * The OpenDocument parsers (open-document-parser, flat-open-document-parser) take
-     includeMissingRows, as the Excel parsers do: when true, each empty spreadsheet row
-     before a row with content is written as an empty row, up to 100,000 per document.
-     The default is false (TIKA-5014).
-
-   * VLM text recognizers keep superscripts and subscripts: inline <sup>/<sub> in model
-     output (x<sup>2</sup>, H<sub>2</sub>O, footnote markers) reach the XHTML as sup/sub
-     instead of plain text ("x2"), and the Markdown writer outputs them as inline HTML.
-
-   * Charset detection recognizes ISO-8859-5 (Cyrillic), ISO-8859-6 (Arabic) and ISO-8859-7
-     (Greek) without a declaration; they were reported as windows-1251/1256/1253, x-EUC-TW
-     or windows-1252, which garbled the text. When candidates decode identically, the
-     report is the charset most frequent on legacy-charset web pages, e.g. windows-1252
-     over ISO-8859-2 for Western text (TIKA-5019).
-
-   * Charset detection treats a byte-order mark as a strong hint, not a declaration: it
-     is honored only when the bytes after it decode in that charset, and a rejected BOM
-     is dropped rather than left in the text as junk characters (TIKA-5019).
-
-   * An HTML meta charset naming UTF-16 (or UTF-32) is read as UTF-8, as the WHATWG
-     prescan does: a meta readable as ASCII means the bytes are not UTF-16. A page with a
-     UTF-8 BOM and a UTF-16BE meta was decoded as UTF-16BE, turning its text into CJK
-     characters (TIKA-5019).
-
-   * Charset detection reads UTF-8 with sparse corruption (up to one bad sequence per
-     ten valid ones, existing U+FFFD not counted) as UTF-8 (TIKA-5019).
-
-   * Charset detection reports the windows-125x sibling of an ISO-8859 charset (e.g.
-     windows-1250 for ISO-8859-2) when the page's 0x80-0x9F bytes are punctuation that
-     only the windows charset prints (… “ ” €) and no letters decode differently, even
-     when the page declares the ISO charset (TIKA-5027).
-
-   * Charset detection uses a hashed byte n-gram model in place of the byte-bigram Naive
-     Bayes model, with UTF-16 and UTF-32 detected by the same model instead of a separate
-     UTF-16 detector. BOM-less UTF-16 with an emoji is no longer misread, UTF-32 is no longer
-     reported as UTF-16, a surrogate pair cut at the end of the sample no longer rules UTF-16
-     out, and short BOM-less UTF-16 Thai, Cyrillic or Indic text is no longer read as
-     windows-1252. Input the model calls binary gets the low-confidence windows-1252
-     fallback, as undetectable input did before. Adds IBM437 as a detected charset
-     (TIKA-5052, TIKA-5048).
-
-   * The charset model no longer calls valid UTF-8 binary when it has no NUL and no control
-     character other than tab, line feed, form feed, carriage return and escape (a character
-     cut at the end of the sample is allowed); its next most likely charset is used. Short
-     CJK, Greek and Thai samples were often called binary (TIKA-5052).
-
-   * Charset detection reads BOM-less UTF-16 with trailing NUL padding, U+0000 separators,
-     stray control code units or fully vocalized Arabic as UTF-16, not binary; Spanish,
-     Portuguese and Catalan text with ¡ ¿ º ª as windows-1252, not ISO-8859-3; Kurmanji
-     as windows-1254; and text with a few stray NUL bytes as text (TIKA-5052).
-
-   * Charset arbitration no longer defers to a declared charset whose decode has more
-     replacement characters than the best-scoring decode, such as a page declared
-     iso-8859-3 but written in windows-1252 (TIKA-5027).
-
-   * Charset detection keeps x-MacRoman instead of relabelling it windows-1252 when the
-     text has MacRoman curly quotes (TIKA-5052).
-
-   * A UTF-32 guess from the statistical model is dropped when the bytes are not valid
-     UTF-32 code points: binary with a few NULs in its header (a shader file of ASCII 0/1
-     after an 80 37 00 00 header) was reported as UTF-32BE (TIKA-5052).
-
-   * The structural UTF-32 check and the UTF-16 surrogate check read the whole detection
-     sample, not its first 512 bytes, and an all-NUL sample is not UTF-32: ar symbol
-     tables, zero-led disk images and NUL-led logs were reported as UTF-32BE and decoded
-     to replacement characters, and binary with a text-like head kept a UTF-16 label
-     (TIKA-5052).
-
-   * Charset detection no longer reads ASCII text with a few control characters (logs with
-     escape or form-feed bytes, IRC colour codes, record separators, banners) as BOM-less
-     UTF-16: when the model returns UTF-16 or UTF-32 as its only candidate, the junk filter
-     now compares that decode against windows-1252 and keeps whichever reads as text. A
-     single-byte label whose decode of the probe is identical to windows-1252's (one stray
-     accented byte in English labelled windows-1254 or x-MacRoman) is reported as
-     windows-1252 (TIKA-5052).
-
-   * The junk model that arbitrates between charset candidates was retrained with UTF-16
-     misreads of every script (text read as UTF-16, and UTF-16 text read as a single-byte
-     charset) and with fully vocalized Arabic, so a BOM-less UTF-16 decode of vocalized
-     Arabic is no longer scored below its windows-1252 misread (TIKA-5027).
-
-   * XHTML output no longer contains empty or whitespace-only b/strong/i/em/sup/sub
-     elements, and whitespace at their edges is written outside them (<b>Note: </b>
-     becomes <b>Note:</b> ); u and s are unchanged. The Markdown writer does the same for
-     **, * and ~~, which it wrote as literal asterisks for <b>Note: </b> (TIKA-5018).
-
-   * The junk detector, which arbitrates between candidate charsets, decodes numeric
-     character references in HTML as browsers do: &#128;-&#159; are the windows-1252
-     characters (&#150; is an en dash, not a C1 control), and &#0;, surrogates and values
-     past U+10FFFF are U+FFFD. One pass, so &#38;#x41; stays &#x41; (TIKA-5044).
-
-   * Charset arbitration uses a new junk model: hashed codepoint n-grams trained on pairs of a
-     correct and a wrong decode of the same bytes, including the candidates the detector
-     chain really produces. The CJK family gate and the Latin letter gate are gone; when
-     the model's margin is thin, the declared or structural charset wins. tika-eval's
-     languageness comes from the same model and gains tika-eval:languagenessMin (the worst
-     200-character window, which finds a damaged region in a clean document) and
-     tika-eval:languagenessCoverage. Languageness is -99 (unknown) for text with no letters
-     or with under 90% of its letters in scripts the model was trained on (TIKA-5027).
-
-   * Big5 text decodes as browsers do: Big5-HKSCS with the 144 byte pairs where the WHATWG
-     Encoding Standard differs patched to the WHATWG value. A3E1 is the euro sign instead of
-     U+FFFD; A145, A1E3 and A1FE are the CP950 forms U+2027, U+FF5E and U+FF0F; six pairs in
-     C6CF-C6DF are radicals and ditto marks, not kana. Detected-charset metadata is unchanged;
-     tk:decoded-charset is x-Big5-HKSCS-WHATWG, which Charset.forName does not resolve
-     (TIKA-5052).
-
-   * EUC-JP text decodes as browsers do: x-eucJP-Open with nine pairs patched to the WHATWG
-     value, the Microsoft forms windows-31j already gives for Shift_JIS (A1C1 wave dash is
-     U+FF5E, A1DD minus U+FF0D, A1F1/A1F2/A2CC cent, pound and not signs U+FFE0-FFE2, A1BD
-     U+2015, A1C2 U+2225, FCFB/FCFC U+FFE2/U+FFE4). tk:decoded-charset is
-     x-eucJP-Open-WHATWG (TIKA-5052).
-
-   * Charset detection finds non-ASCII text past the first 16 KB, as in an email with a
-     long ASCII header block, a log or a CSV: those were reported as windows-1252. When the
-     leading sample is not conclusive, detection reads on (up to 16 MB of a file or byte
-     array, 1 MB of a stream) and adds the bytes around each non-ASCII byte and each
-     ISO-2022, HZ or UTF-7 sequence to the sample, stopping at 50 non-ASCII bytes or 16
-     UTF-8 characters. Fewer than 8 scattered non-ASCII bytes leave the sample as it was.
-     The junk filter scores the same sample. EncodingProbeCache keys on a probe kind
-     (TIKA-5046).
+   * HTML main-content extraction: tika-readability, a jsoup port of Mozilla Readability,
+     runs in JSoupParser with "readability-jsoup-filter" (off by default); "jsoup-filters"
+     runs a list of jsoup filters (TIKA-5054).
 
   OTHER CHANGES
 
-   * On Java 24 and later, large XML-based files (spreadsheets above all) were cut off
-     partway: Java 24 tightened seven XML parser limits, among them entity sizes, against
-     which it counts every &lt; &amp; &quot; in a document. Tika sets no XML
-     parser limits of its own. The tika-server and tika-grpc Docker images now set all
-     seven to their Java 17-23 values in JAVA_TOOL_OPTIONS, which still stop entity
-     expansion attacks; the new XML Parser Limits page gives the same flags for
-     everywhere else (TIKA-5092).
-
-   * Pipes plugin zips can be built from Maven Central: each plugin jar lists the jars its
-     zip holds, with checksums, and tika-plugin-maven-plugin:assemble fetches them and
-     writes the zip. The zips no longer carry classes/META-INF; a plugin's extensions.idx
-     is read from its jar in lib/ (TIKA-5079).
-
-   * The tika-server Docker images load pipes plugin zips from /tika-plugins. tika-server
-     adds the directories in the tika.plugins.extraRoots system property to its default
-     plugin-roots, and /async now gets the default plugin-roots as /pipes does (TIKA-5079).
+   * tika-eval Compare reports text that moved between the two extracts (order_* columns,
+     moved_text reports), and applies the maxTokens and maxContentLength settings, which
+     were ignored (TIKA-5022).
 
    * The file-to-markdown-docker agent skill turns OCR off with an empty text-recognizers
-     list and a server block (its tesseract-ocr-parser config failed to load since 4.2.0),
-     and checks tk:parsed-by-full-set, not pdf:ocr-page-count, to confirm OCR ran. A test
-     loads every config in the user skills in tika-app and tika-server.
-
-   * A runtime fetcher or emitter save or delete reaches running pipes workers at
-     their next fetch, through a change token on file and ignite stores
-     (ConfigStore.changeToken); before, a worker kept the instance it first built
-     until it restarted (TIKA-5001).
-
-   * PEM-armored CMS/PKCS7 (-----BEGIN PKCS7----- or -----BEGIN CMS-----) is parsed like
-     DER: Pkcs7Parser and the opt-in pkcs-7-detector report the smime-type and extract
-     signed content; -----BEGIN CMS----- is now detected (TIKA-5002).
-
-   * Markdown output writes a line break inside a table cell as <br>, so the row no
-     longer splits, and no longer prefixes the text after a line break or at the start
-     of a paragraph with &#32; (TIKA-5012).
-
-   * Markdown output writes a table with merged cells (colspan/rowspan) as an HTML table
-     instead of a pipe table, which dropped the spans. A nested table is still flattened
-     into its cell, now with <br> between its rows and a space between its cells; its text
-     was fused with the cell's before (TIKA-5015).
-
-   * A PDF with pages that pages.ocr.maxPages kept from the OCR engine records
-     skipped:max-pages in tk:ocr-warnings; before, the cap left no trace and
-     pdf:ocr-page-count still counted those pages (TIKA-5013).
-
-   * tika-eval Compare reports text that moved between the two extracts (a reordered
-     slide, a title written at the end of a page instead of the start): order_* columns
-     in content_comparisons and the moved_text and moved_text_by_mime reports. The
-     maxTokens and maxContentLength settings in a tika-eval config are now applied; they
-     were ignored, and the maxContentLength default is now the 10,000,000 that was in
-     effect (TIKA-5022).
+     list; its config had failed to load since 4.2.0.
 
 Release 4.2.0 - 10/25/2026
 
