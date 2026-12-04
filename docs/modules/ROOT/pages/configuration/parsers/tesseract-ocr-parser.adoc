@@ -59,6 +59,20 @@ include::example$tesseract-basic.json[]
 ----
 icon:github[] https://github.com/apache/tika/blob/main/tika-parsers/tika-parsers-standard/tika-parsers-standard-integration-tests/src/test/resources/config-examples/tesseract-basic.json[View source on GitHub]
 
+== Text of inline images
+
+In `/rmeta` and pipes output, `inlineImageText` says where the text of an inline image
+(embedded resource type `INLINE`, a picture in a docx or pptx, say) goes: `PARENT` (the
+default: the content of the document that holds the image; the image's own content is
+empty), `IMAGE` (the image's own content) or `BOTH`. The 4.2 `inlineContent` is still
+read: `true` is `BOTH`, `false` is `IMAGE`.
+
+Only an image the engine reads is recognized, and only then does its text move: a
+part marked `INLINE` that is not an `image/*` type keeps its own text. EMF and WMF
+pictures, which is what the preview of an embedded Office object usually is, are not
+recognized by any bundled engine. A raster preview is an inline picture like any
+other, so its recognized text lands in the parent next to the embedded object's own.
+
 == Full Configuration
 
 Every option with its default value and an inline comment describing it. Named under

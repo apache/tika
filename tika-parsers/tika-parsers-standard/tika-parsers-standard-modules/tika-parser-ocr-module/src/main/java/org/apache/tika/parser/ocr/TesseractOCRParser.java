@@ -67,20 +67,15 @@ import org.apache.tika.config.TempLimits;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
-import org.apache.tika.extractor.ParentContentHandler;
 import org.apache.tika.io.IsolatedInput;
 import org.apache.tika.io.TemporaryResources;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
-import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.AbstractExternalProcessParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.enricher.TextRecognizer;
-import org.apache.tika.sax.BodyContentHandler;
-import org.apache.tika.sax.EmbeddedContentHandler;
-import org.apache.tika.sax.TeeContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.ProcessUtils;
 import org.apache.tika.utils.StringUtils;
@@ -292,7 +287,7 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             //this is the text output file name specified on the tesseract
             //commandline.  The actual output file name will have a suffix added.
             File tmpOCROutputFile = tmp.createTemporaryFile();
-            ContentHandler baseHandler = getContentHandler(config.isInlineContent(), handler, metadata, parseContext);
+            ContentHandler baseHandler = config.getInlineImageText().route(handler, metadata, parseContext);
             XHTMLContentHandler xhtml = new XHTMLContentHandler(baseHandler, metadata, parseContext);
             xhtml.startDocument();
             parse(tikaStream, tmpOCROutputFile, xhtml, metadata, parseContext, config);
@@ -329,25 +324,6 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             return userConfig;
         }
         return defaultConfig;
-    }
-
-    private ContentHandler getContentHandler(boolean isInlineContent,
-                                             ContentHandler handler, Metadata metadata, ParseContext parseContext) {
-        if (! isInlineContent) {
-            return handler;
-        }
-        //check for inlining of the parent content handler
-        //if there's no parent, skip
-        ParentContentHandler parentContentHandler = parseContext.get(ParentContentHandler.class);
-        if (parentContentHandler == null) {
-            return handler;
-        }
-        String embeddedType = metadata.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
-        if (! TikaCoreProperties.EmbeddedResourceType.INLINE.name().equals(embeddedType)) {
-            return handler;
-        }
-        //check for literally the same or wrapped parent and handler?
-        return new TeeContentHandler(new EmbeddedContentHandler(new BodyContentHandler(parentContentHandler.getContentHandler())), handler);
     }
 
     private void parse(TikaInputStream tikaInputStream, File tmpOCROutputFile,

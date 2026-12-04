@@ -10,7 +10,7 @@
         "useMaxCompletionTokens": false,
         "timeoutMillis": 300000,
         "apiKey": "",
-        "inlineContent": true,
+        "inlineImageText": "PARENT",
         "skipOcr": false,
         "textRecognizer": true,
         "minFileSizeToOcr": 0,
