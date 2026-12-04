@@ -412,6 +412,26 @@ public class ODFParserTest extends TikaTest {
         assertContains("</object>", r.xml);
     }
 
+    @Test
+    public void testFlatBodyPicturesAreInline() throws Exception {
+        for (String file : new String[]{"testODTMacro.fodt", "testODSMacro.fods"}) {
+            List<Metadata> metadataList = getRecursiveMetadata(file);
+            int pictures = 0;
+            for (Metadata m : metadataList.subList(1, metadataList.size())) {
+                if ("image/png".equals(m.get(HttpHeaders.CONTENT_TYPE))) {
+                    pictures++;
+                    assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(),
+                            m.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE), file);
+                }
+            }
+            assertEquals(1, pictures, file);
+        }
+        //the rendering of an embedded chart is not a body picture
+        List<Metadata> chart = getRecursiveMetadata("testFODS_embeddedChart.fods");
+        assertEquals(2, chart.size());
+        assertNull(chart.get(1).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+    }
+
     @Test //TIKA-4744
     public void testSvgTitleInStyledSpan() throws Exception {
         // Empty <svg:title/>/<svg:desc/> inside a <draw:connector> or

@@ -92,6 +92,40 @@ public class RFC822ParserTest extends TikaTest {
         assertNull(att.get(TikaCoreProperties.MODIFIED));
     }
 
+    @Test
+    public void testPartsTheHtmlShowsAreInline() throws Exception {
+        String image = "\r\nContent-Transfer-Encoding: base64\r\n\r\nR0lGODlhAQABAAAAACw=\r\n";
+        String eml = "From: a@example.com\r\nSubject: s\r\nMIME-Version: 1.0\r\n"
+                + "Content-Type: multipart/related; boundary=\"b\"\r\n\r\n"
+                + "--b\r\nContent-Type: text/html\r\n\r\n<html><body><p>body</p>"
+                + "<img src=\"cid:one@example.com\"><img SRC='CID:two%40example.com'>"
+                + "<a href=\"cid:three@example.com\">linked</a>"
+                + "<img src=\"cid:four@example.com\"></body></html>\r\n"
+                + "--b\r\nContent-Type: image/gif\r\nContent-ID: <one@example.com>" + image
+                + "--b\r\nContent-Type: image/gif\r\nContent-ID: <two@example.com>" + image
+                + "--b\r\nContent-Type: image/gif\r\nContent-ID: <three@example.com>" + image
+                + "--b\r\nContent-Type: image/gif\r\nContent-ID: <four@example.com>"
+                + "\r\nContent-Disposition: attachment; filename=\"four.gif\"" + image
+                + "--b\r\nContent-Type: image/gif\r\nContent-ID: <five@example.com>" + image
+                + "--b--\r\n";
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(eml.getBytes(US_ASCII))) {
+            list = getRecursiveMetadata(tis, AUTO_DETECT_PARSER, new Metadata(), new ParseContext(), false);
+        }
+        assertEquals(6, list.size());
+        String inline = TikaCoreProperties.EmbeddedResourceType.INLINE.toString();
+        String attachment = TikaCoreProperties.EmbeddedResourceType.ATTACHMENT.toString();
+        assertEquals(inline, list.get(1).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+        assertEquals(inline, list.get(2).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+        // linked to, not shown
+        assertEquals(attachment, list.get(3).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+        // the sender's disposition wins
+        assertEquals("four.gif", list.get(4).get(TikaCoreProperties.RESOURCE_NAME_KEY));
+        assertEquals(attachment, list.get(4).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+        // not referenced
+        assertEquals(attachment, list.get(5).get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+    }
+
     private String createdFor(String dateHeader) throws Exception {
         String eml = "From: a@example.com\r\nDate: " + dateHeader + "\r\nSubject: s\r\n\r\nbody\r\n";
         Metadata metadata = new Metadata();

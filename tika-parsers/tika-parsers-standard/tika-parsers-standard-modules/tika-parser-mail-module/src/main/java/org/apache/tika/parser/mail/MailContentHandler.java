@@ -18,11 +18,17 @@ package org.apache.tika.parser.mail;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.Stack;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.io.output.UnsynchronizedByteArrayOutputStream;
@@ -76,6 +82,9 @@ class MailContentHandler implements ContentHandler {
 
     //TODO -- specific handling for other multipart subtypes?  mixed, parallel, digest
     private static final String MULTIPART_ALTERNATIVE = "multipart/alternative";
+    // what the html shows (src, css url), not what it links to (href)
+    private static final Pattern CID_REFERENCE = Pattern.compile(
+            "(?i)(?:\\bsrc\\s*=\\s*|\\burl\\(\\s*)[\"']?cid:([^\\s\"'<>)]+)");
 
     private final XHTMLContentHandler handler;
     private final Metadata metadata;
@@ -88,6 +97,8 @@ class MailContentHandler implements ContentHandler {
     //keeps track of multipart/alternative and its children
     private Stack<Part> alternativePartBuffer = new Stack<>();
     private Stack<BodyDescriptor> parts = new Stack<>();
+    // Content-IDs the html parts seen so far point at
+    private final Set<String> referencedContentIds = new HashSet<>();
     MailContentHandler(XHTMLContentHandler xhtml, Detector detector, Metadata metadata,
                        ParseContext context, boolean strictParsing,
                        boolean extractAllAlternatives) {
@@ -123,12 +134,17 @@ class MailContentHandler implements ContentHandler {
         if (body instanceof MaximalBodyDescriptor) {
             handleMaximalBodyDescriptor((MaximalBodyDescriptor)body, submd);
         }
+        boolean html = MediaType.TEXT_HTML.toString().equalsIgnoreCase(body.getMimeType());
         //if we're in a multipart/alternative or any one of its children
         //add the bodypart to the latest that was added
         if (!extractAllAlternatives && alternativePartBuffer.size() > 0) {
             UnsynchronizedByteArrayOutputStream bos = UnsynchronizedByteArrayOutputStream.builder().get();
             IOUtils.copy(is, bos);
-            alternativePartBuffer.peek().children.add(new BodyContents(submd, bos.toByteArray()));
+            byte[] bytes = bos.toByteArray();
+            if (html) {
+                recordContentIdReferences(bytes);
+            }
+            alternativePartBuffer.peek().children.add(new BodyContents(submd, bytes));
         } else if (!extractAllAlternatives && parts.size() < 2) {
             //if you're at the first level of embedding
             //and you're not in an alternative part block
@@ -137,6 +153,9 @@ class MailContentHandler implements ContentHandler {
             UnsynchronizedByteArrayOutputStream bos = UnsynchronizedByteArrayOutputStream.builder().get();
             IOUtils.copy(is, bos);
             final byte[] bytes = bos.toByteArray();
+            if (html) {
+                recordContentIdReferences(bytes);
+            }
             if (detectInlineTextOrHtml(submd, bytes)) {
                 handleInlineBodyPart(new BodyContents(submd, bytes));
             } else {
@@ -144,6 +163,12 @@ class MailContentHandler implements ContentHandler {
                 try (TikaInputStream tis = TikaInputStream.get(bytes)) {
                     handleEmbedded(tis, submd);
                 }
+            }
+        } else if (html) {
+            byte[] bytes = IOUtils.toByteArray(is);
+            recordContentIdReferences(bytes);
+            try (TikaInputStream tis = TikaInputStream.get(bytes)) {
+                handleEmbedded(tis, submd);
             }
         } else {
             //else handle as you would any other embedded content
@@ -153,8 +178,37 @@ class MailContentHandler implements ContentHandler {
         }
     }
 
+    private void recordContentIdReferences(byte[] html) {
+        Matcher m = CID_REFERENCE.matcher(new String(html, StandardCharsets.ISO_8859_1));
+        while (m.find()) {
+            String cid = m.group(1);
+            referencedContentIds.add(cid);
+            try {
+                referencedContentIds.add(URLDecoder.decode(cid, StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException e) {
+                //not percent-encoded
+            }
+        }
+    }
+
+    private boolean isReferencedFromHtml(String contentId) {
+        if (contentId == null) {
+            return false;
+        }
+        contentId = contentId.trim();
+        if (contentId.startsWith("<") && contentId.endsWith(">")) {
+            contentId = contentId.substring(1, contentId.length() - 1);
+        }
+        return referencedContentIds.contains(contentId);
+    }
+
     private void handleMaximalBodyDescriptor(MaximalBodyDescriptor body, Metadata submd) {
         String contentDispositionType = body.getContentDispositionType();
+        if (StringUtils.isBlank(contentDispositionType)
+                && isReferencedFromHtml(body.getContentId())) {
+            submd.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                    TikaCoreProperties.EmbeddedResourceType.INLINE.toString());
+        }
         if (contentDispositionType != null && !contentDispositionType.isEmpty()) {
             StringBuilder contentDisposition = new StringBuilder(contentDispositionType);
             if ("attachment".equalsIgnoreCase(contentDispositionType)) {

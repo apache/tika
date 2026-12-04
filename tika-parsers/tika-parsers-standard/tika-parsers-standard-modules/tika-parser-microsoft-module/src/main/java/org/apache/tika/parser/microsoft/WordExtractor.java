@@ -667,6 +667,8 @@ public class WordExtractor extends AbstractPOIFSExtractor {
             TikaInputStream tis = TikaInputStream.get(picture.getContent());
             Metadata picMetadata = Metadata.newInstance(context);
             picMetadata.set(TikaCoreProperties.RESOURCE_NAME_EXTENSION_INFERRED, true);
+            picMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                    TikaCoreProperties.EmbeddedResourceType.INLINE.name());
             handleEmbeddedResource(tis, picMetadata, filename, null,
                     null, mimeType, xhtml, false);
             pictures.recordOutput(picture);

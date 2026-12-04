@@ -22,6 +22,7 @@ import java.io.InputStream;
 
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.io.input.UnsynchronizedByteArrayInputStream;
+import org.apache.poi.openxml4j.opc.PackageRelationshipTypes;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
 
@@ -30,6 +31,7 @@ import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.XHTMLContentHandler;
 
@@ -39,14 +41,17 @@ class BinaryDataHandler extends AbstractPartHandler {
     private final XHTMLContentHandler handler;
     private final Metadata metadata;
     private final ParseContext parseContext;
+    private final RelationshipsManager relationshipsManager;
     private boolean inBinaryData = false;
     private StringBuilder buffer = new StringBuilder();
 
 
-    public BinaryDataHandler(XHTMLContentHandler handler, Metadata metadata, ParseContext context) {
+    public BinaryDataHandler(XHTMLContentHandler handler, Metadata metadata, ParseContext context,
+                             RelationshipsManager relationshipsManager) {
         this.handler = handler;
         this.metadata = metadata;
         this.parseContext = context;
+        this.relationshipsManager = relationshipsManager;
     }
 
 
@@ -65,6 +70,12 @@ class BinaryDataHandler extends AbstractPartHandler {
             EmbeddedDocumentExtractor embeddedDocumentExtractor =
                     EmbeddedDocumentUtil.getEmbeddedDocumentExtractor(parseContext);
             Metadata embeddedMetadata = Metadata.newInstance(parseContext);
+            // relies on the .rels part preceding the image part, as Word writes it
+            if (relationshipsManager.isTargetOf(getName(),
+                    PackageRelationshipTypes.IMAGE_PART)) {
+                embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                        TikaCoreProperties.EmbeddedResourceType.INLINE.name());
+            }
             try (TikaInputStream tis = TikaInputStream.get(getInputStream())) {
                 embeddedDocumentExtractor.parseEmbedded(tis, handler, embeddedMetadata, parseContext, true);
             } catch (IOException e) {

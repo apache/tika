@@ -17,6 +17,7 @@
 package org.apache.tika.parser.microsoft.ooxml.xwpf.ml2006;
 
 
+import java.net.URI;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -43,6 +44,32 @@ class RelationshipsManager {
             return thisPackageRels.get(id);
         }
         return null;
+    }
+
+    /**
+     * @return true if a relationship of this type, among those read so far, targets the part
+     */
+    public boolean isTargetOf(String partName, String type) {
+        if (partName == null) {
+            return false;
+        }
+        for (Map.Entry<String, Map<String, Relationship>> e : map.entrySet()) {
+            for (Relationship r : e.getValue().values()) {
+                if (!type.equals(r.getContentType()) || r.getTarget() == null
+                        || r.getTargetMode() == TargetMode.EXTERNAL) {
+                    continue;
+                }
+                try {
+                    if (partName.equals(
+                            URI.create(e.getKey()).resolve(r.getTarget()).getPath())) {
+                        return true;
+                    }
+                } catch (IllegalArgumentException ex) {
+                    //unresolvable target
+                }
+            }
+        }
+        return false;
     }
 
     private String convertRelsFileNameToPackageName(String relsFileName) {

@@ -19,7 +19,9 @@ package org.apache.tika.parser.odf;
 import static org.apache.tika.sax.XHTMLContentHandler.XHTML;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.BitSet;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Stack;
@@ -36,6 +38,7 @@ import org.apache.tika.extractor.EmbeddedDocumentExtractor;
 import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.ElementMappingContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
@@ -131,6 +134,10 @@ class OpenDocumentBodyHandler extends ElementMappingContentHandler {
     boolean hasWrittenStartStyleTags = false;
     //if we're in a binary-data tag
     boolean inBinaryData = false;
+    private boolean inDrawImage = false;
+    private boolean binaryDataIsBodyPicture = false;
+    //per open draw:frame: true once it has a draw:object; a later draw:image is that object's rendering
+    private final Deque<Boolean> frameHasObject = new ArrayDeque<>();
     private EmbeddedDocumentExtractor embeddedDocumentExtractor;
     private StringBuilder base64BinaryDataBuffer = new StringBuilder();
     private int nodeDepth = 0;
@@ -462,8 +469,21 @@ class OpenDocumentBodyHandler extends ElementMappingContentHandler {
             handler.endElement(XHTMLContentHandler.XHTML, "img", "img");
         }
 
+        if (DRAW_NS.equals(namespaceURI)) {
+            if ("frame".equals(localName)) {
+                frameHasObject.push(false);
+            } else if (("object".equals(localName) || "object-ole".equals(localName))
+                    && !frameHasObject.isEmpty()) {
+                frameHasObject.pop();
+                frameHasObject.push(true);
+            } else if ("image".equals(localName)) {
+                inDrawImage = true;
+            }
+        }
+
         if (BINARY_DATA.equals(localName)) {
             inBinaryData = true;
+            binaryDataIsBodyPicture = inDrawImage && !Boolean.TRUE.equals(frameHasObject.peek());
             return;
         }
         // keep track of current node type. If it is a text node,
@@ -575,6 +595,13 @@ class OpenDocumentBodyHandler extends ElementMappingContentHandler {
     @Override
     public void endElement(String namespaceURI, String localName, String qName)
             throws SAXException {
+        if (DRAW_NS.equals(namespaceURI)) {
+            if ("frame".equals(localName)) {
+                frameHasObject.poll();
+            } else if ("image".equals(localName)) {
+                inDrawImage = false;
+            }
+        }
         if (BINARY_DATA.equals(localName)) {
             inBinaryData = false;
             try {
@@ -662,9 +689,6 @@ class OpenDocumentBodyHandler extends ElementMappingContentHandler {
 
     private void processBinaryData() throws IOException, SAXException, TikaException {
 
-        //TODO: figure out whether we're in an inline image or a regular
-        //attachment and add that info to the embedded metadata
-
         byte[] bytes = Base64.decodeBase64(base64BinaryDataBuffer.toString());
         //clear state before parsing
         base64BinaryDataBuffer.setLength(0);
@@ -675,6 +699,10 @@ class OpenDocumentBodyHandler extends ElementMappingContentHandler {
                     EmbeddedDocumentUtil.getEmbeddedDocumentExtractor(parseContext);
         }
         Metadata embeddedMetadata = Metadata.newInstance(parseContext);
+        if (binaryDataIsBodyPicture) {
+            embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                    TikaCoreProperties.EmbeddedResourceType.INLINE.toString());
+        }
         if (embeddedDocumentExtractor.shouldParseEmbedded(embeddedMetadata, parseContext)) {
             try (TikaInputStream tis = TikaInputStream.get(bytes)) {
                 embeddedDocumentExtractor.parseEmbedded(tis, handler, embeddedMetadata, parseContext, true);

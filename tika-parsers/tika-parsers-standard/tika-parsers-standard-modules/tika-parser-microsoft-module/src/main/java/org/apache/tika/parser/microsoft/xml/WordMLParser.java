@@ -274,7 +274,7 @@ public class WordMLParser extends AbstractXML2003Parser {
                 }
                 handler.startElement(XHTMLContentHandler.XHTML, IMG, IMG, attrs);
                 handler.endElement(XHTMLContentHandler.XHTML, IMG, IMG);
-                handleEmbedded(false);
+                handleEmbedded(false, true);
             } else if (BIN_DATA.equals(localName)) {
                 inBin = false;
                 boolean success = false;
@@ -288,12 +288,12 @@ public class WordMLParser extends AbstractXML2003Parser {
                     buffer.setLength(0);
                 }
                 if (success && !inPict) {
-                    handleEmbedded(true);
+                    handleEmbedded(true, false);
                 }
             }
         }
 
-        private void handleEmbedded(boolean outputHtml) throws SAXException {
+        private void handleEmbedded(boolean outputHtml, boolean isPict) throws SAXException {
             if (rawBytes != null) {
                 try (TikaInputStream tis = TikaInputStream.get(rawBytes)) {
                     Metadata metadata = Metadata.newInstance(parseContext);
@@ -302,6 +302,10 @@ public class WordMLParser extends AbstractXML2003Parser {
                     }
                     if (pictSource != null) {
                         metadata.set(TikaCoreProperties.ORIGINAL_RESOURCE_NAME, pictSource);
+                    }
+                    if (isPict) {
+                        metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                                TikaCoreProperties.EmbeddedResourceType.INLINE.name());
                     }
                     if (embeddedDocumentExtractor.shouldParseEmbedded(metadata, parseContext)) {
                         embeddedDocumentExtractor.parseEmbedded(tis, handler, metadata, parseContext, outputHtml);

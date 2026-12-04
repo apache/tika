@@ -59,6 +59,7 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.xml.DcXMLParser;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ContentHandlerDecorator;
 import org.apache.tika.sax.EmbeddedContentHandler;
 import org.apache.tika.sax.XHTMLBalancingHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
@@ -203,6 +204,7 @@ public class EpubParser implements Parser {
         extractMetadata(zipFile, metadata, context);
         Set<String> encryptedItems = checkForDRM(zipFile);
         Set<String> processed = new HashSet<>();
+        Set<String> bodyImages = new HashSet<>();
         Set<SAXException> saxExceptions = new HashSet<>();
         int spineSeen = 0, spineParsed = 0, spineMissing = 0, spineNonHtml = 0;
         for (String id : contentOrderScraper.contentItems) {
@@ -230,7 +232,8 @@ public class EpubParser implements Parser {
                     zae = path == null ? null : zipFile.getEntry(path);
                     if (zae != null) {
                         try (TikaInputStream tis = entryStream(zipFile, zae)) {
-                            content.parse(tis, bodyHandler, metadata, context);
+                            content.parse(tis, new ImageRefHandler(bodyHandler, path, bodyImages),
+                                    metadata, context);
                             spineParsed++;
                         } catch (SAXException e) {
                             if (WriteLimitReachedException.isWriteLimitReached(e)) {
@@ -279,6 +282,7 @@ public class EpubParser implements Parser {
                 if (shouldHandleEmbedded(hRefMediaPair.media)) {
                     handleEmbedded(zipFile, fullPath, hRefMediaPair,
                             id.equals(contentOrderScraper.getCoverId()),
+                            bodyImages.contains(fullPath),
                             embeddedDocumentExtractor, xhtml, metadata, context);
                 }
             }
@@ -429,7 +433,7 @@ public class EpubParser implements Parser {
     }
 
     private void handleEmbedded(ZipFile zipFile, String fullPath, HRefMediaPair hRefMediaPair,
-                                boolean cover,
+                                boolean cover, boolean bodyImage,
                                 EmbeddedDocumentExtractor embeddedDocumentExtractor,
                                 XHTMLContentHandler xhtml, Metadata parentMetadata,
                                 ParseContext context)
@@ -446,6 +450,9 @@ public class EpubParser implements Parser {
         if (cover) {
             embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
                     TikaCoreProperties.EmbeddedResourceType.THUMBNAIL.toString());
+        } else if (bodyImage) {
+            embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                    TikaCoreProperties.EmbeddedResourceType.INLINE.toString());
         }
         if (!embeddedDocumentExtractor.shouldParseEmbedded(embeddedMetadata, context)) {
             return;
@@ -592,6 +599,37 @@ public class EpubParser implements Parser {
             } else if ("spine".equalsIgnoreCase(localName)) {
                 inSpine = false;
             }
+        }
+    }
+
+    /**
+     * Collects the entries that a spine document shows as pictures:
+     * html img/@src and svg image/@href.
+     */
+    private static class ImageRefHandler extends ContentHandlerDecorator {
+        private final String from;
+        private final Set<String> refs;
+
+        ImageRefHandler(ContentHandler handler, String from, Set<String> refs) {
+            super(handler);
+            this.from = from;
+            this.refs = refs;
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String name, Attributes atts)
+                throws SAXException {
+            String ref = null;
+            if ("img".equalsIgnoreCase(localName)) {
+                ref = XMLReaderUtils.getAttrValue("src", atts);
+            } else if ("image".equalsIgnoreCase(localName)) {
+                ref = XMLReaderUtils.getAttrValue("href", atts);
+            }
+            String path = ZipEntryPaths.resolve(from, ref);
+            if (path != null) {
+                refs.add(path);
+            }
+            super.startElement(uri, localName, name, atts);
         }
     }
 

@@ -19,6 +19,7 @@ package org.apache.tika.parser.epub;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -156,6 +157,29 @@ public class EpubParserTest extends TikaTest {
         assertNotNull(cover);
         assertEquals(TikaCoreProperties.EmbeddedResourceType.THUMBNAIL.toString(),
                 cover.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE));
+    }
+
+    @Test
+    public void testSpineImagesAreInline() throws Exception {
+        assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(),
+                resourceType("testEPUB_multi-metadata-vals.epub", "epub/images/titlepage.png"));
+        assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(),
+                resourceType("testEPUB_multi-metadata-vals.epub", "epub/images/logo.png"));
+        //svg image/@xlink:href in an iBooks page
+        assertEquals(TikaCoreProperties.EmbeddedResourceType.INLINE.toString(),
+                resourceType("testiBooks.ibooks", "OPS/assets/images/White_background_a.jpg"));
+        //in the manifest, but no spine document shows it
+        assertNull(resourceType("testiBooks.ibooks",
+                "OPS/assets/thumbs/content1/large/thumb-1.jpg"));
+    }
+
+    private String resourceType(String file, String entryName) throws Exception {
+        for (Metadata m : getRecursiveMetadata(file)) {
+            if (entryName.equals(m.get(TikaCoreProperties.RESOURCE_NAME_KEY))) {
+                return m.get(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE);
+            }
+        }
+        throw new AssertionError("no embedded " + entryName + " in " + file);
     }
 
     @Test
