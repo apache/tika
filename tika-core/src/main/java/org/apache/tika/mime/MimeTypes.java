@@ -82,6 +82,8 @@ public final class MimeTypes implements Detector, Serializable {
     private static final int BINARY_CONTROL_PERCENT = 5;
     private static final boolean[] SAFE_CONTROL = new boolean[0x20];
     private static final int MIN_TEXT_BEFORE_NUL_TAIL = 128;
+    // text magic at or below this priority (a leading "<br", "//", a BOM) can sit in front of binary
+    private static final int WEAK_TEXT_MAGIC_PRIORITY = 20;
 
     static {
         SAFE_CONTROL['\t'] = true;
@@ -259,7 +261,13 @@ public final class MimeTypes implements Detector, Serializable {
             }
         }
 
-        List<MimeType> result = matchMagics(data);
+        List<MimeType> result = new ArrayList<>(1);
+        int priority = matchMagics(data, result);
+        if (!result.isEmpty() && priority <= WEAK_TEXT_MAGIC_PRIORITY && allTextBased(result)
+                && !startsWithBom(data) && !readsAsText(data)) {
+            // e.g. a PHP warning a server wrote in front of a .doc download
+            return rootMimeTypeL;
+        }
         if (!result.isEmpty()) {
             for (int i = 0; i < result.size(); i++) {
                 final MimeType matched = result.get(i);
@@ -326,6 +334,12 @@ public final class MimeTypes implements Detector, Serializable {
 
     private List<MimeType> matchMagics(byte[] data) {
         List<MimeType> result = new ArrayList<>(1);
+        matchMagics(data, result);
+        return result;
+    }
+
+    /** Adds the best-priority matches to {@code result}; returns their priority, or -1 if none. */
+    private int matchMagics(byte[] data, List<MimeType> result) {
         int currentPriority = -1;
         for (Magic magic : magics) {
             if (currentPriority > 0 && currentPriority > magic.getPriority()) {
@@ -336,7 +350,29 @@ public final class MimeTypes implements Detector, Serializable {
                 currentPriority = magic.getPriority();
             }
         }
-        return result;
+        return currentPriority;
+    }
+
+    private boolean allTextBased(List<MimeType> types) {
+        for (MimeType type : types) {
+            if (!isTextBased(type)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The classifier's verdict on the prefix; true when it is too short to judge. */
+    private static boolean readsAsText(byte[] data) {
+        byte[] content = withoutNulTail(data);
+        return content.length < TextBinaryClassifier.MIN_LENGTH || TextBinaryClassifier.isText(content);
+    }
+
+    // the classifier misreads some BOM-led UTF-16 text, so a BOM keeps its text type here
+    private static boolean startsWithBom(byte[] data) {
+        return startsWithUtf8Bom(data) || (data.length >= 2
+                && ((data[0] == (byte) 0xFF && data[1] == (byte) 0xFE)
+                || (data[0] == (byte) 0xFE && data[1] == (byte) 0xFF)));
     }
 
     private static boolean startsWithUtf8Bom(byte[] data) {

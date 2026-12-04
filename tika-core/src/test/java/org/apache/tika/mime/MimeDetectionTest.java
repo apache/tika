@@ -128,6 +128,41 @@ public class MimeDetectionTest {
         }
     }
 
+    /** Weak text magic (an HTML fragment) in front of binary bytes is not text; a BOM keeps its type. */
+    @Test
+    public void testWeakTextMagicBeforeBinary() throws Exception {
+        String warning = "<br />\n<b>Notice</b>:  Uninitialized string offset: 0 in <b>/var/www/download.php"
+                + "</b> on line <b>191</b><br />\n";
+        java.util.Random random = new java.util.Random(20261204);
+        byte[] body = new byte[16384];
+        random.nextBytes(body);
+        // OLE2 and MP3 frame headers, as served behind the warning
+        byte[] ole = concat(warning.getBytes(UTF_8), new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0,
+                (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1, 0, 0, 0, 0, 0, 0, 0, 0}, body);
+        assertDetected(MediaType.OCTET_STREAM, ole);
+        byte[] mp3 = concat(warning.getBytes(UTF_8), new byte[]{(byte) 0xFF, (byte) 0xFB, (byte) 0x90, 0x64}, body);
+        assertDetected(MediaType.OCTET_STREAM, mp3);
+
+        // the same weak magic in front of text keeps its type
+        String page = warning + "<html><body><p>" + "Downloads are temporarily unavailable. ".repeat(40)
+                + "</p></body></html>";
+        assertDetected(MediaType.TEXT_HTML, page.getBytes(UTF_8));
+        String prose = "Downloads are temporarily unavailable; please try again later.\n".repeat(60);
+        assertDetected(MediaType.TEXT_PLAIN, concat(new byte[]{(byte) 0xFF, (byte) 0xFE},
+                prose.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));
+        assertDetected(MediaType.TEXT_PLAIN, concat(new byte[]{(byte) 0xFE, (byte) 0xFF},
+                "日本語の文章です。\n".repeat(200)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_16BE)));
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (byte[] p : parts) {
+            out.writeBytes(p);
+        }
+        return out.toByteArray();
+    }
+
     /** An OS/2 bitmap array's first entry header (size 40, next at 46) is not an icon. */
     @Test
     public void testOs2BitmapArrayIsNotAnIcon() throws Exception {

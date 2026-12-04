@@ -363,6 +363,47 @@ public class NicheFormatDetectionTest {
     }
 
     @Test
+    public void testLvm2PhysicalVolume() throws Exception {
+        // shape of a real PV head: label in sector 1, then the plain-text metadata area, NUL-padded
+        byte[] pv = new byte[65536];
+        put(pv, 512, "LABELONE\u0001\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u00124Vx"
+                + " \u0000\u0000\u0000LVM2 001GrGmYSpRtWuJ2jjvcotig2BBbGti9eb1");
+        put(pv, 4096, "\u0000\u0000\u0000\u0000 LVM2 x[5A%r0N*>\u0001\u0000\u0000\u0000");
+        StringBuilder md = new StringBuilder();
+        for (int i = 0; md.length() < 30000; i++) {
+            md.append("vg_9df50eae51435de103afa36d79a62268 {\nid = \"8pzwQF-whnT-830d-n45h-mKB0-hepD-xi309V\"\n"
+                    + "seqno = ").append(i).append("\nformat = \"lvm2\"\n"
+                    + "status = [\"RESIZEABLE\", \"READ\", \"WRITE\"]\nflags = []\nextent_size = 8192\n"
+                    + "max_lv = 0\nmax_pv = 0\n}\n").append("\u0000".repeat(200));
+        }
+        put(pv, 4608, md.toString());
+        assertEquals(MediaType.application("x-lvm2"), detect(pv));
+        // without the label the text/binary classifier reads this prefix as text
+        put(pv, 512, "\u0000".repeat(8));
+        assertEquals(MediaType.TEXT_PLAIN, detect(pv));
+    }
+
+    @Test
+    public void testSqlServerCompact() throws Exception {
+        // header of a Windows HLK package part (SQL CE 4.0)
+        String head = "°Ôòs\u0000\u0000\u0000\u0000\n\u0000\u0000\u0000\u0000\u0000\u0000\u0000"
+                + "\u0000\t=\u0000\u0001\u0000\u0000\u0000\u000e\u0000\u0000\u0000";
+        assertDetected(MediaType.application("x-sqlserver-compact"), head);
+        assertDetected(MediaType.OCTET_STREAM, head.substring(0, 4) + "\u0001" + head.substring(5));
+    }
+
+    private static void put(byte[] dest, int offset, String latin1) {
+        byte[] b = latin1.getBytes(ISO_8859_1);
+        System.arraycopy(b, 0, dest, offset, b.length);
+    }
+
+    private static MediaType detect(byte[] bytes) throws IOException {
+        try (TikaInputStream tis = TikaInputStream.get(bytes)) {
+            return MIME_TYPES.detect(tis, new Metadata(), new ParseContext());
+        }
+    }
+
+    @Test
     public void testMediaFormats() throws Exception {
         assertDetected(MediaType.image("vnd.ms-dds"), "DDS |\u0000\u0000\u0000\u0007\u0010\n\u0000");
         assertDetected(MediaType.audio("x-ym"), "YM6!LeOnArD!\u0000\u0000\u001b§");

@@ -196,6 +196,22 @@ Release 4.3.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * LVM2 physical volumes (application/x-lvm2) and SQL Server Compact 4.0 databases
+     (application/x-sqlserver-compact) are detected. Their first 64 KB can read as text
+     (LVM's plain-text metadata, SQL CE pages of UTF-16 strings), so the text/binary
+     classifier typed them text/plain and the whole image was decoded as text (TIKA-5029).
+
+   * A weak text magic match (an HTML fragment such as a PHP warning, "//", "/*") no longer
+     types binary content as text: a .doc, .mp3 or .zip a web server served behind a PHP
+     notice is application/octet-stream again, not text/html (TIKA-5029).
+
+   * The payload of a signed PKCS7/CMS message is parsed only when it is a document (id-data).
+     A Windows catalog's (.cat) certificate trust list and other DER structures of the
+     signature are no longer handed on and decoded as text (TIKA-5029).
+
+   * The symbol table of an ar archive or static library ("/", "/SYM64/", "__.SYMDEF") is no
+     longer extracted as a member (TIKA-5029).
+
    * In /rmeta and tika-pipes output, the OCR text of an inline image in an embedded
      document (a picture in a spreadsheet embedded in a pptx, say) is written into that
      embedded document's content. It used to go to the container's: the image's
