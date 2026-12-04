@@ -28,6 +28,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
+import org.bouncycastle.cms.CMSProcessableByteArray;
+import org.bouncycastle.cms.CMSSignedDataGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -97,7 +101,28 @@ public class Pkcs7ParserTest {
         assertNull(parsedType(notCms, new ParseContext()));
     }
 
+    /** A Windows catalog's trust list is a DER structure of the signature, not a document to parse. */
+    @Test
+    public void testOnlyIdDataPayloadIsParsed() throws Exception {
+        byte[] payload = "ctl entries".getBytes(StandardCharsets.US_ASCII);
+        byte[] ctl = signedData(new ASN1ObjectIdentifier("1.3.6.1.4.1.311.10.1"), payload);
+        assertNull(capturedPayload(ctl));
+        assertEquals("application/pkcs7-mime; smime-type=signed-data", parsedType(ctl, new ParseContext()));
+        assertArrayEquals(payload, capturedPayload(signedData(PKCSObjectIdentifiers.data, payload)));
+    }
+
+    private static byte[] signedData(ASN1ObjectIdentifier contentType, byte[] payload) throws Exception {
+        return new CMSSignedDataGenerator()
+                .generate(new CMSProcessableByteArray(contentType, payload), true).getEncoded();
+    }
+
     private byte[] extractedPayload(byte[] input) throws Exception {
+        byte[] payload = capturedPayload(input);
+        assertNotNull(payload);
+        return payload;
+    }
+
+    private byte[] capturedPayload(byte[] input) throws Exception {
         byte[][] payload = new byte[1][];
         ParseContext context = new ParseContext();
         context.set(Parser.class, new Parser() {
@@ -113,7 +138,6 @@ public class Pkcs7ParserTest {
             }
         });
         parsedType(input, context);
-        assertNotNull(payload[0]);
         return payload[0];
     }
 

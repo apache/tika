@@ -114,7 +114,9 @@ public class Pkcs7Parser implements Parser {
                 CMSTypedStream content = parser.getSignedContent();
                 metadata.set(HttpHeaders.CONTENT_TYPE,
                         CmsClassifier.refinedSignedType(parser, content).toString());
-                if (content != null) {
+                // only id-data is a document; other content types (a Windows catalog's trust
+                // list, Authenticode's indirect data, a timestamp) are DER structures of the signature
+                if (content != null && PKCSObjectIdentifiers.data.equals(content.getContentType())) {
                     try (TikaInputStream contentTis = TikaInputStream.get(content.getContentStream())) {
                         Parser delegate = context.get(Parser.class, EmptyParser.INSTANCE);
                         delegate.parse(contentTis, handler, Metadata.newInstance(context), context);

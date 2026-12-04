@@ -16,6 +16,8 @@
  */
 package org.apache.tika.parser.pkg;
 
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,6 +79,34 @@ public class ArParserTest extends AbstractPkgTest {
         }
         for (String crt : tracker.createdAts) {
             assertNull(crt);
+        }
+    }
+
+    /** A static library's symbol table is the linker's index, not a member to extract. */
+    @Test
+    public void testSymbolTablesAreSkipped() throws Exception {
+        java.io.ByteArrayOutputStream ar = new java.io.ByteArrayOutputStream();
+        ar.write("!<arch>\n".getBytes(US_ASCII));
+        // GNU symbol table: big-endian count and offsets, then NUL-terminated names
+        byte[] symtab = "\u0000\u0000\u0000\u0002\u0000\u0000\u0000d\u0000\u0000\u0000dfoo\u0000bar\u0000"
+                .getBytes(ISO_8859_1);
+        for (String name : new String[]{"/", "/SYM64/", "__.SYMDEF SORTED"}) {
+            member(ar, name, symtab);
+        }
+        member(ar, "notes.txt/", "plain text member\n".getBytes(US_ASCII));
+
+        try (TikaInputStream tis = TikaInputStream.get(ar.toByteArray())) {
+            AUTO_DETECT_PARSER.parse(tis, new BodyContentHandler(), new Metadata(), trackingContext);
+        }
+        assertEquals(java.util.List.of("notes.txt"), tracker.filenames);
+    }
+
+    private static void member(java.io.ByteArrayOutputStream ar, String name, byte[] data) {
+        ar.writeBytes(String.format(java.util.Locale.ROOT, "%-16s%-12s%-6s%-6s%-8s%-10d`\n",
+                name, "0", "0", "0", "644", data.length).getBytes(US_ASCII));
+        ar.writeBytes(data);
+        if (data.length % 2 == 1) {
+            ar.write('\n');
         }
     }
 }

@@ -5179,6 +5179,24 @@
       </match>
     </magic>
   </mime-type>
+  <mime-type type="application/x-lvm2">
+    <_comment>Linux LVM2 physical volume</_comment>
+    <magic priority="50">
+      <!-- label in one of the first four sectors (usually the second): LABELONE, then the type at +24 -->
+      <match value="LABELONE" type="string" offset="0">
+        <match value="LVM2 001" type="string" offset="24"/>
+      </match>
+      <match value="LABELONE" type="string" offset="512">
+        <match value="LVM2 001" type="string" offset="536"/>
+      </match>
+      <match value="LABELONE" type="string" offset="1024">
+        <match value="LVM2 001" type="string" offset="1048"/>
+      </match>
+      <match value="LABELONE" type="string" offset="1536">
+        <match value="LVM2 001" type="string" offset="1560"/>
+      </match>
+    </magic>
+  </mime-type>
   <mime-type type="application/x-lua-bytecode">
     <_comment>Lua bytecode</_comment>
     <magic priority="50">
@@ -6234,6 +6252,15 @@
     <glob pattern="*.tzx"/>
   </mime-type>
 
+  <mime-type type="application/x-sqlserver-compact">
+    <_comment>Microsoft SQL Server Compact database</_comment>
+    <magic priority="50">
+      <!-- 4.0 version signature 0x003D0900 (little-endian) at 16 -->
+      <match value="0x00093d00" type="string" offset="16">
+        <match value="0x00000000" type="string" offset="4"/>
+      </match>
+    </magic>
+  </mime-type>
   <mime-type type="application/x-sqlite3">
     <!--sqlite subtypes are from: https://www.sqlite.org/src/artifact?ci=trunk&filename=magic.txt -->
     <magic priority="50">
