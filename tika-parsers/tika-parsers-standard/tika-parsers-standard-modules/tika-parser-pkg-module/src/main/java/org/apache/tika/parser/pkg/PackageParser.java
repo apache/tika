@@ -185,6 +185,15 @@ public class PackageParser extends AbstractArchiveParser {
         }
     }
 
+    /**
+     * The linker's index of the members' symbols, not a member: GNU and Windows "/" (which
+     * commons-compress names ""), "/SYM64/", BSD "__.SYMDEF" and "__.SYMDEF SORTED".
+     */
+    static boolean isArSymbolTable(String name) {
+        return name == null || name.isEmpty() || "/".equals(name) || name.startsWith("/SYM64")
+                || name.startsWith("__.SYMDEF");
+    }
+
     private void parseEntry(ArchiveInputStream archive, ArchiveEntry entry,
                             BiConsumer<ArchiveEntry, Metadata> entryCallback,
                             EmbeddedDocumentExtractor extractor, Metadata parentMetadata,
@@ -192,6 +201,9 @@ public class PackageParser extends AbstractArchiveParser {
             throws SAXException, IOException, TikaException {
 
         String name = entry.getName();
+        if (archive instanceof ArArchiveInputStream && isArSymbolTable(name)) {
+            return;
+        }
 
         if (archive.canReadEntryData(entry)) {
             // non-Unix arj stores DOS local time; the rest are epoch instants

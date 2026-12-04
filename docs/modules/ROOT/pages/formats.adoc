@@ -226,6 +226,9 @@ accepted. A file of several values one after another (JSON Lines, `.jsonl`,
 UTF-16 and UTF-32 are recognized as JSON defines them; otherwise the encoding
 detectors decide, so JSON in a legacy encoding (windows-1252, GBK) is detected
 and read as well. A `.json` file that is not JSON is handled as plain text.
+A document that breaks partway (cut off, or a bad line in JSON Lines) keeps
+what was parsed, gets the rest as plain text, and records a warning in
+`tk:exception:warn`.
 
 == Feed and syndication formats
 
