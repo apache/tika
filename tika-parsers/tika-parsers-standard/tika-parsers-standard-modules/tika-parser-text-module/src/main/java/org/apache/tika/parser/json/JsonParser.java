@@ -30,6 +30,7 @@ import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 
 import org.apache.tika.annotation.TikaComponent;
+import org.apache.tika.config.ExceptionReporting;
 import org.apache.tika.detect.AutoDetectReader;
 import org.apache.tika.detect.EncodingDetector;
 import org.apache.tika.detect.json.JsonDetector;
@@ -38,11 +39,13 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.AbstractEncodingDetectorParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.csv.TextAndCSVParser;
 import org.apache.tika.sax.XHTMLContentHandler;
+import org.apache.tika.utils.ExceptionUtils;
 
 /**
  * Parser for JSON and JSON Lines. Emits one {@code <p>} per scalar in document order, as {@code key: value}
@@ -53,7 +56,8 @@ import org.apache.tika.sax.XHTMLContentHandler;
  * the document came in as. UTF-16 and UTF-32 are recognized as JSON defines them; otherwise
  * the encoding detector decides, so JSON in a legacy encoding is read too. A document whose
  * start is not JSON (a mislabeled file) goes to {@link TextAndCSVParser}. One that goes wrong
- * later keeps the text up to that point and fails with a {@link TikaException}.
+ * later (truncated, or a bad line in JSON Lines) keeps the text up to that point, writes the rest
+ * of the input as plain text and records a {@link TikaCoreProperties#TIKA_META_EXCEPTION_WARNING}.
  */
 @TikaComponent
 public class JsonParser extends AbstractEncodingDetectorParser {
@@ -106,11 +110,16 @@ public class JsonParser extends AbstractEncodingDetectorParser {
 
             XHTMLContentHandler xhtml = new XHTMLContentHandler(handler, metadata, context);
             xhtml.startDocument();
+            TailReader tail = new TailReader(reader);
             try (com.fasterxml.jackson.core.JsonParser json =
-                         JsonSniffer.FACTORY.createParser(reader)) {
-                write(json, xhtml);
-            } catch (JsonProcessingException e) {
-                throw new TikaException("Malformed JSON", e);
+                         JsonSniffer.FACTORY.createParser(tail)) {
+                try {
+                    write(json, xhtml, tail);
+                } catch (JsonProcessingException e) {
+                    metadata.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
+                            warning(e, json, context));
+                    writeRest(tail, xhtml);
+                }
             } finally {
                 xhtml.endDocument();
             }
@@ -119,8 +128,8 @@ public class JsonParser extends AbstractEncodingDetectorParser {
         }
     }
 
-    private static void write(com.fasterxml.jackson.core.JsonParser json, XHTMLContentHandler xhtml)
-            throws IOException, SAXException {
+    private static void write(com.fasterxml.jackson.core.JsonParser json, XHTMLContentHandler xhtml,
+                              TailReader tail) throws IOException, SAXException {
         String key = null;
         JsonToken token;
         while ((token = json.nextToken()) != null) {
@@ -148,6 +157,108 @@ public class JsonParser extends AbstractEncodingDetectorParser {
                     }
                     break;
             }
+            if (token != JsonToken.FIELD_NAME) {
+                tail.commit(json.currentLocation().getCharOffset());
+            }
+        }
+    }
+
+    private static String warning(JsonProcessingException e,
+                                  com.fasterxml.jackson.core.JsonParser json, ParseContext context) {
+        String warning = "Malformed JSON at character " + json.currentLocation().getCharOffset()
+                + "; the rest is written as plain text";
+        // Jackson's message quotes document content
+        ExceptionReporting reporting = ExceptionReporting.get(context);
+        if (reporting.getLevel() == ExceptionReporting.Level.FULL) {
+            warning += ": " + e.getOriginalMessage();
+        }
+        return ExceptionUtils.truncate(warning, reporting.getMaxLength());
+    }
+
+    private static void writeRest(TailReader tail, XHTMLContentHandler xhtml)
+            throws IOException, SAXException {
+        boolean open = false;
+        String pending = tail.uncommitted();
+        if (!pending.isEmpty()) {
+            xhtml.startElement("p");
+            open = true;
+            xhtml.characters(pending);
+        }
+        char[] buffer = new char[8192];
+        int n;
+        while ((n = tail.readRest(buffer)) != -1) {
+            if (n > 0 && !open) {
+                xhtml.startElement("p");
+                open = true;
+            }
+            xhtml.characters(buffer, 0, n);
+        }
+        if (open) {
+            xhtml.endElement("p");
+        }
+    }
+
+    /**
+     * Keeps what Jackson has read past the last token written, so that a parse error can hand
+     * the rest of the input back as text. Bounded by Jackson's maximum string length; past
+     * that, the uncommitted text is dropped.
+     */
+    private static final class TailReader extends Reader {
+
+        private static final int MAX_PENDING =
+                JsonSniffer.FACTORY.streamReadConstraints().getMaxStringLength();
+
+        private final Reader delegate;
+        private final StringBuilder pending = new StringBuilder();
+        private long pendingStart;
+        private long committed;
+        private boolean closed;
+
+        TailReader(Reader delegate) {
+            this.delegate = delegate;
+        }
+
+        void commit(long offset) {
+            committed = offset;
+        }
+
+        String uncommitted() {
+            trim();
+            return pending.toString();
+        }
+
+        int readRest(char[] buffer) throws IOException {
+            // Jackson closes its source at EOF
+            return closed ? -1 : delegate.read(buffer, 0, buffer.length);
+        }
+
+        @Override
+        public int read(char[] cbuf, int off, int len) throws IOException {
+            trim();
+            int n = delegate.read(cbuf, off, len);
+            if (n > 0) {
+                if (pending.length() + n > MAX_PENDING) {
+                    pendingStart += pending.length() + n;
+                    pending.setLength(0);
+                } else {
+                    pending.append(cbuf, off, n);
+                }
+            }
+            return n;
+        }
+
+        private void trim() {
+            long drop = Math.min(committed - pendingStart, pending.length());
+            if (drop > 0) {
+                pending.delete(0, (int) drop);
+                pendingStart += drop;
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            delegate.close();
         }
     }
 }
