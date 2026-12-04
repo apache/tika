@@ -26,6 +26,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.mime.MediaType;
@@ -45,6 +47,8 @@ import org.apache.tika.parser.inference.TextChunker;
  * key is absent.
  */
 class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
+
+    private static final Logger LOG = LoggerFactory.getLogger(InferenceLoader.class);
 
     static final String KEY = "inference";
     private static final Set<String> KNOWN = Set.of("id", "engine", "input", "tasks",
@@ -74,6 +78,7 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
         EngineRegistry engines = context.get(EngineRegistry.class);
         List<InferenceDispatcher.Bound> bound = new ArrayList<>();
         Set<String> ids = new HashSet<>();
+        List<Default> defaults = new ArrayList<>();
         for (JsonNode entry : node) {
             if (!entry.isObject()) {
                 throw new TikaConfigException("\"" + KEY + "\" entries must be objects");
@@ -171,8 +176,38 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
                 tasks.add(task);
             }
             bound.add(new InferenceDispatcher.Bound(binding, engine, tasks));
+            if (binding.isEnabled()) {
+                Default d = new Default(id, input, Set.copyOf(taskNames), include);
+                for (Default other : defaults) {
+                    if (d.overlaps(other)) {
+                        LOG.warn("inference bindings \"{}\" and \"{}\" both run on every request "
+                                + "that selects none, for the same input and tasks; set "
+                                + "\"enabled\": false on the ones callers should opt into",
+                                other.id(), id);
+                    }
+                }
+                defaults.add(d);
+            }
         }
         return new InferenceDispatcher(bound);
+    }
+
+    /** An enabled binding, for spotting two that would both run by default on the same units. */
+    private record Default(String id, InputKind input, Set<String> tasks, Set<MediaType> include) {
+        boolean overlaps(Default o) {
+            if (input != o.input || !tasks.equals(o.tasks)) {
+                return false;
+            }
+            if (include.isEmpty() || o.include.isEmpty()) {
+                return true;
+            }
+            for (MediaType t : include) {
+                if (o.include.contains(t)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /** {@code "chunker": {"<name>": {...}}} on a TEXT binding; absent means one chunk per document. */

@@ -205,7 +205,10 @@ A list of bindings. Each names an engine, says what it is fed, and what to ask:
 `minWidth`, `minHeight`:: `IMAGES` only: an image whose recorded size (`tiff:ImageWidth`,
   `tiff:ImageLength`) falls short in either dimension is not offered; one of unknown size is.
   2 unless set, so a spacer is never embedded.
-`enabled`:: `false` keeps the binding configured but idle until a request selects it.
+`enabled`:: `false` makes the binding opt-in: it runs only for a request that names it in
+  `inference.bindings`. Configuring a binding is what makes it reachable; to make one
+  unreachable, remove it. Two enabled bindings for the same input and tasks both run on every
+  request that names none (two embedding providers, both billed); config load logs a warning.
 `_mime-include`, `_mime-exclude`:: Narrow by media type within the input kind. With neither,
   an `IMAGES` binding skips vector and CAD image types (SVG, EMF, DWG, ...) that no embedding
   endpoint takes.
@@ -497,8 +500,8 @@ xref:migration-to-4x/chunk-strategies.adoc[Chunk strategies]).
 { "parse-context": { "inference": { "bindings": ["picture-vectors"], "enabled": true } } }
 ----
 
-`enabled: false` runs nothing for this request; `bindings` names the ones that run, every
-enabled binding when absent. The recognizers have the same switch,
+`enabled: false` runs nothing for this request; `bindings` names the ones that run, opt-in
+ones included, and every enabled binding runs when it is absent. The recognizers have the same switch,
 `{"text-recognizers": {"enabled": false}}`; together they are "everything off for one
 request" (see xref:configuration/inference-recipes.adoc[Recipes]). Names only, so it is wire-safe and works as a
 xref:using-tika/server/index.adoc[preset]. A name not in the configured list fails the request.

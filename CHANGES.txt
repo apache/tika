@@ -2,6 +2,10 @@ Release 4.3.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * An inference binding with "enabled": false now runs for a request that names it in
+     "inference"."bindings", as documented; before, it could never run. A binding meant to be
+     unreachable must be removed from the config (TIKA-5098).
+     
    * In /rmeta and tika-pipes output, the OCR text of an inline image (a picture in a
      docx or pptx, say) is written into the content of the document that holds it, and
      the image's own content is empty. TesseractOCRParser used to write it to the image

@@ -318,6 +318,41 @@ public class InferenceDispatcherTest {
         assertThrows(TikaException.class, () -> dispatcher.wants(InputKind.IMAGES, PNG, unknown));
     }
 
+    /** enabled: false is off by default, on for a request that names it. */
+    @Test
+    public void testDisabledBindingIsOptIn() throws Exception {
+        RecordingTask onTask = new RecordingTask();
+        RecordingTask optInTask = new RecordingTask();
+        InferenceDispatcher dispatcher = new InferenceDispatcher(List.of(
+                new InferenceDispatcher.Bound(binding("on", InputKind.IMAGES, null, -1),
+                        new RecordingEngine(), List.of(onTask)),
+                new InferenceDispatcher.Bound(InferenceBinding.builder("opt-in", "engine",
+                        InputKind.IMAGES).enabled(false).build(),
+                        new RecordingEngine(), List.of(optInTask))));
+
+        ParseContext none = new ParseContext();
+        offer(dispatcher, PNG, "a", none);
+        dispatcher.flush(new Metadata(), none);
+        assertEquals(1, onTask.runs.size());
+        assertTrue(optInTask.runs.isEmpty(), "not named, so not run");
+
+        ParseContext named = new ParseContext();
+        InferenceSelection selection = new InferenceSelection();
+        selection.setBindings(List.of("opt-in"));
+        named.set(InferenceSelection.class, selection);
+        offer(dispatcher, PNG, "b", named);
+        dispatcher.flush(new Metadata(), named);
+        assertEquals(1, optInTask.runs.size(), "named, so run although disabled");
+        assertEquals(1, onTask.runs.size(), "enabled but not named: not run");
+
+        ParseContext off = new ParseContext();
+        selection = new InferenceSelection();
+        selection.setEnabled(false);
+        selection.setBindings(List.of("opt-in"));
+        off.set(InferenceSelection.class, selection);
+        assertFalse(dispatcher.wants(InputKind.IMAGES, PNG, off), "the request's off switch wins");
+    }
+
     /** A handler that kept a copy of one embedded document, the way the wrapper does. */
     static final class KeepingHandler extends AbstractRecursiveParserWrapperHandler {
         final Metadata kept = new Metadata();
