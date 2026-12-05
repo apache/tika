@@ -1,3 +1,10 @@
+Release 4.3.1 - ???
+
+  EXTRACTION AND FORMATS
+
+   * An HTML data: URI without a media type ("data:,text") no longer throws a
+     NullPointerException that cut off the rest of the page (TIKA-3022).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

@@ -42,6 +42,21 @@ public class DataURISchemeParserTest extends TikaTest {
     }
 
     @Test
+    public void testNoMediaType() throws Exception {
+        //TIKA-3022: data without a media type and without base64 threw an NPE
+        DataURIScheme dataURIScheme = dataURISchemeUtil.parse("data:,Hello%2C%20World");
+        assertFalse(dataURIScheme.isBase64());
+        assertNull(dataURIScheme.getMediaType());
+        assertEquals("Hello%2C%20World",
+                new String(IOUtils.toByteArray(dataURIScheme.getInputStream()),
+                        StandardCharsets.UTF_8));
+
+        dataURIScheme = dataURISchemeUtil.parse("data:not-a-media-type,abc");
+        assertNull(dataURIScheme.getMediaType());
+        assertEquals(1, dataURISchemeUtil.extract("<img src=\"data:,abc\">").size());
+    }
+
+    @Test
     public void testNewlines() throws Exception {
         String data = "data:image/png;base64,R0lG\nODdh";
         DataURIScheme dataURIScheme = dataURISchemeUtil.parse(data);
