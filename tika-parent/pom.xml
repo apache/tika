@@ -304,14 +304,14 @@
     <maven.shade.version>3.6.2</maven.shade.version>
     <maven.project.info.reports.version>3.9.0</maven.project.info.reports.version>
     <maven.site.version>3.22.0</maven.site.version>
-    <maven.exec.version>3.6.4</maven.exec.version>
+    <maven.exec.version>3.7.0</maven.exec.version>
     <!-- need above java 8 for 10.[0-2] -->
     <puppycrawl.version>9.3</puppycrawl.version>
     <rat.version>0.16.1</rat.version>
 
     <!-- dependency versions -->
-    <google.cloud.version>2.74.0</google.cloud.version>
-    <azure.version>1.3.9</azure.version>
+    <google.cloud.version>2.79.0</google.cloud.version>
+    <azure.version>1.3.10</azure.version>
     <aws.version>1.12.797</aws.version>
     <!-- WARNING: when you upgrade asm make sure that you update the
         OpCode in the initializer in org.apache.tika.parser.asm.XHTMLClassVisitor
@@ -320,7 +320,7 @@
     <asm.version>9.11</asm.version>
     <boilerpipe.version>1.1.0</boilerpipe.version>
     <!-- used by POI, PDFBox and Jackcess ...try to sync -->
-    <bouncycastle.version>1.86.2</bouncycastle.version>
+    <bouncycastle.version>1.87</bouncycastle.version>
     <!-- NOTE: sync brotli version with commons-compress-->
     <brotli.version>0.1.2</brotli.version>
     <commons.cli.version>1.11.0</commons.cli.version>
@@ -330,7 +330,7 @@
     <commons.csv.version>1.14.1</commons.csv.version>
     <commons.exec.version>1.6.0</commons.exec.version>
     <commons.io.version>2.22.0</commons.io.version>
-    <commons.lang3.version>3.21.0</commons.lang3.version>
+    <commons.lang3.version>3.22.0</commons.lang3.version>
     <commons.logging.version>1.4.0</commons.logging.version>
     <commons.math3.version>3.6.1</commons.math3.version>
     <commons.net.version>3.13.0</commons.net.version>
@@ -338,12 +338,12 @@
     <ctakes.version>5.1.0</ctakes.version>
     <!-- can't update to 3.6.0, needs jdk11 -->
     <cxf.version>3.5.11</cxf.version>
-    <ddplist.version>1.30</ddplist.version>
+    <ddplist.version>1.31</ddplist.version>
     <!-- can't update to 1.0.0-M2.1, needs jdk11 -->
     <dl4j.version>1.0.0-M2</dl4j.version>
     <!-- fakeload versions > 0.4.0 require java > 8 -->
     <fakeload.version>0.4.0</fakeload.version>
-    <guava.version>33.7.2-jre</guava.version>
+    <guava.version>33.8.0-jre</guava.version>
     <hdf5.version>1.14.3-1.5.10</hdf5.version>
     <httpcomponents.version>4.5.14</httpcomponents.version>
     <httpcore.version>4.4.16</httpcore.version>
@@ -352,7 +352,8 @@
     <imageio.version>1.4.0</imageio.version>
     <!-- jackrabbit 2.21.23 requires java 11 -->
     <jackrabbit.version>2.21.22</jackrabbit.version>
-    <jackson.version>2.22.4</jackson.version>
+    <jackson.version>2.23.0</jackson.version>
+    <!-- 5.0.* needs java 11 -->
     <jackcess.version>4.0.12</jackcess.version>
     <jackcess.encrypt.version>4.0.4</jackcess.encrypt.version>
     <javax.annotation.version>1.3.2</javax.annotation.version>
@@ -372,7 +373,7 @@
     <jna.version>5.19.1</jna.version>
     <json.simple.version>1.1.1</json.simple.version>
     <junit4.version>4.13.2</junit4.version>
-    <junit5.version>5.14.4</junit5.version>
+    <junit5.version>5.14.5</junit5.version>
     <junrar.version>8.1.2</junrar.version>
     <libpst.version>0.9.3</libpst.version>
     <log4j2.version>2.26.1</log4j2.version>
@@ -384,8 +385,8 @@
     <!-- mockito >= 5 requires jdk11 -->
     <mockito.version>4.11.0</mockito.version>
     <netcdf-java.version>4.5.5</netcdf-java.version>
-    <netty.version>4.2.19.Final</netty.version>
-    <oak.jackrabbit.version>2.6.0</oak.jackrabbit.version>
+    <netty.version>4.2.21.Final</netty.version>
+    <oak.jackrabbit.version>2.8.0</oak.jackrabbit.version>
     <openjson.version>1.0.13</openjson.version>
     <!-- 2.0.0 doesn't compile with jdk8 -->
     <opennlp.version>1.9.5</opennlp.version>
@@ -400,8 +401,8 @@
     <poi.version>5.5.1</poi.version>
     <!-- 2.5.0 needs jakarta.xml.bind 4.0.2 in tika-parser-scientific-module -->
     <quartz.version>2.4.1</quartz.version>
-    <reactor.core.version>3.8.8</reactor.core.version>
-    <reactor.netty.version>1.3.8</reactor.netty.version>
+    <reactor.core.version>3.9.0</reactor.core.version>
+    <reactor.netty.version>1.4.0</reactor.netty.version>
     <rome.version>2.1.0</rome.version>
     <scm.version>2.2.1</scm.version>
     <!-- sis 1.3 xml bind 4 -->
@@ -411,7 +412,7 @@
     <!-- NOTE: Spring 6 requires jdk17  -->
     <!-- remove from ossindex when bumping from 5.3.39 -->
     <spring.version>5.3.39</spring.version>
-    <sqlite.version>3.53.4.0</sqlite.version>
+    <sqlite.version>3.54.1.0</sqlite.version>
     <tagsoup.version>1.2.1</tagsoup.version>
     <testcontainers.version>1.21.4</testcontainers.version>
     <!-- NOTE: sync tukaani version with commons-compress in tika-parent-->
@@ -422,10 +423,10 @@
     <!-- 3.5.0 doesn't compile with jdk8 -->
     <uimafit.version>3.4.0</uimafit.version>
     <uimaj.cpe.version>3.6.1</uimaj.cpe.version>
-    <vorbis.version>0.8</vorbis.version>
+    <vorbis.version>0.10</vorbis.version>
     <xerces.version>2.12.2</xerces.version>
     <xmpcore.version>6.1.11</xmpcore.version>
-    <zstd.version>1.5.7-24</zstd.version>
+    <zstd.version>1.6.0-1</zstd.version>
     <!-- 4.0.0 doesn't compile with jdk8 -->
     <kafka.version>3.9.2</kafka.version>
     <snappy.java.version>1.1.10.12</snappy.java.version>
@@ -435,7 +436,7 @@
     <!-- h2 2.3 requires jdk11 -->
     <h2.version>2.2.224</h2.version>
     <!-- This has to be < 3.9 to work with Solr 8's integration tests (doesn't fail on windows) -->
-    <zookeeper.version>3.8.7</zookeeper.version>
+    <zookeeper.version>3.8.8</zookeeper.version>
   </properties>
 
   <dependencyManagement>
@@ -554,7 +555,7 @@
       <dependency>
         <groupId>com.github.albfernandez</groupId>
         <artifactId>juniversalchardet</artifactId>
-        <!-- TODO 2.5.0 fails in  Apache Tika text parser module -->
+        <!-- TODO 2.5.1 fails in Apache Tika text parser module -->
         <version>2.5.0</version>
       </dependency>
       <!-- jai-imageio-core is allowed since LEGAL-304 -->
@@ -571,7 +572,7 @@
       <dependency>
         <groupId>com.google.code.gson</groupId>
         <artifactId>gson</artifactId>
-        <version>2.14.0</version>
+        <version>2.15.0</version>
       </dependency>
       <dependency>
         <groupId>com.google.guava</groupId>
@@ -876,7 +877,7 @@
       <dependency>
         <groupId>org.codehaus.plexus</groupId>
         <artifactId>plexus-utils</artifactId>
-        <version>4.1.0</version>
+        <version>4.2.0</version>
       </dependency>
       <dependency>
         <groupId>org.codehaus.plexus</groupId>
@@ -1075,7 +1076,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>versions-maven-plugin</artifactId>
-        <version>2.23.0</version>
+        <version>2.25.3</version>
         <configuration>
           <generateBackupPoms>false</generateBackupPoms>
         </configuration>
@@ -1291,7 +1292,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-enforcer-plugin</artifactId>
-        <version>3.6.3</version>
+        <version>3.7.0</version>
         <executions>
           <execution>
             <id>enforce-maven</id>
