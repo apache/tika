@@ -1371,6 +1371,19 @@ public class HtmlParserTest extends TikaTest {
     }
 
     @Test
+    public void testDataURIWithoutMediaType() throws Exception {
+        //TIKA-3022: an NPE on a data: uri without a media type aborted the parse
+        String test = "<html><body><p>before</p><img src=\"data:,abc\"><p>after</p>"
+                + "</body></html>";
+        BodyContentHandler body = new BodyContentHandler();
+        try (TikaInputStream tis = TikaInputStream.get(test.getBytes(UTF_8))) {
+            new JSoupParser().parse(tis, body, new Metadata(), new ParseContext());
+        }
+        assertContains("before", body.toString());
+        assertContains("after", body.toString());
+    }
+
+    @Test
     public void testMetadataMapping() throws Exception {
         List<Metadata> metadataList = getRecursiveMetadata("testHTML_metadata.html");
         Metadata m = metadataList.get(0);

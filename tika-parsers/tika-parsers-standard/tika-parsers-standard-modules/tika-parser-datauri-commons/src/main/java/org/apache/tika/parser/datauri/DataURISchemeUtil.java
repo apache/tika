@@ -62,9 +62,10 @@ public class DataURISchemeUtil {
             data = base64.decode(dataString);
         } else {
             //TODO: handle encodings
+            //null if the media type is omitted ("data:,text") or unparseable
             MediaType mediaType = MediaType.parse(mediaTypeString);
             Charset charset = StandardCharsets.UTF_8;
-            if (mediaType.hasParameters()) {
+            if (mediaType != null && mediaType.hasParameters()) {
                 String charsetName = mediaType.getParameters().get("charset");
                 if (charsetName != null && Charset.isSupported(charsetName)) {
                     try {
