@@ -34,7 +34,7 @@
 
   <properties>
     <!-- the oldest Maven the goals run on: the plugin descriptor requires this version -->
-    <maven.api.version>3.9.0</maven.api.version>
+    <maven.api.version>3.10.2</maven.api.version>
     <maven.resolver.api.version>1.9.4</maven.resolver.api.version>
   </properties>
 
