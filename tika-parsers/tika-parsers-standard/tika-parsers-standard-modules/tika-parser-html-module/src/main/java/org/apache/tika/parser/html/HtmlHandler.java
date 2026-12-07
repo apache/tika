@@ -419,7 +419,10 @@ class HtmlHandler extends TextContentHandler {
             Metadata dataUriMetadata = Metadata.newInstance(context);
             dataUriMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
                     TikaCoreProperties.EmbeddedResourceType.INLINE.toString());
-            dataUriMetadata.set(HttpHeaders.CONTENT_TYPE, dataURIScheme.getMediaType().toString());
+            if (dataURIScheme.getMediaType() != null) {
+                dataUriMetadata.set(HttpHeaders.CONTENT_TYPE,
+                        dataURIScheme.getMediaType().toString());
+            }
             if (embeddedDocumentExtractor.shouldParseEmbedded(dataUriMetadata, context)) {
                 try (TikaInputStream tis = TikaInputStream.get(dataURIScheme.getInputStream())) {
                     embeddedDocumentExtractor
