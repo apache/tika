@@ -88,6 +88,7 @@ import org.xml.sax.SAXException;
 
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
@@ -434,9 +435,21 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
             // pool in order, tagging each emitted picture with its sheets.
             Map<Integer, Set<Integer>> picToSheets = buildPicToSheetsMap();
             for (DrawingGroupRecord dgr : drawingGroups) {
-                dgr.decode();
+                // The cell text is already out. A malformed picture record must not
+                // fail the parse, so record it on the container and move on.
+                try {
+                    dgr.decode();
+                } catch (RuntimeException e) {
+                    recordPictureException(e);
+                    continue;
+                }
                 findPictures(dgr.getEscherRecords(), picToSheets, new int[]{0});
             }
+        }
+
+        private void recordPictureException(RuntimeException e) {
+            EmbeddedDocumentUtil.recordEmbeddedStreamException(e, extractor.parentMetadata,
+                    extractor.context);
         }
 
         private void appendDrawingBytes(byte[] data) {
@@ -965,9 +978,16 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
                     blipCounter[0]++;
                     EscherBlipRecord blip = ((EscherBSERecord) escherRecord).getBlipRecord();
                     if (blip != null) {
-                        HSSFPictureData picture = new HSSFPictureData(blip);
-                        String mimeType = picture.getMimeType();
-                        TikaInputStream tis = TikaInputStream.get(picture.getData());
+                        String mimeType;
+                        TikaInputStream tis;
+                        try {
+                            HSSFPictureData picture = new HSSFPictureData(blip);
+                            mimeType = picture.getMimeType();
+                            tis = TikaInputStream.get(picture.getData());
+                        } catch (RuntimeException e) {
+                            recordPictureException(e);
+                            continue;
+                        }
 
                         Metadata embeddedMetadata = new Metadata();
                         embeddedMetadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,

@@ -4,6 +4,10 @@ Release 4.3.1 - ???
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
+     
+   * A malformed picture record in an .xls no longer fails the whole parse. The error is
+     recorded on the container as an embedded stream exception, and the cell text,
+     workbook metadata and embedded OLE documents are kept (TIKA-5101).
 
 Release 4.3.0 - 12/4/2026
 

@@ -339,7 +339,7 @@
     <!-- dependency versions -->
     <!-- change threetenbp exclusion version -->
     <google.cloud.version>2.79.0</google.cloud.version>
-    <aws2.version>2.59.10</aws2.version>
+    <aws2.version>2.59.16</aws2.version>
     <!-- WARNING: when you upgrade asm make sure that you update the
         OpCode in the initializer in org.apache.tika.parser.asm.XHTMLClassVisitor
         See TIKA-2992.
@@ -416,7 +416,7 @@
     <junrar.version>8.1.2</junrar.version>
     <jwarc.version>0.37.0</jwarc.version>
     <kafka.version>4.4.0</kafka.version>
-    <kotlin-stdlib.version>2.4.21</kotlin-stdlib.version>
+    <kotlin-stdlib.version>2.5.0</kotlin-stdlib.version>
     <libpst.version>0.9.3</libpst.version>
     <log4j2.version>2.26.1</log4j2.version>
     <!-- can't update to 10, needs jdk21 -->
@@ -472,9 +472,9 @@
     <xmpcore.version>6.1.11</xmpcore.version>
     <zookeeper.version>3.10.0</zookeeper.version>
     <zstd.version>1.6.0-1</zstd.version>
-    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
     <javacpp.version>1.5.13</javacpp.version>
-    <maven.exec.version>3.7.0</maven.exec.version>
+    <maven.exec.version>3.8.0</maven.exec.version>
 
     <!-- needs to exist even if empty due to problems with jacoco-maven-plugin -->
     <addmod />
@@ -1328,7 +1328,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>flatten-maven-plugin</artifactId>
-        <version>1.10.0</version>
+        <version>1.10.1</version>
         <configuration>
           <updatePomFile>true</updatePomFile>
           <flattenMode>resolveCiFriendliesOnly</flattenMode>

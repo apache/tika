@@ -18,6 +18,7 @@ package org.apache.tika.parser.microsoft;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -771,6 +772,19 @@ public class ExcelParserTest extends TikaTest {
             imagesChecked++;
         }
         assertTrue(imagesChecked > 0, "expected at least one image with sheet metadata");
+    }
+
+    @Test
+    public void testXlsCorruptPictureKeepsText() throws Exception {
+        // testEXCEL_corruptPicture.xls is testEXCEL_1img.xls with the length of the
+        // picture's blip record set to -65536. The broken picture must be recorded as an
+        // embedded stream exception on the container, not fail the whole parse.
+        List<Metadata> metadataList = getRecursiveMetadata("testEXCEL_corruptPicture.xls");
+        Metadata container = metadataList.get(0);
+        assertNull(container.get(TikaCoreProperties.CONTAINER_EXCEPTION));
+        assertContains("Sheet1", container.get(TikaCoreProperties.TIKA_CONTENT));
+        assertNotNull(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+        assertEquals(1, metadataList.size());
     }
 
     @Test
