@@ -1384,6 +1384,26 @@ public class HtmlParserTest extends TikaTest {
     }
 
     @Test
+    public void testScriptDataURIWithoutMediaType() throws Exception {
+        //the second is ordinary javascript that the data: uri pattern matches
+        for (String script : new String[]{
+                "var u = \"data:,abc\";",
+                "$.ajax({type:\"POST\",data:params,success:function(){alert(\"hi\")}})",
+                "var u = \"data:;base64,QUJD\";"}) {
+            String test = "<html><body><p>before</p><script>" + script + "</script><p>after</p>"
+                    + "</body></html>";
+            JSoupParser p = new JSoupParser();
+            p.setExtractScripts(true);
+            BodyContentHandler body = new BodyContentHandler();
+            try (TikaInputStream tis = TikaInputStream.get(test.getBytes(UTF_8))) {
+                p.parse(tis, body, new Metadata(), new ParseContext());
+            }
+            assertContains("before", body.toString());
+            assertContains("after", body.toString());
+        }
+    }
+
+    @Test
     public void testMetadataMapping() throws Exception {
         List<Metadata> metadataList = getRecursiveMetadata("testHTML_metadata.html");
         Metadata m = metadataList.get(0);
