@@ -472,7 +472,7 @@
     <xmpcore.version>6.1.11</xmpcore.version>
     <zookeeper.version>3.10.0</zookeeper.version>
     <zstd.version>1.6.0-1</zstd.version>
-    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <nimbus-jose-jwt.version>10.11</nimbus-jose-jwt.version>
     <javacpp.version>1.5.13</javacpp.version>
     <maven.exec.version>3.8.0</maven.exec.version>
 
