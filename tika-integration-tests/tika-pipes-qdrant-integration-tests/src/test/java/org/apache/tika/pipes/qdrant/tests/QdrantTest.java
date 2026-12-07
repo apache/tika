@@ -304,7 +304,17 @@ public class QdrantTest {
                 .method(method, json == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(json))
                 .build();
-        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response;
+        try {
+            response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (IOException e) {
+            throw new IOException(method + " " + path + " failed; Qdrant log tail:\n" + logTail(), e);
+        }
         return MAPPER.readTree(response.body());
+    }
+
+    private static String logTail() {
+        String[] lines = CONTAINER.getLogs().split("\n");
+        return String.join("\n", List.of(lines).subList(Math.max(0, lines.length - 50), lines.length));
     }
 }
