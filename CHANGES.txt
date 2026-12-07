@@ -13,6 +13,11 @@ Release 4.3.1 - ???
      recorded on the container as an embedded stream exception, and the cell text,
      workbook metadata and embedded OLE documents are kept (TIKA-5101).
 
+   * A .doc whose first page footer starts with a table right after a first page header
+     that ends with one no longer fails the parse with "This paragraph is not the first
+     one in the table", and the footer's text no longer appears in the header
+     (TIKA-3709, TIKA-1733).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

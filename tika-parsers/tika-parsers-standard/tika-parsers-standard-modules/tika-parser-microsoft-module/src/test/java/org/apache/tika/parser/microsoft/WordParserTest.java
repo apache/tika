@@ -727,4 +727,20 @@ public class WordParserTest extends TikaTest {
         Metadata m = getRecursiveMetadata("testWORD.doc").get(0);
         assertNull(m.get(Office.HAS_COMMENTS), "testWORD.doc should not have comments");
     }
+
+    @Test
+    public void testTableAtHeaderFooterBoundary() throws Exception {
+        // TIKA-3709: the first page header ends with a table and the first page footer
+        // starts with one. POI's Range.getTable() failed on the footer table and ran the
+        // header table on into the footer's rows.
+        String xml = getXML("testWORD_headerFooterTables.doc").xml;
+        assertContains("AVTALSVILLKOR (utkast till avtal)", xml);
+        int headerStart = xml.indexOf("<div class=\"header\">");
+        String header = xml.substring(headerStart, xml.indexOf("</div>", headerStart));
+        String footer = xml.substring(xml.indexOf("<div class=\"footer\">"));
+        assertContains("Profilprodukter", header);
+        assertNotContained("Karlstads kommun", header);
+        assertContains("Karlstads kommun", footer);
+        assertContains("212000-1850", footer);
+    }
 }
