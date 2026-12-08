@@ -21,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -36,6 +37,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.http.TikaTestHttpServer;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -267,6 +270,71 @@ public class EmbedTaskTest {
         assertEquals("whole document", ChunkSerializer.fromJson(
                 a.get(TikaCoreProperties.TIKA_CHUNKS)).get(0).getText());
         assertNull(b.get(TikaCoreProperties.TIKA_CHUNKS), "over maxChunks");
+        assertEquals("inference binding t over maxChunks: skipped 1 chunks",
+                b.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+        assertNull(a.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+    }
+
+    /** Chunks of ten characters, so "one two\n\nthree\n\nfour five" is three. */
+    private static InferenceBinding textBinding() {
+        return InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(new MarkdownChunker(10, 0)).build();
+    }
+
+    @Test
+    public void testTextRejectedBatchOfOneDocumentIsNotResent() throws Exception {
+        server.enqueue(new TikaTestHttpServer.MockResponse(400, "{\"error\":\"too long\"}"));
+        Metadata parent = new Metadata();
+        assertThrows(TikaException.class, () -> new EmbedTask().run(textBinding(),
+                List.of(new InferenceUnit(MediaType.TEXT_PLAIN, parent, null, "one two\n\nthree")),
+                engine, new ParseContext()));
+        assertEquals(1, server.getRequestCount(), "the same request is not sent twice");
+    }
+
+    @Test
+    public void testTextDroppedConnectionKeepsWhatWasEmbedded() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1)));
+        server.enqueue(TikaTestHttpServer.MockResponse.dropConnection());
+        Metadata parent = new Metadata();
+        assertThrows(IOException.class, () -> new EmbedTask().run(textBinding(),
+                List.of(new InferenceUnit(MediaType.TEXT_PLAIN, parent, null,
+                        "one two\n\nthree\n\nfour five")),
+                engine, new ParseContext()));
+        assertEquals(2, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size(),
+                "the first batch is written before the failure propagates");
+    }
+
+    @Test
+    public void testTextTimeoutStopsTheTask() throws Exception {
+        engine.setTimeoutMillis(200);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1), 1500));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1)));
+        Metadata parent = new Metadata();
+        Metadata attachment = new Metadata();
+        // the second request spans both documents, so a rejection would be retried per document
+        assertThrows(TikaTimeoutException.class, () -> new EmbedTask().run(textBinding(), List.of(
+                new InferenceUnit(MediaType.TEXT_PLAIN, parent, null,
+                        "one two\n\nthree\n\nfour five"),
+                new InferenceUnit(MediaType.TEXT_PLAIN, attachment, parent,
+                        "six\n\nseven\n\neight")),
+                engine, new ParseContext()));
+        assertEquals(2, server.getRequestCount(), "nothing is sent after the timeout");
+        assertEquals(2, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size(),
+                "the first batch is written before the failure propagates");
+    }
+
+    @Test
+    public void testImageTimeoutStopsTheTask() throws Exception {
+        engine.setTimeoutMillis(200);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1), 1500));
+        Metadata parent = new Metadata();
+        assertThrows(TikaTimeoutException.class, () -> new EmbedTask().run(binding(),
+                List.of(unit(parent, "a", null), unit(parent, "b", null)), engine,
+                new ParseContext()));
+        assertEquals(1, server.getRequestCount(), "a timed-out batch is not retried singly");
     }
 
     @Test

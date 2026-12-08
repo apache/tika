@@ -584,6 +584,22 @@ public class InferenceDispatcherTest {
     }
 
     @Test
+    public void testFailureWithoutAMessageNamesTheException() throws Exception {
+        InferenceTask refused = (binding, units, engine, context) -> {
+            throw new java.net.ConnectException();
+        };
+        InferenceDispatcher dispatcher = new InferenceDispatcher(List.of(
+                new InferenceDispatcher.Bound(binding("png", InputKind.IMAGES, null, -1),
+                        new RecordingEngine(), List.of(refused))));
+        ParseContext context = new ParseContext();
+        offer(dispatcher, PNG, "a", context);
+        Metadata root = new Metadata();
+        dispatcher.flush(root, context);
+        assertEquals("inference binding png: ConnectException",
+                root.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+    }
+
+    @Test
     public void testFailedParseRunsNothingAndCleansUp() throws Exception {
         RecordingTask task = new RecordingTask();
         InferenceDispatcher dispatcher = pngDispatcher(task);

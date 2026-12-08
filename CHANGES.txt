@@ -24,6 +24,18 @@ Release 4.3.1 - ???
      or of a sentence before a line break, and never between a letter and its accents.
      Chunks of such paragraphs change again (TIKA-5103).
 
+  INFERENCE (EXPERIMENTAL)
+
+   * Text embedding: vectors already received are written when the connection to the
+     engine drops; a request the engine rejected is no longer sent a second time
+     unchanged; a document that loses chunks to maxChunks gets a warning; and a failure
+     without a message, such as a refused connection, is named in the warning in place
+     of "null" (TIKA-5104).
+
+   * A timed-out embedding request stops the binding for that document, for text, images
+     and media. Vectors already received are kept. Before, every remaining request was
+     still sent and waited out (TIKA-5104).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

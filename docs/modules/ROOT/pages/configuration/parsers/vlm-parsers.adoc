@@ -220,7 +220,7 @@ All three parsers share the same configuration POJO (`VLMOCRConfig`):
 |`4`
 |Retries of a 429, 502, 503 or 504 answer, or of a connection that dropped before a full
 response arrived, with a jittered backoff inside the parse budget;
-`0` fails at once. A hosted service caps requests in flight per key, so see
+`0` fails at once. A hosted service limits the requests a key may make, so see
 xref:configuration/inference.adoc#concurrency[Hosted engines and concurrency].
 
 |`apiKey`

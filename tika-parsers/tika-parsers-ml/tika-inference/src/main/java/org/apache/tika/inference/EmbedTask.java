@@ -32,6 +32,7 @@ import org.apache.tika.annotation.TikaComponent;
 import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.inference.locator.Locators;
 import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.inference.locator.TemporalLocator;
@@ -107,6 +108,8 @@ public class EmbedTask implements InferenceTask {
                 List<InferenceUnit> batch = units.subList(start, Math.min(start + batchSize, units.size()));
                 try {
                     embed(binding, batch, embedder, context, embedded);
+                } catch (TikaTimeoutException e) {
+                    throw e;
                 } catch (TikaException e) {
                     if (batch.size() == 1) {
                         first = first == null ? e : first;
@@ -116,13 +119,15 @@ public class EmbedTask implements InferenceTask {
                     for (InferenceUnit unit : batch) {
                         try {
                             embed(binding, List.of(unit), embedder, context, embedded);
+                        } catch (TikaTimeoutException single) {
+                            throw single;
                         } catch (TikaException single) {
                             first = first == null ? single : first;
                         }
                     }
                 }
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | TikaTimeoutException e) {
             write(embedded, e);
             throw e;
         }
@@ -158,8 +163,10 @@ public class EmbedTask implements InferenceTask {
     /**
      * Chunks every unit, then fills each request with the next {@code maxBatchSize} chunks in
      * order, so one request may hold a container's last chunks and an attachment's first.
-     * {@code maxChunks} caps the chunks of the whole list. A rejected request is retried one
-     * document at a time.
+     * {@code maxChunks} caps the chunks of the whole list; a document that loses chunks to it
+     * gets a warning. A rejected request that spans documents is retried one document at a
+     * time. A timeout or an {@link IOException} stops the task: the engine is not answering,
+     * and every further request would wait as long. What was embedded is written first.
      */
     private static void embedText(InferenceBinding binding, List<InferenceUnit> units,
                                   EmbeddingEngine embedder, ParseContext context)
@@ -177,30 +184,46 @@ public class EmbedTask implements InferenceTask {
             }
         }
         if (binding.getMaxChunks() >= 0 && owned.size() > binding.getMaxChunks()) {
+            for (List<Owned> dropped : byOwner(owned.subList(binding.getMaxChunks(), owned.size()))) {
+                dropped.get(0).owner().add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
+                        "inference binding " + binding.getId() + " over maxChunks: skipped "
+                                + dropped.size() + " chunks");
+            }
             owned = owned.subList(0, binding.getMaxChunks());
         }
         int batchSize = Math.max(1, embedder.getMaxBatchSize());
         TikaException first = null;
         List<Owned> embedded = new ArrayList<>();
-        for (int start = 0; start < owned.size(); start += batchSize) {
-            List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
-            try {
-                vectors(batch, embedder, context);
-                embedded.addAll(batch);
-            } catch (TikaException e) {
-                if (batch.size() == 1) {
-                    first = first == null ? e : first;
-                    continue;
-                }
-                for (List<Owned> byOwner : byOwner(batch)) {
-                    try {
-                        vectors(byOwner, embedder, context);
-                        embedded.addAll(byOwner);
-                    } catch (TikaException single) {
-                        first = first == null ? single : first;
+        try {
+            for (int start = 0; start < owned.size(); start += batchSize) {
+                List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
+                try {
+                    vectors(batch, embedder, context);
+                    embedded.addAll(batch);
+                } catch (TikaTimeoutException e) {
+                    throw e;
+                } catch (TikaException e) {
+                    List<List<Owned>> documents = byOwner(batch);
+                    if (documents.size() == 1) {
+                        // the same request again would get the same answer
+                        first = first == null ? e : first;
+                        continue;
+                    }
+                    for (List<Owned> document : documents) {
+                        try {
+                            vectors(document, embedder, context);
+                            embedded.addAll(document);
+                        } catch (TikaTimeoutException single) {
+                            throw single;
+                        } catch (TikaException single) {
+                            first = first == null ? single : first;
+                        }
                     }
                 }
             }
+        } catch (IOException | RuntimeException | TikaTimeoutException e) {
+            write(embedded, e);
+            throw e;
         }
         write(embedded, null);
         if (first != null) {
@@ -247,8 +270,8 @@ public class EmbedTask implements InferenceTask {
      * failure is written on the unit before the failure is reported; the unit's temp dir is
      * gone on every exit. A {@link MediaSegmenter.Timeout} (the parse budget ran out under the
      * tool) stops the whole task after that write, so an exhausted budget does not iterate
-     * every remaining cell. An {@link IOException} is infrastructure and stops the task the
-     * same way, after the write.
+     * every remaining cell. An engine timeout or an {@link IOException} is infrastructure and
+     * stops the task the same way, after the write.
      */
     private static void embedMedia(InferenceBinding binding, List<InferenceUnit> units,
                                    EmbeddingEngine embedder, ParseContext context)
@@ -308,7 +331,7 @@ public class EmbedTask implements InferenceTask {
                     try {
                         chunks.addAll(embedCells(binding, unit, batch, modality, dir, embedder,
                                 formats, context));
-                    } catch (MediaSegmenter.Timeout t) {
+                    } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
                         throw t;
                     } catch (TikaException e) {
                         if (batch.size() == 1) {
@@ -319,7 +342,7 @@ public class EmbedTask implements InferenceTask {
                             try {
                                 chunks.addAll(embedCells(binding, unit, List.of(cell), modality,
                                         dir, embedder, formats, context));
-                            } catch (MediaSegmenter.Timeout t) {
+                            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
                                 throw t;
                             } catch (TikaException single) {
                                 first = first == null ? single : first;
@@ -330,7 +353,7 @@ public class EmbedTask implements InferenceTask {
             } catch (IOException | RuntimeException e) {
                 write(unit, chunks, e);
                 throw e;
-            } catch (MediaSegmenter.Timeout t) {
+            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
                 write(unit, chunks, t);
                 throw t;
             } finally {
