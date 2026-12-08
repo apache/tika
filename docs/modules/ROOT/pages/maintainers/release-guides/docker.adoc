@@ -31,7 +31,7 @@ that publishes them live in this repository:
   the UAT against images built from these, ffmpeg asserted on full)
 * `tika-grpc/docker-build/Dockerfile` — `apache/tika-grpc` release *and* snapshot builds
 * `.github/workflows/docker-release.yml` — the release publishing workflow
-* `.github/workflows/docker-snapshot.yml` — the snapshot publishing workflow (auto on push to `main`, skipped when the version is not a `-SNAPSHOT`)
+* `.github/workflows/docker-snapshot.yml` — the snapshot publishing workflow (nightly when `main` has changed, or by hand; skipped when the version is not a `-SNAPSHOT`)
 
 NOTE: The legacy https://github.com/apache/tika-docker[apache/tika-docker]
 repository is still used for 3.x patch releases — see <<3x-patches>> below. New

@@ -24,6 +24,11 @@ updates:
           interval: "weekly"
       # Allow up to 20 open pull requests
       open-pull-requests-limit: 20
+      # One PR, and so one CI run, for the week's minor and patch bumps; majors stay separate.
+      groups:
+          minor-and-patch:
+              patterns: ["*"]
+              update-types: ["minor", "patch"]
       ignore:
           # TIKA-4880: fails some Access catalogs that 5.0.0 reads; a later release still flows
           - dependency-name: "com.healthmarketscience.jackcess:jackcess"

@@ -17,20 +17,25 @@
 
 name: Docker snapshot - tika-server and tika-grpc
 
+# Nightly, and only if main moved: a multi-arch build of three images per push
+# was the second largest use of runner time. Run it by hand for an image now.
 on:
-  push:
-    branches: [ main ]
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
 
 jobs:
+  changed:
+    uses: ./.github/workflows/main-changed.yml
+
   # Gate: publish snapshot images ONLY for -SNAPSHOT versions. The
   # maven-release-plugin 'prepare release' commit briefly sets project.version
   # to the bare release version (e.g. 4.0.0-beta-1) and pushes it to main; without
   # this gate that push would publish release-named images to Docker Hub before the
   # vote. Release/GA images are published post-vote by docker-release.yml.
   gate:
+    needs: changed
+    if: needs.changed.outputs.changed == 'true'
     runs-on: ubuntu-latest
     outputs:
       publish: ${{ steps.check.outputs.publish }}
