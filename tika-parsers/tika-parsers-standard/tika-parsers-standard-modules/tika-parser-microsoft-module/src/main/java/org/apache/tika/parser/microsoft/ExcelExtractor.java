@@ -77,6 +77,7 @@ import org.xml.sax.SAXException;
 
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.extractor.EmbeddedDocumentUtil;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
@@ -406,9 +407,20 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
             // Look for embeded images, now that the drawing records
             //  have been fully matched with their continue data
             for (DrawingGroupRecord dgr : drawingGroups) {
-                dgr.decode();
+                // The cell text is already out. A malformed picture record must not
+                // fail the parse, so record it on the container and move on.
+                try {
+                    dgr.decode();
+                } catch (RuntimeException e) {
+                    recordPictureException(e);
+                    continue;
+                }
                 findPictures(dgr.getEscherRecords());
             }
+        }
+
+        private void recordPictureException(RuntimeException e) {
+            EmbeddedDocumentUtil.recordEmbeddedStreamException(e, extractor.parentMetadata);
         }
 
         /**
@@ -745,9 +757,16 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
                 if (escherRecord instanceof EscherBSERecord) {
                     EscherBlipRecord blip = ((EscherBSERecord) escherRecord).getBlipRecord();
                     if (blip != null) {
-                        HSSFPictureData picture = new HSSFPictureData(blip);
-                        String mimeType = picture.getMimeType();
-                        TikaInputStream stream = TikaInputStream.get(picture.getData());
+                        String mimeType;
+                        TikaInputStream stream;
+                        try {
+                            HSSFPictureData picture = new HSSFPictureData(blip);
+                            mimeType = picture.getMimeType();
+                            stream = TikaInputStream.get(picture.getData());
+                        } catch (RuntimeException e) {
+                            recordPictureException(e);
+                            continue;
+                        }
 
                         // Handle the embeded resource
                         extractor.handleEmbeddedResource(stream, null, null, mimeType, handler,
