@@ -17,6 +17,7 @@
 package org.apache.tika.inference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -112,6 +113,202 @@ public class MarkdownChunkerTest {
         // Second chunk should start earlier than the heading boundary
         // due to overlap pulling back into the first chunk's text
         assertTrue(chunks.get(1).getStartOffset() < md.indexOf("# B"));
+    }
+
+    @Test
+    void testOffsetsAfterLeadingBlankLine() {
+        // content that starts with a blank line, as PDF text often does
+        String md = "\n\n" + "a".repeat(8) + "\n\n" + "b".repeat(8);
+        MarkdownChunker chunker = new MarkdownChunker(10, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals("a".repeat(8), chunks.get(0).getText());
+        assertEquals(2, chunks.get(0).getStartOffset());
+        assertEquals(10, chunks.get(0).getEndOffset());
+        assertEquals("b".repeat(8), chunks.get(1).getText());
+        assertEquals(12, chunks.get(1).getStartOffset());
+    }
+
+    @Test
+    void testOffsetsAfterBlankLineFollowingHardSplit() {
+        String md = "A".repeat(25) + "\n\n\n\n" + "bbbb";
+        MarkdownChunker chunker = new MarkdownChunker(10, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        Chunk last = chunks.get(chunks.size() - 1);
+        assertEquals("bbbb", last.getText());
+        assertEquals(md.indexOf("bbbb"), last.getStartOffset());
+        for (Chunk c : chunks) {
+            assertEquals(c.getText(), md.substring(c.getStartOffset(), c.getEndOffset()));
+        }
+    }
+
+    @Test
+    void testFirstChunkShorterThanOverlapIsNotRepeated() {
+        String body = "## Intro\n\n" + "word ".repeat(30).trim();
+        String md = "# T\n\n" + body;
+        MarkdownChunker chunker = new MarkdownChunker(500, 50);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        // "# T" is shorter than the overlap, so the next chunk carries it whole
+        assertEquals(1, chunks.size());
+        assertEquals(md, chunks.get(0).getText());
+        assertEquals(0, chunks.get(0).getStartOffset());
+    }
+
+    @Test
+    void testFirstChunkLongerThanOverlapIsKept() {
+        String md = "# " + "T".repeat(60) + "\n\n## Intro\n\n" + "word ".repeat(30).trim();
+        MarkdownChunker chunker = new MarkdownChunker(500, 50);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals(0, chunks.get(0).getStartOffset());
+        assertTrue(chunks.get(1).getStartOffset() > 0);
+    }
+
+    @Test
+    void testOversizedParagraphSplitsOnLineBreaks() {
+        // a table: one paragraph of twelve 31-char rows
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 12; i++) {
+            sb.append("| row ").append(i < 10 ? "0" : "").append(i).append(" | ")
+                    .append("x".repeat(18)).append(" |\n");
+        }
+        String md = sb.toString();
+        MarkdownChunker chunker = new MarkdownChunker(100, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(4, chunks.size());
+        StringBuilder joined = new StringBuilder();
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().length() <= 100);
+            assertTrue(c.getText().startsWith("| row "), c.getText());
+            assertTrue(c.getText().endsWith(" |"), c.getText());
+            assertEquals(c.getText(), md.substring(c.getStartOffset(), c.getEndOffset()));
+            joined.append(c.getText()).append('\n');
+        }
+        assertEquals(md, joined.toString());
+    }
+
+    @Test
+    void testOversizedLineSplitsOnWhitespace() {
+        String md = "alpha ".repeat(40).trim();
+        MarkdownChunker chunker = new MarkdownChunker(50, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertTrue(chunks.size() >= 5);
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().length() <= 50);
+            for (String word : c.getText().split(" ")) {
+                assertEquals("alpha", word);
+            }
+            assertEquals(c.getText(), md.substring(c.getStartOffset(), c.getEndOffset()));
+        }
+    }
+
+    @Test
+    void testCharacterSplitKeepsSurrogatePairsWhole() {
+        String emoji = "😀";
+        String md = "ab" + emoji.repeat(6);
+        MarkdownChunker chunker = new MarkdownChunker(5, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        StringBuilder joined = new StringBuilder();
+        for (Chunk c : chunks) {
+            String text = c.getText();
+            assertTrue(text.length() <= 5);
+            assertFalse(Character.isLowSurrogate(text.charAt(0)), "opens on half a pair");
+            assertFalse(Character.isHighSurrogate(text.charAt(text.length() - 1)),
+                    "ends on half a pair");
+            joined.append(text);
+        }
+        assertEquals(md, joined.toString());
+    }
+
+    @Test
+    void testOverlapStartsOnAWord() {
+        String md = "one two three four five\n\nsix seven eight nine ten";
+        // 7 chars back from the end of "five" lands inside "four"
+        MarkdownChunker chunker = new MarkdownChunker(32, 7);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals(md.indexOf("five"), chunks.get(1).getStartOffset());
+        assertEquals("five\n\nsix seven eight nine ten", chunks.get(1).getText());
+    }
+
+    @Test
+    void testOverlapKeepsSurrogatePairsWhole() {
+        String md = "😀".repeat(4) + "\n\n" + "b".repeat(8);
+        // 3 chars back from the end of the emoji lands on a low surrogate
+        MarkdownChunker chunker = new MarkdownChunker(13, 3);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals(6, chunks.get(1).getStartOffset());
+        assertFalse(Character.isLowSurrogate(chunks.get(1).getText().charAt(0)));
+    }
+
+    @Test
+    void testOverlapCountsTowardsMax() {
+        // 149-char paragraphs: with the overlap in front, one would be 191 chars
+        String para = "word ".repeat(30).trim();
+        String md = (para + "\n\n").repeat(8).trim();
+        MarkdownChunker chunker = new MarkdownChunker(160, 40);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertTrue(chunks.size() > 1);
+        for (int i = 0; i < chunks.size(); i++) {
+            Chunk c = chunks.get(i);
+            assertTrue(c.getText().length() <= 160, "chunk " + i + " is " + c.getText().length());
+            assertEquals(c.getText(), md.substring(c.getStartOffset(), c.getEndOffset()));
+            if (i > 0) {
+                assertTrue(c.getStartOffset() < chunks.get(i - 1).getEndOffset(),
+                        "chunk " + i + " overlaps the one before");
+            }
+        }
+    }
+
+    @Test
+    void testSectionThatFitsMaxIsKeptWholeWithShorterOverlap() {
+        String first = "# One\n\n" + "word ".repeat(30).trim();
+        String second = "# Two\n\n" + "word ".repeat(36).trim();
+        String md = first + "\n\n" + second;
+        // the second section is 186 chars: over 200 - 40, within 200
+        MarkdownChunker chunker = new MarkdownChunker(200, 40);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals(first, chunks.get(0).getText());
+        assertTrue(chunks.get(1).getText().endsWith(second));
+        assertTrue(chunks.get(1).getText().length() <= 200);
+        assertTrue(chunks.get(1).getStartOffset() < chunks.get(0).getEndOffset());
+    }
+
+    @Test
+    void testTextThatFitsMaxIsOneChunkWhateverTheOverlap() {
+        String md = "word ".repeat(38).trim();
+        MarkdownChunker chunker = new MarkdownChunker(200, 40);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(1, chunks.size());
+        assertEquals(md, chunks.get(0).getText());
+    }
+
+    @Test
+    void testTrimmedWhitespaceDoesNotTakeAChunkPastMax() {
+        // the padding after the a's is trimmed from the first chunk; an overlap
+        // measured back from there would make the second chunk 21 chars
+        String md = "a".repeat(8) + " ".repeat(6) + "\n" + "b".repeat(10);
+        MarkdownChunker chunker = new MarkdownChunker(14, 4);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals("a".repeat(8), chunks.get(0).getText());
+        assertEquals("b".repeat(10), chunks.get(1).getText());
+        assertEquals(15, chunks.get(1).getStartOffset());
     }
 
     @Test

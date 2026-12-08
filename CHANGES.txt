@@ -18,6 +18,25 @@ Release 4.3.1 - ???
    * A string in the startup config may read a secret from a file with
      ${file:/absolute/path}, next to ${env:NAME}. A config that held that text as a
      literal now has it replaced, or fails to load if the file is missing.
+     
+   * markdown-chunker: a chunk after a leading or doubled blank line is no longer recorded
+     two characters early, losing its last two; a short first chunk is no longer repeated
+     whole by the second. No chunk is longer than maxChunkChars, overlap included, and a
+     long paragraph is cut at a line break or whitespace rather than inside a word.
+     Chunk boundaries change, most of all with an overlap: text embedded again will not
+     line up with chunks stored by 4.3.0 (TIKA-5102).
+     
+  INFERENCE (EXPERIMENTAL)
+
+   * Text embedding: vectors already received are written when the connection to the
+     engine drops; a request the engine rejected is no longer sent a second time
+     unchanged; a document that loses chunks to maxChunks gets a warning; and a failure
+     without a message, such as a refused connection, is named in the warning in place
+     of "null" (TIKA-5104).
+
+   * A timed-out embedding request stops the binding for that document, for text, images
+     and media. Vectors already received are kept. Before, every remaining request was
+     still sent and waited out (TIKA-5104).
 
 Release 4.3.0 - 12/4/2026
 
