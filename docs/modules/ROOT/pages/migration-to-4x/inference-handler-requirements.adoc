@@ -36,8 +36,8 @@ why, and what happens if you override it.
 . **Headings** (`# H1`, `## H2`, ... up to `######`) — the strongest semantic boundary, and
   the only split it makes when a section already fits inside `maxChunkChars`.
 . **Blank lines** — paragraph boundaries, used to subdivide an oversized section.
-. **A hard character split** at `maxChunkChars` — the last resort for a single paragraph
-  that is still too long.
+. **A line break, then whitespace** — where a single paragraph is still too long for
+  `maxChunkChars`. A split inside a word is the last resort.
 
 Plain text offers only the last two. The practical differences:
 

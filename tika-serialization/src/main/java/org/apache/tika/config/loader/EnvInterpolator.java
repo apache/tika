@@ -16,6 +16,15 @@
  */
 package org.apache.tika.config.loader;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.function.Function;
@@ -31,16 +40,22 @@ import org.apache.tika.exception.TikaConfigException;
 
 /**
  * Resolves {@code ${env:NAME}} inside the string values of a startup config to the
- * environment variable's value, in place. Only that exact form is touched: {@code ${NAME}},
- * {@code $NAME} and everything else stay literal. A reference to an unset variable fails the
- * load, naming the variable and the JSON path but never a value. Applied by
- * {@link TikaJsonConfig#load} only, never to JSON a request supplies.
+ * environment variable's value, and {@code ${file:/absolute/path}} to the file's content
+ * (UTF-8, trailing line breaks removed), in place. Only those exact forms are touched:
+ * {@code ${NAME}}, {@code $NAME} and everything else stay literal. A reference to an unset
+ * variable, or to a file that is not absolute, is over {@value #MAX_FILE_BYTES} bytes or
+ * cannot be read as UTF-8, fails the load, naming the variable or file and the JSON path but
+ * never a value. Applied by {@link TikaJsonConfig#load} only, never to JSON a request supplies.
  *
  * @since Apache Tika 4.1
  */
 final class EnvInterpolator {
 
-    static final Pattern REFERENCE = Pattern.compile("\\$\\{env:([A-Za-z_][A-Za-z0-9_]*)}");
+    static final Pattern REFERENCE =
+            Pattern.compile("\\$\\{(?:env:([A-Za-z_][A-Za-z0-9_]*)|file:([^}]+))}");
+
+    /** A secret, not a document. */
+    static final int MAX_FILE_BYTES = 1024 * 1024;
 
     private EnvInterpolator() {
     }
@@ -84,15 +99,57 @@ final class EnvInterpolator {
         }
         StringBuilder sb = new StringBuilder();
         do {
-            String name = m.group(1);
-            String value = env.apply(name);
-            if (value == null) {
-                throw new TikaConfigException("environment variable " + name
-                        + " is not set; referenced at " + path);
+            String value;
+            if (m.group(1) != null) {
+                value = env.apply(m.group(1));
+                if (value == null) {
+                    throw new TikaConfigException("environment variable " + m.group(1)
+                            + " is not set; referenced at " + path);
+                }
+            } else {
+                value = readFile(m.group(2), path);
             }
             m.appendReplacement(sb, Matcher.quoteReplacement(value));
         } while (m.find());
         m.appendTail(sb);
         return TextNode.valueOf(sb.toString());
+    }
+
+    private static String readFile(String name, String path) throws TikaConfigException {
+        Path file;
+        try {
+            file = Paths.get(name);
+        } catch (InvalidPathException e) {
+            throw new TikaConfigException("file " + name + " is not a valid path; referenced at "
+                    + path);
+        }
+        if (!file.isAbsolute()) {
+            throw new TikaConfigException("file " + name + " must be an absolute path; "
+                    + "referenced at " + path);
+        }
+        byte[] bytes;
+        try (InputStream is = Files.newInputStream(file)) {
+            bytes = is.readNBytes(MAX_FILE_BYTES + 1);
+        } catch (IOException e) {
+            // the exception names the file, never its content
+            throw new TikaConfigException("file " + name + " could not be read; referenced at "
+                    + path, e);
+        }
+        if (bytes.length > MAX_FILE_BYTES) {
+            throw new TikaConfigException("file " + name + " is over " + MAX_FILE_BYTES
+                    + " bytes; referenced at " + path);
+        }
+        String value;
+        try {
+            value = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            throw new TikaConfigException("file " + name + " is not UTF-8; referenced at " + path);
+        }
+        int end = value.length();
+        while (end > 0 && (value.charAt(end - 1) == '\n' || value.charAt(end - 1) == '\r')) {
+            end--;
+        }
+        return value.substring(0, end);
     }
 }

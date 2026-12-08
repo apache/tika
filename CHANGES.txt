@@ -18,6 +18,19 @@ Release 4.3.1 - ???
      "enabled": false runs only when a request names it. An unknown name fails the request
      (TIKA-5106).
 
+  SERVER, PIPES AND OPERATIONS
+
+   * A string in the startup config may read a secret from a file with
+     ${file:/absolute/path}, next to ${env:NAME}. A config that held that text as a
+     literal now has it replaced, or fails to load if the file is missing.
+     
+   * markdown-chunker: a chunk after a leading or doubled blank line is no longer recorded
+     two characters early, losing its last two; a short first chunk is no longer repeated
+     whole by the second. No chunk is longer than maxChunkChars, overlap included, and a
+     long paragraph is cut at a line break or whitespace rather than inside a word.
+     Chunk boundaries change, most of all with an overlap: text embedded again will not
+     line up with chunks stored by 4.3.0 (TIKA-5102).
+     
   INFERENCE (EXPERIMENTAL)
 
    * Text embedding: vectors already received are written when the connection to the
