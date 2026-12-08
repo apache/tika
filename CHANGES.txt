@@ -20,6 +20,10 @@ Release 4.3.1 - ???
      Chunk boundaries change, most of all with an overlap: text embedded again will not
      line up with chunks stored by 4.3.0 (TIKA-5102).
 
+   * markdown-chunker: a paragraph too long for one chunk is cut at the end of a table row
+     or of a sentence before a line break, and never between a letter and its accents.
+     Chunks of such paragraphs change again (TIKA-5103).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS
