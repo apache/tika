@@ -53,6 +53,8 @@ import org.apache.tika.parser.CompositeParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.enricher.CompositeContentEnricher;
+import org.apache.tika.parser.enricher.TextRecognizerSelectionCheck;
+import org.apache.tika.parser.hook.ParseHook;
 import org.apache.tika.parser.hook.ParseHooks;
 import org.apache.tika.parser.inference.EngineRegistry;
 import org.apache.tika.parser.inference.InferenceDispatcher;
@@ -429,11 +431,14 @@ public class TikaLoader {
                 adpConfig = new AutoDetectParserConfig();
             }
             autoDetectParser = AutoDetectParser.build((CompositeParser)loadParsers(), loadDetectors(), adpConfig);
+            List<ParseHook> hooks = new ArrayList<>();
+            // always: a request naming an engine this config cannot run must fail, list or no list
+            hooks.add(new TextRecognizerSelectionCheck(get(CompositeContentEnricher.class)));
             InferenceDispatcher dispatcher = get(InferenceDispatcher.class);
             if (dispatcher != null) {
-                ((AutoDetectParser) autoDetectParser)
-                        .setParseHooks(new ParseHooks(List.of(dispatcher)));
+                hooks.add(dispatcher);
             }
+            ((AutoDetectParser) autoDetectParser).setParseHooks(new ParseHooks(hooks));
         }
         return autoDetectParser;
     }

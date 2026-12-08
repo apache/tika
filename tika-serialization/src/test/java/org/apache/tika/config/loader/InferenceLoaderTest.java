@@ -99,7 +99,7 @@ public class InferenceLoaderTest {
                 "an OS/2 bitmap array holds images, it is not one");
 
         AutoDetectParser parser = (AutoDetectParser) loader.loadAutoDetectParser();
-        assertEquals(List.of(dispatcher), parser.getParseHooks().getHooks(),
+        assertTrue(parser.getParseHooks().getHooks().contains(dispatcher),
                 "the dispatcher rides every parse as a hook");
     }
 
@@ -194,7 +194,10 @@ public class InferenceLoaderTest {
         TikaLoader loader = load("{ \"parsers\": [ { \"default-parser\": {} } ] }");
         assertNull(loader.get(EngineRegistry.class));
         assertNull(loader.get(InferenceDispatcher.class));
-        assertNull(((AutoDetectParser) loader.loadAutoDetectParser()).getParseHooks());
+        for (Object hook : ((AutoDetectParser) loader.loadAutoDetectParser())
+                .getParseHooks().getHooks()) {
+            assertFalse(hook instanceof InferenceDispatcher);
+        }
     }
 
     @Test

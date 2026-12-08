@@ -234,15 +234,17 @@ public class ParserLoader extends AbstractSpiComponentLoader<Parser> {
         }
         Map<Parser, Set<MediaType>> byEngine = new IdentityHashMap<>();
         for (MediaType type : enrichers.getSupportedTypes()) {
-            for (Parser member : enrichers.getEnrichers(type)) {
+            for (Parser member : enrichers.getAllEnrichers(type)) {
                 byEngine.computeIfAbsent(member, k -> new TreeSet<>()).add(type);
             }
         }
         for (Map.Entry<Parser, Set<MediaType>> e : byEngine.entrySet()) {
             LOG.info("text recognizer {} for {}{}", ParserUtils.getParserClassname(e.getKey()),
-                    e.getValue(), configured ? ""
-                            : " (found among the loaded parsers; name it under "
-                            + "\"text-recognizers\" to pin it)");
+                    e.getValue(), !configured
+                            ? " (found among the loaded parsers; name it under "
+                            + "\"text-recognizers\" to pin it)"
+                            : enrichers.isOptIn(e.getKey())
+                            ? " (enabled: false; runs only when a request names it)" : "");
         }
     }
 

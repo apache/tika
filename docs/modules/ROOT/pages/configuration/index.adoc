@@ -207,7 +207,7 @@ stays loaded, and `image-parser` and `pdf-parser` call it:
 ----
 
 An entry naming an engine takes only `engine`, `_mime-include`, `_mime-exclude`, `min-width`,
-`min-height` and `checks`; the engine's own settings live under `engines`, where an
+`min-height`, `checks` and `enabled`; the engine's own settings live under `engines`, where an
 xref:configuration/inference.adoc[inference binding] can name the same engine. The 4.0 form,
 the engine inline, still works: `{ "tesseract-ocr-parser": { "language": "eng" } }`, and takes
 the same keys. `_mime-include`/`_mime-exclude` keep their underscore because every component list
@@ -281,6 +281,36 @@ every container, and no engine is missed as an error:
 ----
 { "parse-context": { "text-recognizers": { "enabled": false } } }
 ----
+
+*Choose the engine for one request.* An entry that names an engine may be `"enabled": false`:
+it is loaded and checked at startup like any other, and runs only for a request that names
+its engine. A request that names engines runs those entries and no others:
+
+[source,json]
+----
+{
+  "engines": {
+    "tesseract": { "tesseract-ocr-parser": { "language": "eng" } },
+    "jina": { "openai-vlm-parser": { "baseUrl": "https://api.jina.ai", "model": "jina-ocr-v1" } }
+  },
+  "text-recognizers": [
+    { "engine": "tesseract" },
+    { "engine": "jina", "enabled": false }
+  ]
+}
+----
+
+[source,json]
+----
+{ "parse-context": { "text-recognizers": { "engines": ["jina"] } } }
+----
+
+The request carries names only, so it is wire-safe and works as a
+xref:using-tika/server/index.adoc[preset]; it cannot define an engine or change one's settings.
+A name no entry carries fails the request. Only entries of the `{"engine": "<name>"}` form can
+be named or made opt-in; an engine written inline in the list has no name, and a config with
+no `text-recognizers` list has none either, so a request naming an engine fails there too. `"enabled": false`
+in the request still switches everything off.
 
 Engine types: `tesseract-ocr-parser`, `tess4j-parser`, `openai-vlm-parser`, `claude-vlm-parser`,
 `gemini-vlm-parser`. At startup Tika logs one line per engine with the media types it enriches, so
