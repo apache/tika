@@ -472,11 +472,13 @@ to text items. `embedding_type` is refused: the engine reads float vectors by in
 Jina's limits: images 5 MB, PDFs 8 MB and one per request; audio as WAV, MP3, FLAC, OGG,
 M4A or Opus, capped at 30 s per item, inclusive (a 30.0 s clip is refused with HTTP 400 and
 the binding's warning names it), which is why the default window is 25 s and a `media` block
-for this engine should keep `seconds` below 30; video as 32 uniformly sampled frames
-whatever its length, and nothing says the video item's audio track is used, which is why
-Tika sends the sound as its own item. The 32 frames are why the grid matters: a whole film
-as one input is 32 frames for the film, a 25 s segment is more than one frame a second. Byte
-caps for audio and video items are not documented; measure before raising `maxBytes`.
+for this engine should keep `seconds` below 30; video as 32 uniformly sampled frames,
+capped at 120 s per item (a longer one is refused with HTTP 400, "Video duration ... exceeds
+120s cap"), so a `media` block that only feeds a video binding can go up to 120 but no
+further. Nothing says the video item's audio track is used, which is why Tika sends the
+sound as its own item. The 32 frames are why the grid matters: a 120 s segment is one frame
+every four seconds, a 25 s segment is more than one frame a second. Byte caps for audio and
+video items are not documented; measure before raising `maxBytes`.
 
 A query is the same call with the query task, and one vector searches every field:
 
