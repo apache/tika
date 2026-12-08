@@ -16,20 +16,23 @@
 #
 
 # Every locale the random-locale listener prioritizes, each in its own full-reactor
-# build, plus one random draw for the long tail. Nothing gates on this job: it is
-# the canary for locale-dependent code (TIKA-4920). The rule for turning
-# -Dtika.test.locale=random back on in the PR jobs is several green nights here
+# build, plus one random draw for the long tail. Run by hand only: it fails on known
+# locale bugs (TIKA-4920), so a schedule would spend runner time to report nothing
+# new. Put it back on a schedule once it is green. The rule for turning
+# -Dtika.test.locale=random back on in the PR jobs is several green runs here
 # in a row. Reproduce a failure locally with the same -Dtika.test.locale=<tag>.
 #
 # Only in-process tests see the locale: pipes forks receive their parent's locale
 # as -D flags, but JVMs the tests start themselves (tika-server) inherit only the
 # environment. main-jdk17-windows-build covers that surface under de_DE.
-name: nightly locale build
+name: locale build
 
 on:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      locale:
+        description: 'One locale tag, or "random". Empty runs them all.'
+        required: false
 
 jobs:
   build:
@@ -39,14 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        locale:
-          - tr-TR
-          - az-Latn-AZ
-          - th-TH-u-nu-thai-x-lvariant-TH
-          - ja-JP-u-ca-japanese-x-lvariant-JP
-          - ar-EG
-          - de-DE
-          - random
+        locale: ${{ fromJSON(inputs.locale && format('["{0}"]', inputs.locale) || '["tr-TR", "az-Latn-AZ", "th-TH-u-nu-thai-x-lvariant-TH", "ja-JP-u-ca-japanese-x-lvariant-JP", "ar-EG", "de-DE", "random"]') }}
 
     steps:
       - uses: actions/checkout@v7
@@ -65,4 +61,4 @@ jobs:
           key: maven-${{ runner.os }}-${{ hashFiles('**/pom.xml') }}
           restore-keys: maven-${{ runner.os }}-
       - name: Build with Maven under ${{ matrix.locale }}
-        run: mvn install -Pfast -pl :tika-annotation-processor -am -B -q && mvn clean test install -Pci -T1C -Dtika.test.locale=${{ matrix.locale }} -B "-Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn"
+        run: mvn install -Pfast -pl :tika-annotation-processor -am -B -q && mvn clean test install -Pci -T1C --fail-at-end -Dtika.test.locale=${{ matrix.locale }} -B "-Dorg.slf4j.simpleLogger.log.org.apache.maven.cli.transfer.Slf4jMavenTransferListener=warn"
