@@ -374,11 +374,25 @@ set fails the load with the variable's name and the JSON path, never a value, so
 stops the server at startup rather than reaching a service as an empty key. A literal value works as
 before.
 
+`${file:/absolute/path}` works the same way and substitutes the content of a file, for a secret
+mounted into the container (a Docker or Kubernetes secret) that should stay out of the process
+environment:
+
+[source,json]
+----
+{ "emitters": { "es": { "es-emitter": { "esUrl": "http://es:9200/tika",
+                "apiKey": "${file:/run/secrets/es_api_key}" } } } }
+----
+
+The file is read as UTF-8 and line breaks at its end are dropped. The path must be absolute. A file
+that is missing, unreadable, not UTF-8 or over 1 MiB fails the load with the file's name and the
+JSON path. What the file contains is not scanned for further references.
+
 The forked parse workers of tika-server and Pipes never read the config file or the environment:
 the parent resolves every reference once and hands each fork the resolved config over its stdin,
 so a value that itself contains `${env:...}` is not expanded a second time. Presets written inline in the config file resolve
 at startup with the rest of it; catalog presets and per-request configuration (`/config`
-endpoints, pipes tuples) never do: a request cannot read the server's environment.
+endpoints, pipes tuples) never do: a request cannot read the server's environment or its files.
 
 A persistent config store (`configStoreType` `file` or Ignite) holds only fetchers and emitters
 registered at runtime (gRPC `SaveFetcher`), as the caller sent them. Components from the config

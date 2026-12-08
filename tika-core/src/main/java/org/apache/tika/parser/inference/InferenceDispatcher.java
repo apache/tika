@@ -237,7 +237,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                     } catch (Exception e) {
                         LOG.warn("inference binding {} failed", b.binding().getId(), e);
                         root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                                "inference binding " + b.binding().getId() + ": " + e.getMessage());
+                                "inference binding " + b.binding().getId() + ": " + reason(e));
                     }
                 }
             }
@@ -346,7 +346,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 } catch (Exception e) {
                     LOG.warn("inference binding {} failed", binding.getId(), e);
                     root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                            "inference binding " + binding.getId() + ": " + e.getMessage());
+                            "inference binding " + binding.getId() + ": " + reason(e));
                 }
             }
         }
@@ -391,6 +391,11 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
             context.set(State.class, state);
         }
         return state;
+    }
+
+    /** A refused connection has no message. */
+    private static String reason(Exception e) {
+        return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
     }
 
     /** Per-parse buffer; lives in the context from the first offer to the flush. */
