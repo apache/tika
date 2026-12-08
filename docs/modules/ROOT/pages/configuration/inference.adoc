@@ -99,7 +99,7 @@ rendering as a PNG, never the PDF itself, and the PDF parser renders only when i
     { "id": "pictures", "engine": "jina", "input": "IMAGES", "tasks": ["embed"], "maxBytes": 5000000 },
     { "id": "pages",    "engine": "jina", "input": "PAGES",  "tasks": ["embed"], "maxBytes": 5000000 },
     { "id": "text",     "engine": "jina", "input": "TEXT",   "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } } }
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } } }
   ],
   "parsers": [
     { "default-parser": {} },
@@ -197,9 +197,8 @@ A list of bindings. Each names an engine, says what it is fed, and what to ask:
 `maxChunks`:: How many units one document tree may send; for `PAGES`, how many pages of one
   document; for `TEXT`, how many chunks across the tree; for `MEDIA`, how many segments of one
   file (480 unless set: the ceiling a request's `media` block cannot raise); -1 for no limit.
-`chunker`:: `TEXT` only: how a document's text is cut, `{ "markdown-chunker": { "maxChunkChars":
-  1500, "overlapChars": 200 } }`. Without one the whole text is one chunk. No chunk is longer
-  than `maxChunkChars`: the overlap counts towards it.
+`chunker`:: `TEXT` only: how a document's text is cut, `{ "markdown-chunker": { "maxChunkWords":
+  500, "overlapWords": 60 } }`. Without one the whole text is one chunk. See <<markdown-chunker>>.
 `maxBytes`:: Largest unit the binding accepts (20 MB unless set; -1 for no limit); larger
   ones are skipped and counted. For `MEDIA` the unit is one cut segment, not the file: a
   film of any size is offered, and a segment over the limit is the one that is skipped.
@@ -305,7 +304,7 @@ its attachments alike:
   },
   "inference": [
     { "id": "text-vectors", "engine": "embedder", "input": "TEXT", "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } },
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } },
       "maxChunks": 500 }
   ]
 }
@@ -330,6 +329,39 @@ per-request `inference` block below is the way to switch it off.
 
 The 4.0 `openai-embedding-filter` and `jina-embedding-filter` were removed in 4.2.0; this
 binding replaces them.
+
+[[markdown-chunker]]
+=== The Markdown chunker
+
+`markdown-chunker` cuts at the best boundary that fits, in this order: a heading, a blank
+line, the end of a table row, the end of a sentence, a line break, whitespace, and last
+between two characters (not between a letter and its combining marks).
+
+`maxChunkWords`:: The size of a chunk in words; the overlap counts towards it. Scripts written
+  without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese) are counted by
+  the letter with no dictionary, at about 1.5 Han letters, 2 kana or 3 Thai letters to a word:
+  an estimate, within about a tenth of ICU's dictionary word count on sample Chinese, Japanese
+  and Thai text, so that a chunk holds about as much whatever the script. 500 unless set. Keep
+  a chunk inside the model's input limit: an endpoint may reject a longer input, or truncate
+  it without saying so.
+`overlapWords`:: How many words at the end of a chunk the next one repeats; an eighth of
+  `maxChunkWords` unless set. An overlap starts at the start of a word (in a script without
+  spaces, at a letter).
+`maxChunkChars`:: No chunk is longer than this many characters (UTF-16 code units, the unit
+  of the `text` locator's offsets), overlap included: a ceiling for text whose words are very
+  long, 12 times `maxChunkWords` unless set (6000 for 500 words).
+`overlapChars`:: Deprecated since 4.4.0: the overlap in characters, 200 unless set, of chunks
+  sized by characters. Use `maxChunkWords` and `overlapWords`.
+
+A configuration written before 4.4.0, which sets `maxChunkChars` or `overlapChars` and not
+`maxChunkWords`, is still sized by characters alone: `maxChunkChars` (1500 unless set) is then
+the size of a chunk. So is one that sets `maxChunkWords` to `0`. To size by words and set the
+ceiling, set both `maxChunkWords` and `maxChunkChars`. `overlapChars` with `maxChunkWords`, or
+`overlapWords` without it, is an error.
+
+Sentence and character boundaries come from the running JVM's Unicode rules, so the same text
+may be cut at a slightly different offset on another Java version. The offsets a chunk carries
+always address the text it was embedded from.
 
 [[media]]
 == Media

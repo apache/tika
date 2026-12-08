@@ -1,4 +1,14 @@
-Release 4.3.1 - ???
+Release 4.4.0 - ???
+
+  BREAKING CHANGES AND DEPRECATIONS
+
+   * markdown-chunker sizes chunks in words: maxChunkWords (500 unless set) and
+     overlapWords, with maxChunkChars as a ceiling. Chinese, Japanese, Thai, Lao, Khmer and
+     Burmese are counted by an estimate of letters to a word, so a chunk holds about as
+     much whatever the script. An empty markdown-chunker configuration now gives 500-word
+     chunks (was 1500 characters). A configuration that sets only maxChunkChars or
+     overlapChars is still sized in characters; overlapChars is deprecated, and is an
+     error together with maxChunkWords (TIKA-5105).
 
   EXTRACTION AND FORMATS
 

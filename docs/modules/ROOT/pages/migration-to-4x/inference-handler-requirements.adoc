@@ -34,11 +34,10 @@ why, and what happens if you override it.
 `MarkdownChunker` looks for structural boundaries in priority order:
 
 . **Headings** (`# H1`, `## H2`, ... up to `######`) — the strongest semantic boundary, and
-  the only split it makes when a section already fits inside `maxChunkChars`.
+  the only split it makes when a section already fits the chunk size.
 . **Blank lines** — paragraph boundaries, used to subdivide an oversized section.
-. **Inside a paragraph** that is still too long for `maxChunkChars`: the end of a table row,
-  then of a sentence, then a line break, then whitespace. A split inside a word is the last
-  resort.
+. **Inside a paragraph** that is still too long: the end of a table row, then of a sentence,
+  then a line break, then whitespace. A split inside a word is the last resort.
 
 Plain text has no headings and no table rows. The practical differences:
 
@@ -100,7 +99,7 @@ A full pipeline, with the handler type stated explicitly and chunks emitted to E
   },
   "inference": [
     { "id": "text-vectors", "engine": "embedder", "input": "TEXT", "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } } }
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } } }
   ],
   "fetchers": {
     "fs": {
