@@ -1,3 +1,9 @@
+Release 3.4.1 - ???
+
+  * A malformed picture record in an .xls no longer fails the whole parse. The error is
+    recorded on the container as an embedded stream exception, and the cell text, workbook
+    metadata and embedded OLE documents are kept (TIKA-5101).
+
 Release 3.4.0 - 11/20/2026
 
   * tika-server requires Java 17 (CXF 4.2, Jetty 12.1, Jakarta REST 4.0): the last lines that
