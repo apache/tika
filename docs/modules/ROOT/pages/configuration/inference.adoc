@@ -56,8 +56,8 @@ different models. Secrets and paths live here and only here.
 [#concurrency]
 === Hosted engines and concurrency
 
-A hosted engine caps the requests in flight per key and answers the excess with 429 at once,
-usually with no `Retry-After`; a saturated one answers 502, 503 or 504. Those four answers are
+A hosted engine limits the requests a key may make and answers the excess with 429, often
+with no `Retry-After`; a saturated one answers 502, 503 or 504. Those four answers are
 retried, `maxRetries` times (4 unless set, 0 to fail at once), with a short jittered backoff
 from 250 ms doubling to 4 s, or the `Retry-After` the server sends, and never past the budget
 the parse granted the call. A connection that drops before a full response arrives is retried
@@ -65,7 +65,7 @@ the same way, sharing the `maxRetries` count; if the service had already read th
 request, a paid call may be billed twice. Any other answer, a 401 or a 400, fails at once,
 as do an unknown host, a refused connection and a TLS failure. The retries cover
 collisions between a few parse workers; they do not turn more workers than the key allows
-into throughput. Keep `numClients` (tika-server, Pipes) at or below the key's concurrency,
+into throughput. Keep `numClients` (tika-server, Pipes) within what the key allows,
 counting every engine the workers call, and raise the key's tier before raising the workers.
 The VLM parsers take the same `maxRetries`.
 
@@ -456,11 +456,10 @@ MEDIA bindings.
 keep the request well under Jina's body limit (start at 8).
 
 |`maxRetries`
-|Jina's limit is concurrency per key, not requests per minute: 2 requests in flight on a free
-key (1 on the OCR endpoint), 50 on a paid key, 500 on premium; the excess gets a 429 at once
-with no `Retry-After`, and the limit clears as soon as an in-flight request returns. The
-default 4 retries absorb the collisions of two or three workers; more workers than the key's
-concurrency need a bigger key, not more retries (see <<concurrency>>).
+|Jina limits requests and tokens per minute, per key, and the numbers depend on the key
+(https://jina.ai/api-dashboard/rate-limit[Jina's rate limits]); the excess gets a 429. The
+default 4 retries absorb the collisions of two or three workers; more workers than the key
+allows need a bigger key, not more retries (see <<concurrency>>).
 
 |`requestParameters`
 |`task`: `retrieval.passage` for indexing (default nothing is sent; set it), `retrieval.query`
@@ -473,11 +472,13 @@ to text items. `embedding_type` is refused: the engine reads float vectors by in
 Jina's limits: images 5 MB, PDFs 8 MB and one per request; audio as WAV, MP3, FLAC, OGG,
 M4A or Opus, capped at 30 s per item, inclusive (a 30.0 s clip is refused with HTTP 400 and
 the binding's warning names it), which is why the default window is 25 s and a `media` block
-for this engine should keep `seconds` below 30; video as 32 uniformly sampled frames
-whatever its length, and nothing says the video item's audio track is used, which is why
-Tika sends the sound as its own item. The 32 frames are why the grid matters: a whole film
-as one input is 32 frames for the film, a 25 s segment is more than one frame a second. Byte
-caps for audio and video items are not documented; measure before raising `maxBytes`.
+for this engine should keep `seconds` below 30; video as 32 uniformly sampled frames,
+capped at 120 s per item (a longer one is refused with HTTP 400, "Video duration ... exceeds
+120s cap"), so a `media` block that only feeds a video binding can go up to 120 but no
+further. Nothing says the video item's audio track is used, which is why Tika sends the
+sound as its own item. The 32 frames are why the grid matters: a 120 s segment is one frame
+every four seconds, a 25 s segment is more than one frame a second. Byte caps for audio and
+video items are not documented; measure before raising `maxBytes`.
 
 A query is the same call with the query task, and one vector searches every field:
 
