@@ -13,6 +13,12 @@ Release 4.3.1 - ???
      recorded on the container as an embedded stream exception, and the cell text,
      workbook metadata and embedded OLE documents are kept (TIKA-5101).
 
+  SERVER, PIPES AND OPERATIONS
+
+   * A string in the startup config may read a secret from a file with
+     ${file:/absolute/path}, next to ${env:NAME}. A config that held that text as a
+     literal now has it replaced, or fails to load if the file is missing.
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS
