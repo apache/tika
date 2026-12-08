@@ -23,11 +23,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.exception.TikaConfigException;
 
@@ -104,5 +107,64 @@ public class EnvInterpolatorTest {
         assertThrows(TikaConfigException.class, () -> TikaJsonConfig.load(new ByteArrayInputStream(
                 "{ \"pipes\": { \"tempDirectory\": \"${env:TIKA_SURELY_UNSET_VARIABLE_4909}\" } }"
                         .getBytes(StandardCharsets.UTF_8))));
+    }
+
+    @TempDir
+    Path tmp;
+
+    /** A JSON string for the path: Windows separators need escaping. */
+    private static String ref(Path file) {
+        return "${file:" + file.toString().replace("\\", "\\\\") + "}";
+    }
+
+    @Test
+    public void testFileWholeValueAndEmbedded() throws Exception {
+        Path key = Files.writeString(tmp.resolve("key"), "s3cret\n");
+        Path host = Files.writeString(tmp.resolve("host"), "es.internal\r\n");
+        JsonNode root = resolve("{ \"emitters\": { \"es\": { \"es-emitter\": { \"apiKey\": \""
+                + ref(key) + "\", \"esUrl\": \"http://" + ref(host) + ":${env:PORT}/tika\" } } } }",
+                Map.of("PORT", "9200"));
+        JsonNode emitter = root.at("/emitters/es/es-emitter");
+        assertEquals("s3cret", emitter.get("apiKey").asText(), "the trailing line break is dropped");
+        assertEquals("http://es.internal:9200/tika", emitter.get("esUrl").asText());
+    }
+
+    @Test
+    public void testFileContentIsNotResolvedAgain() throws Exception {
+        Path key = Files.writeString(tmp.resolve("key"), "${env:X} and inner\nline");
+        JsonNode root = resolve("{ \"a\": \"" + ref(key) + "\" }", Map.of("X", "no"));
+        assertEquals("${env:X} and inner\nline", root.get("a").asText());
+    }
+
+    @Test
+    public void testMissingFileFailsNamingTheFileAndPath() throws Exception {
+        Path missing = tmp.resolve("missing");
+        TikaConfigException e = assertThrows(TikaConfigException.class,
+                () -> resolve("{ \"a\": { \"apiKey\": \"" + ref(missing) + "\" } }", Map.of()));
+        assertTrue(e.getMessage().contains(missing.toString()), e.getMessage());
+        assertTrue(e.getMessage().contains("/a/apiKey"), e.getMessage());
+    }
+
+    @Test
+    public void testFileMustBeAbsoluteSmallAndUtf8() throws Exception {
+        TikaConfigException relative = assertThrows(TikaConfigException.class,
+                () -> resolve("{ \"a\": \"${file:secrets/key}\" }", Map.of()));
+        assertTrue(relative.getMessage().contains("absolute"), relative.getMessage());
+
+        Path big = Files.write(tmp.resolve("big"), new byte[EnvInterpolator.MAX_FILE_BYTES + 1]);
+        TikaConfigException tooBig = assertThrows(TikaConfigException.class,
+                () -> resolve("{ \"a\": \"" + ref(big) + "\" }", Map.of()));
+        assertTrue(tooBig.getMessage().contains("is over"), tooBig.getMessage());
+
+        Path binary = Files.write(tmp.resolve("binary"), new byte[]{'k', (byte) 0xff, 'y'});
+        TikaConfigException notUtf8 = assertThrows(TikaConfigException.class,
+                () -> resolve("{ \"a\": \"" + ref(binary) + "\" }", Map.of()));
+        assertTrue(notUtf8.getMessage().contains("not UTF-8"), notUtf8.getMessage());
+    }
+
+    @Test
+    public void testEmptyFileFormStaysLiteral() throws Exception {
+        JsonNode root = resolve("{ \"a\": \"${file:} and ${file}\" }", Map.of());
+        assertEquals("${file:} and ${file}", root.get("a").asText());
     }
 }
