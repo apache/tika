@@ -13,6 +13,13 @@ Release 4.3.1 - ???
      recorded on the container as an embedded stream exception, and the cell text,
      workbook metadata and embedded OLE documents are kept (TIKA-5101).
 
+   * markdown-chunker: a chunk after a leading or doubled blank line is no longer recorded
+     two characters early, losing its last two; a short first chunk is no longer repeated
+     whole by the second. No chunk is longer than maxChunkChars, overlap included, and a
+     long paragraph is cut at a line break or whitespace rather than inside a word.
+     Chunk boundaries change, most of all with an overlap: text embedded again will not
+     line up with chunks stored by 4.3.0 (TIKA-5102).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

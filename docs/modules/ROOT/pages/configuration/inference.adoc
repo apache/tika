@@ -198,7 +198,8 @@ A list of bindings. Each names an engine, says what it is fed, and what to ask:
   document; for `TEXT`, how many chunks across the tree; for `MEDIA`, how many segments of one
   file (480 unless set: the ceiling a request's `media` block cannot raise); -1 for no limit.
 `chunker`:: `TEXT` only: how a document's text is cut, `{ "markdown-chunker": { "maxChunkChars":
-  1500, "overlapChars": 200 } }`. Without one the whole text is one chunk.
+  1500, "overlapChars": 200 } }`. Without one the whole text is one chunk. No chunk is longer
+  than `maxChunkChars`: the overlap counts towards it.
 `maxBytes`:: Largest unit the binding accepts (20 MB unless set; -1 for no limit); larger
   ones are skipped and counted. For `MEDIA` the unit is one cut segment, not the file: a
   film of any size is offered, and a segment over the limit is the one that is skipped.
