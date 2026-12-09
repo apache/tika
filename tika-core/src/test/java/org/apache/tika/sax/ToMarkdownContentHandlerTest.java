@@ -1311,6 +1311,41 @@ public class ToMarkdownContentHandlerTest {
     }
 
     @Test
+    public void testPageMarkers() throws Exception {
+        String result = renderNoThrow("pages", h -> script(h,
+                "div class=page", "p", "#one", "/p", "/div",
+                "div class=page", "/div",
+                "div class=page", "p", "#three", "/p", "/div"));
+        assertEquals("<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\n<!-- page 3 -->\n\nthree\n",
+                result);
+    }
+
+    @Test
+    public void testSlideAndSheetMarkersCountSeparately() throws Exception {
+        String result = renderNoThrow("units", h -> script(h,
+                "div class=slideShow", "div class=slide", "div class=slide-content", "p", "#a",
+                "/p", "/div", "/div", "div class=slide", "p", "#b", "/p", "/div", "/div",
+                "div class=sheet", "p", "#c", "/p", "/div"));
+        assertEquals("<!-- slide 1 -->\n\na\n\n<!-- slide 2 -->\n\nb\n\n<!-- sheet 1 -->\n\nc\n",
+                result);
+    }
+
+    @Test
+    public void testOnlyTheContainersUnitsAreMarked() throws Exception {
+        // an embedded document's pages, inside a page or after the last one, are not numbered
+        String result = renderNoThrow("embedded", h -> script(h,
+                "div class=page", "p", "#one", "/p",
+                "div class=page", "p", "#nested", "/p", "/div",
+                "div class=package-entry", "div class=page", "p", "#inner", "/p", "/div", "/div",
+                "/div",
+                "div class=package-entry", "div class=page", "p", "#attached", "/p", "/div", "/div",
+                "div class=page", "p", "#two", "/p", "/div",
+                "table", "tr", "td", "div class=page", "#cell", "/div", "/td", "/tr", "/table"));
+        assertEquals("<!-- page 1 -->\n\none\n\nnested\n\ninner\n\nattached\n\n"
+                + "<!-- page 2 -->\n\ntwo\n\n|cell|\n|---|\n", result);
+    }
+
+    @Test
     public void testPipeTableModeNeverWritesHtml() throws Exception {
         ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
         handler.setTableMode(ToMarkdownContentHandler.TableMode.PIPE);

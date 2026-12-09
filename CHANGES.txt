@@ -19,6 +19,10 @@ Release 4.4.0 - ???
      "PIPE" on basic-content-handler-factory always writes pipe tables, merged cells
      included (TIKA-5107).
 
+   * Markdown output marks the start of each page, slide or sheet with an HTML comment
+     ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
+     slide is now wrapped in <div class="slide">, as .ppt slides are (TIKA-5108).
+
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
 
