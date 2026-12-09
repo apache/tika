@@ -15,21 +15,29 @@
 # limitations under the License.
 #
 
-name: main jdk25 build
+# The newer JDKs, once a night and only if main moved. main-jdk17-build is the gate
+# on every PR and push; a break that only a newer JDK sees is rare, so it is found
+# the next morning rather than paid for on every push.
+name: main jdk nightly build
 
 on:
-  push:
-    branches: [ main ]
-    paths-ignore:
-      - 'docs/**'
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
 
 jobs:
+  changed:
+    uses: ./.github/workflows/main-changed.yml
+
   build:
+    needs: changed
+    if: needs.changed.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
-        java: [ '25' ]
+        java: [ '21', '25' ]
 
     steps:
       - uses: actions/checkout@v7

@@ -378,19 +378,35 @@ public class WordExtractor extends AbstractPOIFSExtractor {
             throws SAXException, IOException, TikaException {
         // Note - a poi bug means we can't currently properly recurse
         //  into nested tables, so currently we don't
+        Table t = null;
         if (p.isInTable() && p.getTableLevel() > parentTableLevel && parentTableLevel == 0) {
-            Table t = r.getTable(p);
+            t = getTable(r, p);
+        }
+        if (t != null) {
+            // POI doesn't end the table at the end of the range: a header table can run on into
+            // a table at the start of the next header/footer story. Skip what lies beyond the
+            // range (TIKA-3709).
+            int rangeEnd = r.getEndOffset();
             xhtml.startElement("table");
             xhtml.startElement("tbody");
             for (int rn = 0; rn < t.numRows(); rn++) {
                 TableRow row = t.getRow(rn);
+                if (row.getStartOffset() >= rangeEnd) {
+                    break;
+                }
                 xhtml.startElement("tr");
                 for (int cn = 0; cn < row.numCells(); cn++) {
                     TableCell cell = row.getCell(cn);
+                    if (cell.getStartOffset() >= rangeEnd) {
+                        break;
+                    }
                     xhtml.startElement("td");
 
                     for (int pn = 0; pn < cell.numParagraphs(); pn++) {
                         Paragraph cellP = cell.getParagraph(pn);
+                        if (cellP.getStartOffset() >= rangeEnd) {
+                            break;
+                        }
                         handleParagraph(cellP, p.getTableLevel(), cell, document, docPart, pictures,
                                 pictureTable, listManager, xhtml);
                     }
@@ -490,6 +506,23 @@ public class WordExtractor extends AbstractPOIFSExtractor {
         xhtml.endElement(tas.getTag());
 
         return 0;
+    }
+
+    /**
+     * POI's {@link Range#getTable(Paragraph)} checks the paragraph before the table in the
+     * whole document, not only in the given range. The header/footer stories are stored one
+     * after the other, so a story that starts with a table right after a story that ends with
+     * a table (e.g. a first page footer after a first page header) fails with "This paragraph
+     * is not the first one in the table". Return null in that case, so that the table's
+     * paragraphs are written as plain paragraphs instead of failing the parse (TIKA-3709).
+     */
+    private static Table getTable(Range r, Paragraph p) {
+        try {
+            return r.getTable(p);
+        } catch (IllegalArgumentException e) {
+            LOG.debug("can't read table, writing its paragraphs as plain text", e);
+            return null;
+        }
     }
 
     private void handleCharacterRun(CharacterRun cr, boolean skipStyling, XHTMLContentHandler xhtml)

@@ -36,10 +36,11 @@ why, and what happens if you override it.
 . **Headings** (`# H1`, `## H2`, ... up to `######`) — the strongest semantic boundary, and
   the only split it makes when a section already fits inside `maxChunkChars`.
 . **Blank lines** — paragraph boundaries, used to subdivide an oversized section.
-. **A line break, then whitespace** — where a single paragraph is still too long for
-  `maxChunkChars`. A split inside a word is the last resort.
+. **Inside a paragraph** that is still too long for `maxChunkChars`: the end of a table row,
+  then of a sentence, then a line break, then whitespace. A split inside a word is the last
+  resort.
 
-Plain text offers only the last two. The practical differences:
+Plain text has no headings and no table rows. The practical differences:
 
 * A 10-page PDF with headings chunks at its heading boundaries in markdown, but at arbitrary
   paragraph breaks in plain text.

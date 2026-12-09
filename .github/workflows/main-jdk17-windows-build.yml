@@ -20,28 +20,31 @@
 #   - child JVMs (tika-server, pipes forks) started under a non-en_US locale
 #
 # In-process tests can run under a random default locale
-# (-Dtika.test.locale=random, RandomLocaleListener; nightly-locale-build does, the
+# (-Dtika.test.locale=random, RandomLocaleListener; locale-build does, the
 # PR jobs will again once it stays green, TIKA-4920); this one runs them under
 # de_DE. Pipes forks receive their parent's locale as -D flags, but JVMs the
 # tests start themselves (tika-server) inherit only the environment, hence
 # JAVA_TOOL_OPTIONS here, which every JVM reads at startup.
 # NOT LANG/LC_ALL: the Windows JVM reads the OS locale via Win32 and ignores them.
 #
-# push-only, like the jdk21/jdk25 builds. This is the most expensive
-# job in CI -- a full reactor on a 2x-cost runner, ~48 min -- and it gated PR
-# wall clock all by itself while every Linux job finished in ~22. Windows-only
-# regressions are real but rare, so they are caught on main within the hour
-# rather than paid for on every PR push.
+# Nightly, and only if main moved, like the jdk21/jdk25 builds. This is the most
+# expensive job in CI -- a full reactor on a 2x-cost runner, ~48 min. Windows-only
+# regressions are real but rare, so they are found the next morning rather than
+# paid for on every push.
 name: main jdk17 windows build
 
 on:
-  push:
-    branches: [ main ]
-    paths-ignore:
-      - 'docs/**'
+  schedule:
+    - cron: '27 3 * * *'
+  workflow_dispatch:
 
 jobs:
+  changed:
+    uses: ./.github/workflows/main-changed.yml
+
   build:
+    needs: changed
+    if: needs.changed.outputs.changed == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
