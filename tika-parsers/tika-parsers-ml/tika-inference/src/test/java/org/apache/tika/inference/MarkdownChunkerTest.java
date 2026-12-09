@@ -312,6 +312,62 @@ public class MarkdownChunkerTest {
     }
 
     @Test
+    void testSentenceEndIsPreferredToLineBreak() {
+        // hard-wrapped prose: the line break falls mid-sentence
+        String md = "Alpha beta gamma. Delta epsilon\nzeta eta theta iota kappa.";
+        MarkdownChunker chunker = new MarkdownChunker(40, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(2, chunks.size());
+        assertEquals("Alpha beta gamma.", chunks.get(0).getText());
+        assertEquals("Delta epsilon\nzeta eta theta iota kappa.", chunks.get(1).getText());
+    }
+
+    @Test
+    void testTableRowsStayWholeDespiteSentenceEnds() {
+        String md = ("| Acme Inc. Ltd | " + "x".repeat(10) + " |\n").repeat(8);
+        MarkdownChunker chunker = new MarkdownChunker(100, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(3, chunks.size());
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().startsWith("| Acme Inc. Ltd | "), c.getText());
+            assertTrue(c.getText().endsWith(" |"), c.getText());
+        }
+    }
+
+    @Test
+    void testCutKeepsALetterWithItsAccent() {
+        // e + combining acute, ten times, with nowhere better to cut
+        String md = "e\u0301".repeat(10);
+        MarkdownChunker chunker = new MarkdownChunker(5, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        StringBuilder joined = new StringBuilder();
+        for (Chunk c : chunks) {
+            assertEquals(4, c.getText().length());
+            assertEquals('e', c.getText().charAt(0));
+            joined.append(c.getText());
+        }
+        assertEquals(md, joined.toString());
+    }
+
+    @Test
+    void testCharacterWiderThanAChunkIsStillCut() {
+        // one letter under twenty accents: keeping it whole would pass the max
+        String md = "e" + "\u0301".repeat(20);
+        MarkdownChunker chunker = new MarkdownChunker(5, 0);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        StringBuilder joined = new StringBuilder();
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().length() <= 5);
+            joined.append(c.getText());
+        }
+        assertEquals(md, joined.toString());
+    }
+
+    @Test
     void testEmptyInput() {
         MarkdownChunker chunker = new MarkdownChunker(500, 0);
         assertEquals(0, chunker.chunk("").size());

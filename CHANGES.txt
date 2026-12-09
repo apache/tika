@@ -30,7 +30,11 @@ Release 4.3.1 - ???
      long paragraph is cut at a line break or whitespace rather than inside a word.
      Chunk boundaries change, most of all with an overlap: text embedded again will not
      line up with chunks stored by 4.3.0 (TIKA-5102).
-     
+
+   * markdown-chunker: a paragraph too long for one chunk is cut at the end of a table row
+     or of a sentence before a line break, and never between a letter and its accents.
+     Chunks of such paragraphs change again (TIKA-5103).
+
   INFERENCE (EXPERIMENTAL)
 
    * Text embedding: vectors already received are written when the connection to the
