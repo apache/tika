@@ -130,6 +130,49 @@ markdown, including URL schemes such as `javascript:`. Markdown dialects with sy
 such as MDX expressions or template-engine tags like `{{ }}`, are outside what the escaping
 covers.
 
+The division is this. Escaping is Tika's: if a document makes text become markup, or makes an
+attribute value such as a URL break out of its attribute or its link, that is a security issue;
+report it privately to mailto:security@apache.org[security@apache.org]. What the escaped output
+says is the consumer's: an application that renders Tika's output and follows a link or loads a
+resource it names does so on its own account. Plain text output and metadata values are not
+escaped for any format; escape them for wherever you put them.
+
+=== Third-Party Libraries and External Programs
+
+Most parsing is done by third-party libraries, and some by external programs that Tika runs
+(Tesseract, FFmpeg, ExifTool, GDAL and others). A flaw inside one of them (a crash, a hang, memory
+corruption) is theirs: please report it to that project. If you cannot tell where the fault lies,
+report it to us and we will help route it.
+
+How Tika uses them is ours. Tika chooses which library or program a document reaches, under what
+name and with which options. If a document makes one of them read another file, fetch a URL or run
+a command when it is used the way Tika uses it, that is a vulnerability in Tika, even where the
+library or program is working as its authors intend. This covers the parsers Tika ships, as Tika
+configures them: a program you add through `ExternalParser`, or a format you enable beyond the
+defaults, is yours to vet (see <<External Command Security>>).
+
+=== Trusted Services
+
+Tika can be configured to talk to remote services: inference endpoints (embedding models, OCR and
+vision-language models, transcription; see xref:configuration/inference.adoc[Inference]), the
+stores behind fetchers and emitters, and the configuration store of tika-grpc. The operator chooses
+them, and Tika trusts them and what they return, as it trusts the rest of its configuration.
+Configure only services you are willing to give your documents to. The documents Tika fetches from
+a store are still untrusted data.
+
+A hostile or malformed response from a configured service is not a vulnerability in Tika. Nor is
+document text that steers the model behind an inference endpoint (prompt injection): what the model
+returns is extracted output, and untrusted like any other. A document that makes Tika send content
+to a service the operator did not configure, or that exposes a service's credentials, is a
+vulnerability.
+
+=== Trusted Configuration
+
+Configuration is trusted input, and so is everything it names and the process loads: plugin zips
+and the plugins directory, the classpath, model and resource files, keystores and truststores, the
+paths of external programs. These are code and data the operator installed. That a plugin, or a jar
+on the classpath, can run code is not a vulnerability.
+
 == Known Vulnerabilities
 
 Known CVEs in Apache Tika and their remediation are listed on the
