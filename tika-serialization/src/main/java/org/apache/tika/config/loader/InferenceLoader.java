@@ -224,7 +224,7 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
         if (!node.isObject() || node.size() != 1) {
             throw new TikaConfigException("binding \"" + id + "\": \"chunker\" must be one "
                     + "{\"<chunker>\": {...}} object, e.g. {\"markdown-chunker\": "
-                    + "{\"maxChunkChars\": 1500}}");
+                    + "{\"maxChunkWords\": 500}}");
         }
         Map.Entry<String, JsonNode> type = node.fields().next();
         try {

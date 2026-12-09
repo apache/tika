@@ -20,8 +20,10 @@ import java.text.BreakIterator;
 import java.text.StringCharacterIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -40,12 +42,23 @@ import org.apache.tika.parser.inference.TextChunker;
  * sentence, at a line break, at whitespace, and as a last resort between
  * two characters, so a letter keeps its accents.
  * <p>
- * Consecutive chunks can overlap by a configurable number of characters
- * to avoid losing context at boundaries. The overlap is added in front of
- * a chunk and counts towards maxChunkChars: no chunk is longer than that.
- * A section that fits maxChunkChars is kept whole with a shorter overlap;
- * a longer one is cut into pieces of at most maxChunkChars - overlapChars
- * of new text.
+ * Size is counted in words: {@code maxChunkWords}, 500 unless set.
+ * {@code maxChunkChars} is then a ceiling that no chunk passes however few
+ * words it holds, 12 characters a word unless set. Scripts written without
+ * spaces between words (Han, kana, Thai, Lao, Khmer, Myanmar) are counted
+ * by the letter, at the script's usual letters to a word, with no
+ * dictionary: an estimate of the words, not a segmentation.
+ * <p>
+ * Size is counted in characters alone where {@code maxChunkWords} is 0, or
+ * is not set while {@code maxChunkChars} or {@code overlapChars} is, as in
+ * a configuration written before 4.4.0: {@code maxChunkChars}, 1500 unless
+ * set, and {@code overlapChars}, 200 unless set.
+ * <p>
+ * Consecutive chunks overlap, to avoid losing context at boundaries. The
+ * overlap is added in front of a chunk and counts towards its size: no chunk
+ * is larger than the maximum. A section that fits the maximum is kept whole
+ * with a shorter overlap; a longer one is cut into pieces of at most the
+ * maximum less the overlap of new text.
  * <p>
  * Sentence and character boundaries come from the JVM's
  * {@link BreakIterator}, whose rules follow the Unicode version of the
@@ -61,13 +74,46 @@ public class MarkdownChunker implements TextChunker, Initializable {
      */
     private static final Pattern HEADING_PATTERN = Pattern.compile("(?m)^#{1,6} ");
 
-    private int maxChunkChars = 1500;
-    private int overlapChars = 200;
+    private static final int DEFAULT_MAX_CHUNK_WORDS = 500;
+    private static final int DEFAULT_MAX_CHUNK_CHARS = 1500;
+    private static final int DEFAULT_OVERLAP_CHARS = 200;
+    /** The character ceiling a word buys when maxChunkChars is not set. */
+    private static final int CEILING_CHARS_PER_WORD = 12;
+    /** The share of maxChunkWords that overlaps when overlapWords is not set: an eighth. */
+    private static final int DEFAULT_OVERLAP_DIVISOR = 8;
 
-    /** The binding form: {@code {"markdown-chunker": {"maxChunkChars": .., "overlapChars": ..}}}. */
+    /**
+     * Scripts written without spaces between words, and how many sixths of a
+     * word one of their letters counts as: a word is about 1.5 Han letters,
+     * 2 kana, 3 Thai. Set against ICU's dictionary word count on the Chinese,
+     * Japanese and Thai texts of tika-langdetect-test-commons; Lao, Khmer and
+     * Myanmar are taken to be like Thai.
+     */
+    private static final Map<Character.UnicodeScript, Integer> UNSPACED_SCRIPTS =
+            new EnumMap<>(Character.UnicodeScript.class);
+    private static final int WHOLE_WORD = 6;
+
+    static {
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.HAN, 4);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.HIRAGANA, 3);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.KATAKANA, 3);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.THAI, 2);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.LAO, 2);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.KHMER, 2);
+        UNSPACED_SCRIPTS.put(Character.UnicodeScript.MYANMAR, 2);
+    }
+
+    // null: not set
+    private Integer maxChunkWords;
+    private Integer overlapWords;
+    private Integer maxChunkChars;
+    private Integer overlapChars;
+
+    /** The binding form: {@code {"markdown-chunker": {"maxChunkWords": .., "overlapWords": ..}}}. */
     public MarkdownChunker() {
     }
 
+    /** Sizes chunks in characters alone. */
     public MarkdownChunker(int maxChunkChars, int overlapChars) {
         this.maxChunkChars = maxChunkChars;
         this.overlapChars = overlapChars;
@@ -84,32 +130,113 @@ public class MarkdownChunker implements TextChunker, Initializable {
     }
 
     private void validate() {
-        if (maxChunkChars <= 0) {
+        if (maxChunkWords != null && maxChunkWords < 0) {
+            throw new IllegalArgumentException("maxChunkWords must be >= 0");
+        }
+        if (maxChunkChars != null && maxChunkChars <= 0) {
             throw new IllegalArgumentException("maxChunkChars must be > 0");
         }
-        if (overlapChars < 0) {
+        if (overlapWords != null && overlapWords < 0) {
+            throw new IllegalArgumentException("overlapWords must be >= 0");
+        }
+        if (overlapChars != null && overlapChars < 0) {
             throw new IllegalArgumentException("overlapChars must be >= 0");
         }
-        if (overlapChars >= maxChunkChars) {
-            throw new IllegalArgumentException(
-                    "overlapChars must be < maxChunkChars");
+        if (byWords()) {
+            if (overlapChars != null && overlapChars > 0) {
+                throw new IllegalArgumentException(
+                        "overlapChars does not apply to chunks sized by maxChunkWords: "
+                                + "set overlapWords");
+            }
+            if (getOverlapWords() >= getMaxChunkWords()) {
+                throw new IllegalArgumentException(
+                        "overlapWords must be < maxChunkWords");
+            }
+        } else {
+            if (overlapWords != null && overlapWords > 0) {
+                throw new IllegalArgumentException(
+                        "overlapWords applies only with maxChunkWords");
+            }
+            if (charOverlap() >= getMaxChunkChars()) {
+                throw new IllegalArgumentException(
+                        "overlapChars must be < maxChunkChars");
+            }
         }
     }
 
+    /**
+     * The most words a chunk holds, 500 unless set; 0 sizes chunks in
+     * characters alone. A configuration that sets maxChunkChars or
+     * overlapChars and not this is sized in characters, as before 4.4.0.
+     */
+    public int getMaxChunkWords() {
+        if (maxChunkWords != null) {
+            return maxChunkWords;
+        }
+        return maxChunkChars == null && overlapChars == null ? DEFAULT_MAX_CHUNK_WORDS : 0;
+    }
+
+    public void setMaxChunkWords(int maxChunkWords) {
+        this.maxChunkWords = maxChunkWords;
+    }
+
+    /** How many words of the previous chunk a chunk repeats: an eighth of maxChunkWords unless set. */
+    public int getOverlapWords() {
+        if (!byWords()) {
+            return 0;
+        }
+        return overlapWords != null ? overlapWords : getMaxChunkWords() / DEFAULT_OVERLAP_DIVISOR;
+    }
+
+    public void setOverlapWords(int overlapWords) {
+        this.overlapWords = overlapWords;
+    }
+
+    /**
+     * The most characters a chunk holds. Sizing by words this is a ceiling,
+     * 12 characters a word unless set; sizing by characters it is the chunk
+     * size, 1500 unless set.
+     */
     public int getMaxChunkChars() {
-        return maxChunkChars;
+        if (maxChunkChars != null) {
+            return maxChunkChars;
+        }
+        return byWords()
+                ? (int) Math.min(Integer.MAX_VALUE, (long) getMaxChunkWords() * CEILING_CHARS_PER_WORD)
+                : DEFAULT_MAX_CHUNK_CHARS;
     }
 
     public void setMaxChunkChars(int maxChunkChars) {
         this.maxChunkChars = maxChunkChars;
     }
 
+    /**
+     * @deprecated since 4.4.0: set maxChunkWords and overlapWords. The
+     * overlap in characters applies only to chunks sized in characters.
+     */
+    @Deprecated
     public int getOverlapChars() {
-        return overlapChars;
+        return charOverlap();
     }
 
+    /**
+     * @deprecated since 4.4.0: set maxChunkWords and overlapWords. The
+     * overlap in characters applies only to chunks sized in characters.
+     */
+    @Deprecated
     public void setOverlapChars(int overlapChars) {
         this.overlapChars = overlapChars;
+    }
+
+    private int charOverlap() {
+        if (byWords()) {
+            return 0;
+        }
+        return overlapChars != null ? overlapChars : DEFAULT_OVERLAP_CHARS;
+    }
+
+    private boolean byWords() {
+        return getMaxChunkWords() > 0;
     }
 
     @Override
@@ -132,7 +259,7 @@ public class MarkdownChunker implements TextChunker, Initializable {
             return List.of();
         }
 
-        Boundaries boundaries = new Boundaries(text);
+        Boundaries boundaries = new Boundaries(text, byWords());
 
         // Split into sections at heading boundaries
         List<int[]> sections = splitAtHeadings(text);
@@ -141,10 +268,9 @@ public class MarkdownChunker implements TextChunker, Initializable {
         for (int[] section : sections) {
             int secStart = section[0];
             int secEnd = section[1];
-            String secText = text.substring(secStart, secEnd);
 
             // a section that fits whole stays whole: its overlap gives way instead
-            if (secText.length() <= maxChunkChars) {
+            if (fits(boundaries, secStart, secEnd, getMaxChunkChars(), getMaxChunkWords())) {
                 addChunk(chunks, text, secStart, secEnd);
             } else {
                 // Further split on paragraph boundaries
@@ -153,7 +279,8 @@ public class MarkdownChunker implements TextChunker, Initializable {
         }
 
         // Apply overlap
-        if (overlapChars > 0 && chunks.size() > 1) {
+        boolean overlaps = byWords() ? getOverlapWords() > 0 : charOverlap() > 0;
+        if (overlaps && chunks.size() > 1) {
             chunks = applyOverlap(boundaries, chunks);
         }
 
@@ -161,12 +288,30 @@ public class MarkdownChunker implements TextChunker, Initializable {
     }
 
     /**
-     * How long the next chunk's own text may be. A document's first chunk
-     * gets no overlap and may fill maxChunkChars; each later one leaves
-     * room for the overlap that {@link #applyOverlap} puts in front of it.
+     * How many characters the next chunk's own text may hold. Sizing by
+     * characters, a document's first chunk gets no overlap and may fill
+     * maxChunkChars, and each later one leaves room for the overlap that
+     * {@link #applyOverlap} puts in front of it. Sizing by words,
+     * maxChunkChars is a ceiling and the overlap gives way to it.
      */
-    private int roomFor(List<Chunk> chunks) {
-        return chunks.isEmpty() ? maxChunkChars : maxChunkChars - overlapChars;
+    private int charRoom(List<Chunk> chunks) {
+        int max = getMaxChunkChars();
+        return byWords() || chunks.isEmpty() ? max : max - charOverlap();
+    }
+
+    /** How many words the next chunk's own text may hold: as {@link #charRoom}, in words. */
+    private int wordRoom(List<Chunk> chunks) {
+        return chunks.isEmpty() ? getMaxChunkWords() : getMaxChunkWords() - getOverlapWords();
+    }
+
+    /** Whether {@code [start, end)} is within both sizes; the words count only when sizing by them. */
+    private boolean fits(Boundaries boundaries, int start, int end, int chars, int words) {
+        return end - start <= chars && (!byWords() || boundaries.words(start, end) <= words);
+    }
+
+    /** Whether {@code [start, end)} can be the next chunk's own text. */
+    private boolean fitsNext(Boundaries boundaries, List<Chunk> chunks, int start, int end) {
+        return fits(boundaries, start, end, charRoom(chunks), wordRoom(chunks));
     }
 
     /**
@@ -210,7 +355,8 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
             // a leading or doubled blank line makes an empty paragraph: nothing to gather
             if (paraEnd > paraStart) {
-                if (gatheredStart >= 0 && paraEnd - gatheredStart > roomFor(chunks)) {
+                if (gatheredStart >= 0
+                        && !fitsNext(boundaries, chunks, gatheredStart, paraEnd)) {
                     addChunk(chunks, fullText, gatheredStart, gatheredEnd);
                     gatheredStart = -1;
                 }
@@ -220,7 +366,7 @@ public class MarkdownChunker implements TextChunker, Initializable {
                 gatheredEnd = paraEnd;
 
                 // If a single paragraph exceeds max, hard-split it
-                if (gatheredEnd - gatheredStart > roomFor(chunks)) {
+                if (!fitsNext(boundaries, chunks, gatheredStart, gatheredEnd)) {
                     hardSplit(chunks, boundaries, gatheredStart, gatheredEnd);
                     gatheredStart = -1;
                 }
@@ -253,9 +399,13 @@ public class MarkdownChunker implements TextChunker, Initializable {
         int[] sentenceEnds = boundaries.sentenceEnds(start, end);
         int pos = start;
         while (pos < end) {
-            int room = roomFor(chunks);
-            int chunkEnd = end - pos <= room
-                    ? end : breakBefore(boundaries, sentenceEnds, pos, pos + room);
+            // the furthest this piece could reach
+            int limit = (int) Math.min(end, (long) pos + charRoom(chunks));
+            if (byWords()) {
+                limit = Math.min(limit, boundaries.endOfWords(pos, wordRoom(chunks)));
+            }
+            int chunkEnd = limit >= end
+                    ? end : breakBefore(boundaries, sentenceEnds, pos, limit);
             addChunk(chunks, fullText, pos, chunkEnd);
             pos = chunkEnd;
             // a cut after whitespace can leave more of it: none of it is the next piece's text
@@ -332,10 +482,10 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
     /**
      * Rebuild chunks with overlap: each chunk (except the first) is
-     * extended backwards by overlapChars into the previous chunk's text.
-     * A first chunk that the second then covers whole is dropped. The
-     * overlap opens on a word and never takes a chunk past maxChunkChars,
-     * so it may be shorter than overlapChars.
+     * extended backwards into the previous chunk's text, by overlapWords or
+     * overlapChars. A first chunk that the second then covers whole is
+     * dropped. The overlap opens on a word and never takes a chunk past its
+     * maximum size, so it may be shorter than asked for.
      */
     private List<Chunk> applyOverlap(Boundaries boundaries, List<Chunk> original) {
         String fullText = boundaries.text;
@@ -345,11 +495,16 @@ public class MarkdownChunker implements TextChunker, Initializable {
         for (int i = 1; i < original.size(); i++) {
             Chunk prev = original.get(i - 1);
             Chunk cur = original.get(i);
-            int newStart = Math.max(
-                    prev.getEndOffset() - overlapChars,
-                    prev.getStartOffset());
+            int overlapStart = byWords()
+                    ? boundaries.startOfWordsBefore(prev.getEndOffset(), getOverlapWords())
+                    : prev.getEndOffset() - charOverlap();
+            int newStart = Math.max(overlapStart, prev.getStartOffset());
             // Whitespace trimmed between the two chunks counts too: keep to the max.
-            newStart = Math.max(newStart, cur.getEndOffset() - maxChunkChars);
+            newStart = Math.max(newStart, cur.getEndOffset() - getMaxChunkChars());
+            if (byWords()) {
+                newStart = Math.max(newStart,
+                        boundaries.startOfWordsBefore(cur.getEndOffset(), getMaxChunkWords()));
+            }
             // A first chunk no longer than the overlap would be repeated whole
             // by this one: drop it rather than emit the same text twice.
             if (result.get(result.size() - 1).getStartOffset() >= newStart) {
@@ -371,10 +526,14 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
     /**
      * Moves an overlap start forward to the next word in {@code [from, limit)}.
-     * Where no whitespace marks one, it moves no further than it must to
-     * keep a character whole.
+     * Sizing by characters, where no whitespace marks one, it moves no
+     * further than it must to keep a character whole.
      */
     private static int wordStart(Boundaries boundaries, int from, int limit) {
+        if (boundaries.wordStarts != null) {
+            // no whole word left to repeat: the caller then repeats nothing
+            return Math.min(boundaries.wordStartFrom(from), limit);
+        }
         String text = boundaries.text;
         int i = from;
         if (!Character.isWhitespace(text.charAt(i - 1))) {
@@ -389,17 +548,108 @@ public class MarkdownChunker implements TextChunker, Initializable {
     }
 
     /**
-     * One document's text and the JVM's sentence and character boundaries
-     * in it, looked up only when a paragraph is too long for one chunk.
-     * Not shared between threads.
+     * One document's text with what cutting it needs: where its words
+     * start, when chunks are sized in words, and the JVM's sentence and
+     * character boundaries, which are looked up only when a paragraph is
+     * too long for one chunk. Not shared between threads.
      */
     private static final class Boundaries {
 
         final String text;
+        /** Where each word starts, in order; null unless chunks are sized in words. */
+        final int[] wordStarts;
         private BreakIterator characters;
 
-        Boundaries(String text) {
+        Boundaries(String text, boolean countWords) {
             this.text = text;
+            if (countWords) {
+                wordStarts = new int[scanWords(text, null)];
+                scanWords(text, wordStarts);
+            } else {
+                wordStarts = null;
+            }
+        }
+
+        /**
+         * Counts the word starts in {@code text}, writing them to
+         * {@code starts} unless it is null. A word starts at a letter or
+         * digit that does not follow one. A run of a script written without
+         * spaces starts a word, and another each time its letters add up to
+         * one. Marks (accents, vowel signs) and modifier letters (the kana
+         * long-vowel mark) belong to the word they follow.
+         */
+        private static int scanWords(String text, int[] starts) {
+            int count = 0;
+            boolean inWord = false;
+            // sixths of a word gathered in a run of an unspaced script
+            int gathered = WHOLE_WORD;
+            int i = 0;
+            while (i < text.length()) {
+                int cp = text.codePointAt(i);
+                int type = Character.getType(cp);
+                boolean follower = type == Character.NON_SPACING_MARK
+                        || type == Character.COMBINING_SPACING_MARK
+                        || type == Character.ENCLOSING_MARK
+                        || type == Character.MODIFIER_LETTER;
+                if (!follower) {
+                    boolean startsWord = false;
+                    Integer sixths = Character.isLetterOrDigit(cp)
+                            ? UNSPACED_SCRIPTS.get(Character.UnicodeScript.of(cp)) : null;
+                    if (sixths != null) {
+                        if (gathered >= WHOLE_WORD) {
+                            startsWord = true;
+                            gathered -= WHOLE_WORD;
+                        }
+                        gathered += sixths;
+                        inWord = false;
+                    } else {
+                        gathered = WHOLE_WORD;
+                        if (!Character.isLetterOrDigit(cp)) {
+                            inWord = false;
+                        } else if (!inWord) {
+                            startsWord = true;
+                            inWord = true;
+                        }
+                    }
+                    if (startsWord) {
+                        if (starts != null) {
+                            starts[count] = i;
+                        }
+                        count++;
+                    }
+                }
+                i += Character.charCount(cp);
+            }
+            return count;
+        }
+
+        /** How many words start before {@code offset}. */
+        private int wordsBefore(int offset) {
+            int i = Arrays.binarySearch(wordStarts, offset);
+            return i >= 0 ? i : -i - 1;
+        }
+
+        /** How many words start in {@code [start, end)}. */
+        int words(int start, int end) {
+            return wordsBefore(end) - wordsBefore(start);
+        }
+
+        /** Where the text from {@code pos} stops holding {@code count} words: the next word's start. */
+        int endOfWords(int pos, int count) {
+            long next = (long) wordsBefore(pos) + count;
+            return next < wordStarts.length ? wordStarts[(int) next] : Integer.MAX_VALUE;
+        }
+
+        /** Where the last {@code count} words before {@code pos} start. */
+        int startOfWordsBefore(int pos, int count) {
+            int first = wordsBefore(pos) - count;
+            return first <= 0 ? 0 : wordStarts[first];
+        }
+
+        /** The first word start at or after {@code pos}; past the text if there is none. */
+        int wordStartFrom(int pos) {
+            int i = wordsBefore(pos);
+            return i < wordStarts.length ? wordStarts[i] : Integer.MAX_VALUE;
         }
 
         /**

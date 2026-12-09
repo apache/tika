@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import org.apache.tika.exception.TikaConfigException;
@@ -365,6 +366,171 @@ public class MarkdownChunkerTest {
             joined.append(c.getText());
         }
         assertEquals(md, joined.toString());
+    }
+
+    @Test
+    void testSizeInWords() throws Exception {
+        String md = "word ".repeat(100).trim();
+        MarkdownChunker chunker = byWords(20, 5);
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertEquals(7, chunks.size());
+        for (int i = 0; i < chunks.size(); i++) {
+            Chunk c = chunks.get(i);
+            String[] words = c.getText().split(" ");
+            assertTrue(words.length <= 20, "chunk " + i + " has " + words.length + " words");
+            for (String word : words) {
+                assertEquals("word", word);
+            }
+            assertEquals(c.getText(), md.substring(c.getStartOffset(), c.getEndOffset()));
+            if (i > 0) {
+                // five words of "word " are 25 chars
+                assertEquals(chunks.get(i - 1).getEndOffset() + 1 - 25, c.getStartOffset());
+            }
+        }
+    }
+
+    @Test
+    void testTextThatFitsMaxWordsIsOneChunk() throws Exception {
+        String md = "word ".repeat(20).trim();
+        assertEquals(1, byWords(20, 5).chunk(md).size());
+    }
+
+    @Test
+    void testSectionThatFitsMaxWordsIsKeptWholeWithShorterOverlap() throws Exception {
+        String first = "# One\n\n" + "word ".repeat(10).trim();
+        String second = "# Two\n\n" + "word ".repeat(18).trim();
+        // the second section is 19 words: over 20 - 5, within 20
+        List<Chunk> chunks = byWords(20, 5).chunk(first + "\n\n" + second);
+
+        assertEquals(2, chunks.size());
+        assertEquals("word\n\n" + second, chunks.get(1).getText());
+    }
+
+    @Test
+    void testMaxChunkCharsIsACeilingOnWordSizedChunks() throws Exception {
+        // thirty 50-char words: twenty of them would be 1019 chars
+        String longWord = "x".repeat(50);
+        String md = (longWord + " ").repeat(30).trim();
+        MarkdownChunker chunker = new MarkdownChunker();
+        chunker.setMaxChunkWords(20);
+        chunker.setOverlapWords(2);
+        chunker.setMaxChunkChars(300);
+        chunker.initialize();
+        List<Chunk> chunks = chunker.chunk(md);
+
+        assertTrue(chunks.size() > 1);
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().length() <= 300, "chunk is " + c.getText().length());
+            for (String word : c.getText().split(" ")) {
+                assertEquals(longWord, word);
+            }
+        }
+    }
+
+    @Test
+    void testUnspacedScriptsAreCountedByTheLetter() throws Exception {
+        // Chinese: two of every three letters start a word, so 20 letters are 13 words and 16 are 11
+        String first = "我".repeat(20) + "。";
+        String second = "们".repeat(16) + "。";
+        MarkdownChunker chunker = byWords(20, 0);
+        List<Chunk> chunks = chunker.chunk(first + second);
+
+        // 24 words do not fit 20; the cut goes to the end of the first sentence
+        assertEquals(2, chunks.size());
+        assertEquals(first, chunks.get(0).getText());
+        assertEquals(second, chunks.get(1).getText());
+
+        // Thai: three letters to a word; a vowel sign above its consonant is not a letter
+        String thaiSyllable = "กิ";
+        assertEquals(1, chunker.chunk(thaiSyllable.repeat(60)).size(), "20 words");
+        List<Chunk> thai = chunker.chunk(thaiSyllable.repeat(63));
+        assertEquals(2, thai.size(), "21 words");
+        assertEquals(thaiSyllable.repeat(60), thai.get(0).getText());
+        assertEquals(thaiSyllable.repeat(3), thai.get(1).getText());
+
+        // Japanese: two kana to a word; the long-vowel mark is not a letter
+        String kana = "コー";
+        assertEquals(1, chunker.chunk(kana.repeat(40)).size(), "20 words");
+        assertEquals(2, chunker.chunk(kana.repeat(42)).size(), "21 words");
+    }
+
+    @Test
+    void testWordSettingsAndTheirDefaults() throws Exception {
+        MarkdownChunker chunker = new MarkdownChunker();
+        chunker.initialize();
+        assertEquals(500, chunker.getMaxChunkWords());
+        assertEquals(62, chunker.getOverlapWords(), "an eighth of maxChunkWords");
+        assertEquals(6000, chunker.getMaxChunkChars(), "12 characters a word");
+        assertEquals(1, chunker.chunk("word ".repeat(500).trim()).size());
+        assertEquals(2, chunker.chunk("word ".repeat(501).trim()).size());
+
+        new ObjectMapper().readerForUpdating(chunker).readValue("{\"maxChunkWords\": 120}");
+        chunker.initialize();
+        assertEquals(120, chunker.getMaxChunkWords());
+        assertEquals(15, chunker.getOverlapWords(), "an eighth of maxChunkWords");
+        assertEquals(1440, chunker.getMaxChunkChars(), "12 characters a word");
+
+        chunker.setMaxChunkChars(4000);
+        chunker.setOverlapWords(40);
+        chunker.initialize();
+        assertEquals(4000, chunker.getMaxChunkChars());
+        assertEquals(40, chunker.getOverlapWords());
+
+        chunker.setOverlapWords(120);
+        assertThrows(TikaConfigException.class, chunker::initialize);
+    }
+
+    @Test
+    void testCharSettingsAloneSizeByCharacters() throws Exception {
+        // a configuration written before maxChunkWords existed
+        MarkdownChunker chunker = configured("{\"maxChunkChars\": 100, \"overlapChars\": 0}");
+        assertEquals(0, chunker.getMaxChunkWords());
+        assertEquals(0, chunker.getOverlapWords());
+        assertEquals(100, chunker.getMaxChunkChars());
+
+        List<Chunk> chunks = chunker.chunk("word ".repeat(100).trim());
+        assertEquals(5, chunks.size());
+        for (Chunk c : chunks) {
+            assertTrue(c.getText().length() <= 100);
+        }
+
+        MarkdownChunker onlyMax = configured("{\"maxChunkChars\": 2000}");
+        assertEquals(0, onlyMax.getMaxChunkWords());
+        assertEquals(200, onlyMax.getOverlapChars());
+
+        MarkdownChunker both = configured("{\"maxChunkWords\": 100, \"maxChunkChars\": 2000}");
+        assertEquals(100, both.getMaxChunkWords(), "maxChunkChars is then a ceiling");
+    }
+
+    @Test
+    void testSettingsOfTheOtherSizingAreRejected() {
+        assertThrows(TikaConfigException.class,
+                () -> configured("{\"maxChunkWords\": 300, \"overlapChars\": 100}"));
+        assertThrows(TikaConfigException.class,
+                () -> configured("{\"maxChunkChars\": 2000, \"overlapWords\": 50}"));
+        assertThrows(TikaConfigException.class,
+                () -> configured("{\"maxChunkWords\": 0, \"overlapWords\": 50}"));
+        for (String setting : new String[]{"maxChunkWords", "overlapWords", "maxChunkChars",
+                "overlapChars"}) {
+            assertThrows(TikaConfigException.class,
+                    () -> configured("{\"" + setting + "\": -1}"), setting);
+        }
+    }
+
+    private static MarkdownChunker byWords(int maxChunkWords, int overlapWords) throws Exception {
+        MarkdownChunker chunker = new MarkdownChunker();
+        chunker.setMaxChunkWords(maxChunkWords);
+        chunker.setOverlapWords(overlapWords);
+        chunker.initialize();
+        return chunker;
+    }
+
+    private static MarkdownChunker configured(String json) throws Exception {
+        MarkdownChunker chunker = new MarkdownChunker();
+        new ObjectMapper().readerForUpdating(chunker).readValue(json);
+        chunker.initialize();
+        return chunker;
     }
 
     @Test

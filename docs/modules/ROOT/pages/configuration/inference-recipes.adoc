@@ -85,7 +85,7 @@ each chunk on its own document with a `text` locator.
   },
   "inference": [
     { "id": "text-vectors", "engine": "embedder", "input": "TEXT", "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } } }
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } } }
   ]
 }
 ----
@@ -150,7 +150,7 @@ every other document is embedded by its text. List `["TEXT", "PAGES"]` on the PD
   },
   "inference": [
     { "id": "text-vectors", "engine": "embedder", "input": "TEXT", "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } } },
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } } },
     { "id": "page-vectors", "engine": "clip", "input": "PAGES", "tasks": ["embed"], "maxChunks": 50 }
   ],
   "parsers": [
@@ -183,7 +183,7 @@ indexing adapter (a query uses `retrieval.query` with the same model).
   },
   "inference": [
     { "id": "text",       "engine": "jina", "input": "TEXT",   "tasks": ["embed"],
-      "chunker": { "markdown-chunker": { "maxChunkChars": 1500, "overlapChars": 200 } } },
+      "chunker": { "markdown-chunker": { "maxChunkWords": 500, "overlapWords": 60 } } },
     { "id": "pictures",   "engine": "jina", "input": "IMAGES", "tasks": ["embed"] },
     { "id": "jina-video", "engine": "jina", "input": "MEDIA",  "modality": "visual" },
     { "id": "jina-audio", "engine": "jina", "input": "MEDIA",  "modality": "audio" }
