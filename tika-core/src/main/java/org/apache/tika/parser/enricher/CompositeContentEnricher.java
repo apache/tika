@@ -25,6 +25,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
@@ -52,8 +53,24 @@ public class CompositeContentEnricher implements Serializable {
 
     // members that only advertise retired pseudo-types; counted as text recognizers until 5.0
     private final Set<Parser> legacyMembers;
+    // the engine name an entry was configured with; entries with the engine inline have none
+    private final Map<Parser, String> engineNames;
+    // entries configured with enabled: false: they run only when a request names them
+    private final Set<Parser> optIn;
 
     public CompositeContentEnricher(List<Parser> enrichers) {
+        this(enrichers, Collections.emptyMap(), Collections.emptySet());
+    }
+
+    /**
+     * @param engineNames the engine name of each member that has one
+     * @param optIn members that run only when a request names their engine
+     */
+    public CompositeContentEnricher(List<Parser> enrichers, Map<Parser, String> engineNames,
+                                    Set<Parser> optIn) {
+        this.engineNames = new IdentityHashMap<>(engineNames);
+        this.optIn = identitySet();
+        this.optIn.addAll(optIn);
         Map<MediaType, List<Parser>> tmp = new HashMap<>();
         Set<Parser> legacy = identitySet();
         ParseContext empty = new ParseContext();
@@ -89,6 +106,8 @@ public class CompositeContentEnricher implements Serializable {
         }
         this.enricherMap = Collections.unmodifiableMap(tmp);
         this.legacyMembers = legacy;
+        this.engineNames = new IdentityHashMap<>();
+        this.optIn = identitySet();
     }
 
     /** One engine per type, as {@link ContentEnrichers#resolve} picked them. */
@@ -123,12 +142,47 @@ public class CompositeContentEnricher implements Serializable {
     }
 
     /**
-     * @return the enrichers for this media type in config order, empty when none;
-     *         parameters are ignored, alias normalization is the caller's job
+     * @return the enrichers that run for this media type when the request names none, in
+     *         config order, empty when none; parameters are ignored, alias normalization is
+     *         the caller's job
      */
     public List<Parser> getEnrichers(MediaType mediaType) {
+        return getEnrichers(mediaType, null);
+    }
+
+    /**
+     * As {@link #getEnrichers(MediaType)} for the engines a request named: the entries naming
+     * one of them, opt-in ones included, and no other. Null is no selection.
+     */
+    public List<Parser> getEnrichers(MediaType mediaType, Set<String> selectedEngines) {
+        List<Parser> all = getAllEnrichers(mediaType);
+        if (selectedEngines == null && optIn.isEmpty()) {
+            return all;
+        }
+        List<Parser> kept = new ArrayList<>(all.size());
+        for (Parser member : all) {
+            if (selectedEngines == null ? !optIn.contains(member)
+                    : selectedEngines.contains(engineNames.get(member))) {
+                kept.add(member);
+            }
+        }
+        return kept;
+    }
+
+    /** Every enricher configured for this media type, opt-in ones included. */
+    public List<Parser> getAllEnrichers(MediaType mediaType) {
         List<Parser> enrichers = enricherMap.get(mediaType.getBaseType());
         return enrichers == null ? Collections.emptyList() : enrichers;
+    }
+
+    /** The engine names a request may select. */
+    public Set<String> getEngineNames() {
+        return new TreeSet<>(engineNames.values());
+    }
+
+    /** Whether the member runs only when a request names its engine. */
+    public boolean isOptIn(Parser member) {
+        return optIn.contains(member);
     }
 
     public Set<MediaType> getSupportedTypes() {

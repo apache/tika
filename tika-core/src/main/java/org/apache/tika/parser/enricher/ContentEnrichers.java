@@ -131,7 +131,7 @@ public final class ContentEnrichers {
         }
         boolean annotatorsOnly = isRecognizersSuspended(context);
         if (enrichers != null) {
-            List<Parser> matched = enrichers.getEnrichers(mediaType);
+            List<Parser> matched = enrichers.getEnrichers(mediaType, selectedEngines(context));
             if (annotatorsOnly) {
                 List<Parser> annotators = new ArrayList<>();
                 for (Parser p : matched) {
@@ -146,6 +146,9 @@ public final class ContentEnrichers {
             }
             return new GuardedEnricher(matched.size() == 1
                     ? matched.get(0) : new SequentialEnricher(matched));
+        }
+        if (namesEnginesWithoutAList(context)) {
+            return null;
         }
         Candidate discovered = discover(mediaType, context);
         if (discovered == null
@@ -174,13 +177,16 @@ public final class ContentEnrichers {
             return false;
         }
         if (enrichers != null) {
-            for (Parser p : enrichers.getEnrichers(mediaType)) {
+            for (Parser p : enrichers.getEnrichers(mediaType, selectedEngines(context))) {
                 TextRecognizer recognizer = asTextRecognizer(p);
                 if (recognizer != null ? recognizer.recognizesText(context)
                         : enrichers.isLegacyClaimant(p)) {
                     return true;
                 }
             }
+            return false;
+        }
+        if (namesEnginesWithoutAList(context)) {
             return false;
         }
         Candidate discovered = discover(mediaType, context);
@@ -281,6 +287,31 @@ public final class ContentEnrichers {
 
     /** Whether the request switched the list off: {@code {"text-recognizers": {"enabled": false}}}. */
     public static boolean isDisabled(ParseContext context) {
+        return !selection(context).isEnabled();
+    }
+
+    /** The engines the request named, null when it named none. */
+    static Set<String> selectedEngines(ParseContext context) {
+        List<String> engines = selection(context).getEngines();
+        return engines.isEmpty() ? null : new HashSet<>(engines);
+    }
+
+    // no "text-recognizers" list, so no entry carries a name: nothing the request named can run.
+    // A parser loaded from a config fails such a request first (TextRecognizerSelectionCheck);
+    // this is what is left for one built in code.
+    private static boolean namesEnginesWithoutAList(ParseContext context) {
+        if (selectedEngines(context) == null) {
+            return false;
+        }
+        if (WARNED.add("engines-without-list")) {
+            LOG.warn("a request names \"engines\" under \"text-recognizers\", but the config "
+                    + "has no \"text-recognizers\" list to name them in; no recognizer runs "
+                    + "for such a request");
+        }
+        return true;
+    }
+
+    private static TextRecognizerSelection selection(ParseContext context) {
         TextRecognizerSelection selection = context.get(TextRecognizerSelection.class);
         if (selection == null) {
             try {
@@ -289,10 +320,10 @@ public final class ContentEnrichers {
             } catch (TikaConfigException | IOException e) {
                 // the request's parse-context was validated before the parse; keep enriching
                 LOG.warn("invalid \"text-recognizers\" in parse-context; recognizers stay on", e);
-                return false;
+                return ENABLED;
             }
         }
-        return !selection.isEnabled();
+        return selection;
     }
 
     private static boolean isActive(ParseContext context) {

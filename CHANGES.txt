@@ -13,6 +13,11 @@ Release 4.3.1 - ???
      recorded on the container as an embedded stream exception, and the cell text,
      workbook metadata and embedded OLE documents are kept (TIKA-5101).
 
+   * A request may choose the OCR engine: "text-recognizers": {"engines": ["name"]} in the
+     parse context runs only the entries naming those engines, and an entry with
+     "enabled": false runs only when a request names it. An unknown name fails the request
+     (TIKA-5106).
+
    * A .doc whose first page footer starts with a table right after a first page header
      that ends with one no longer fails the parse with "This paragraph is not the first
      one in the table", and the footer's text no longer appears in the header

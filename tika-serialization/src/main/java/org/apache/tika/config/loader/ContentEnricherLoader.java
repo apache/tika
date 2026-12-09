@@ -17,6 +17,8 @@
 package org.apache.tika.config.loader;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +45,8 @@ import org.apache.tika.parser.inference.EngineRegistry;
 /**
  * Loads {@code "text-recognizers"}. An entry either names an engine from {@code "engines"}
  * ({@code {"engine": "tesseract", "_mime-include": [...]}}) or carries the engine inline
- * ({@code {"tesseract-ocr-parser": {...}}}), the 4.0 form. An empty list is authoritative;
+ * ({@code {"tesseract-ocr-parser": {...}}}), the 4.0 form. An entry naming an engine may
+ * be {@code "enabled": false}: it runs only for a request that names the engine. An empty list is authoritative;
  * an absent key means the recognizers are resolved from the loaded parsers.
  */
 class ContentEnricherLoader implements ComponentLoader<CompositeContentEnricher> {
@@ -51,7 +54,8 @@ class ContentEnricherLoader implements ComponentLoader<CompositeContentEnricher>
     static final String KEY = "text-recognizers";
     private static final Logger LOG = LoggerFactory.getLogger(ContentEnricherLoader.class);
     private static final Set<String> REFERENCE_KEYS = Set.of("engine", "_mime-include",
-            "_mime-exclude", "min-width", "min-height", "_min-width", "_min-height", "checks");
+            "_mime-exclude", "min-width", "min-height", "_min-width", "_min-height", "checks",
+            "enabled");
     /** Directives of this list only: removed from an inline entry's engine settings. */
     private static final List<String> ENTRY_DIRECTIVES = List.of("min-width", "min-height",
             "checks");
@@ -67,6 +71,8 @@ class ContentEnricherLoader implements ComponentLoader<CompositeContentEnricher>
             throw new TikaConfigException("\"" + KEY + "\" must be an array");
         }
         List<Parser> enrichers = new ArrayList<>();
+        Map<Parser, String> engineNames = new IdentityHashMap<>();
+        Set<Parser> optIn = Collections.newSetFromMap(new IdentityHashMap<>());
         ParseContext empty = new ParseContext();
         for (JsonNode item : node) {
             String label;
@@ -74,6 +80,15 @@ class ContentEnricherLoader implements ComponentLoader<CompositeContentEnricher>
             if (item.isObject() && item.has("engine")) {
                 label = "engine \"" + item.get("engine").asText() + "\"";
                 enricher = gated(referenced(item, context), item, label, context);
+                engineNames.put(enricher, item.get("engine").asText());
+                JsonNode enabled = item.get("enabled");
+                if (enabled != null && !enabled.isBoolean()) {
+                    throw new TikaConfigException("\"" + KEY + "\" entry " + label
+                            + ": \"enabled\" must be true or false");
+                }
+                if (enabled != null && !enabled.asBoolean()) {
+                    optIn.add(enricher);
+                }
             } else {
                 Map.Entry<String, JsonNode> entry = inline(item, context);
                 label = "\"" + entry.getKey() + "\"";
@@ -98,7 +113,7 @@ class ContentEnricherLoader implements ComponentLoader<CompositeContentEnricher>
             }
             enrichers.add(enricher);
         }
-        return new CompositeContentEnricher(enrichers);
+        return new CompositeContentEnricher(enrichers, engineNames, optIn);
     }
 
     /** The engine the entry names, from {@code "engines"}, behind the entry's mime filters. */

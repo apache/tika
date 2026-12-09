@@ -23,9 +23,12 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaConfigException;
+import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
@@ -47,6 +51,7 @@ import org.apache.tika.parser.enricher.CompositeContentEnricher;
 import org.apache.tika.parser.enricher.ContentEnrichers;
 import org.apache.tika.parser.enricher.GatedEnricher;
 import org.apache.tika.parser.enricher.RecordedSizeCheck;
+import org.apache.tika.parser.enricher.TextRecognizerSelection;
 import org.apache.tika.parser.inference.EngineRegistry;
 import org.apache.tika.utils.ParserUtils;
 
@@ -423,5 +428,116 @@ public class ContentEnricherLoaderTest {
             }
         }
         return null;
+    }
+
+    private static final String TWO_ENGINES = """
+              "engines": { "fast": { "mock-enricher": {} }, "careful": { "mock-enricher": {} } },
+              "text-recognizers": [ { "engine": "fast" }, { "engine": "careful", "enabled": false } ]
+            """;
+
+    private static ParseContext naming(String... engines) {
+        TextRecognizerSelection selection = new TextRecognizerSelection();
+        selection.setEngines(List.of(engines));
+        ParseContext context = new ParseContext();
+        context.set(TextRecognizerSelection.class, selection);
+        return context;
+    }
+
+    /** An entry with enabled: false runs only for a request that names its engine. */
+    @Test
+    public void testOptInEntryRunsOnlyWhenNamed() throws Exception {
+        TikaLoader loader = load("{" + TWO_ENGINES + "}");
+        CompositeContentEnricher enrichers = loader.get(CompositeContentEnricher.class);
+        EngineRegistry engines = loader.get(EngineRegistry.class);
+        MediaType png = MediaType.image("png");
+
+        assertEquals(Set.of("fast", "careful"), enrichers.getEngineNames());
+        assertEquals(2, enrichers.getAllEnrichers(png).size());
+        List<Parser> byDefault = enrichers.getEnrichers(png);
+        assertEquals(1, byDefault.size());
+        assertSame(engines.get("fast"), unwrap(byDefault.get(0)));
+        List<Parser> named = enrichers.getEnrichers(png, Set.of("careful"));
+        assertEquals(1, named.size(), "naming one engine switches the other off");
+        assertSame(engines.get("careful"), unwrap(named.get(0)));
+        assertTrue(ParserLoader.overlappingTextRecognizers(enrichers).isEmpty(),
+                "an opt-in entry does not collide with the default one");
+    }
+
+    @Test
+    public void testRequestNamesTheEngine() throws Exception {
+        TikaLoader loader = load("""
+                {
+                  "engines": { "careful": { "mock-enricher": {} } },
+                  "text-recognizers": [ { "engine": "careful", "enabled": false } ],
+                  "parse-context": { "text-recognizers": { "engines": ["careful"] } }
+                }
+                """);
+        CompositeContentEnricher enrichers = loader.get(CompositeContentEnricher.class);
+        MediaType png = MediaType.image("png");
+        assertNull(ContentEnrichers.get(enrichers, png, target(png), new ParseContext()),
+                "an opt-in entry does not run by default");
+        assertNotNull(ContentEnrichers.get(enrichers, png, target(png), naming("careful")));
+        assertNotNull(ContentEnrichers.get(enrichers, png, target(png),
+                loader.loadParseContext()), "the JSON form names it too");
+        TextRecognizerSelection off = new TextRecognizerSelection();
+        off.setEngines(List.of("careful"));
+        off.setEnabled(false);
+        ParseContext context = new ParseContext();
+        context.set(TextRecognizerSelection.class, off);
+        assertNull(ContentEnrichers.get(enrichers, png, target(png), context),
+                "enabled: false wins over a name");
+    }
+
+    @Test
+    public void testUnknownEngineNameFailsTheRequest() throws Exception {
+        Parser parser = load("{" + TWO_ENGINES + "}").loadAutoDetectParser();
+        TikaException e = assertThrows(TikaException.class, () -> {
+            try (TikaInputStream tis = TikaInputStream.get(
+                    new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)))) {
+                parser.parse(tis, new DefaultHandler(), new Metadata(), naming("carefull"));
+            }
+        });
+        assertTrue(e.getMessage().contains("carefull"), e.getMessage());
+        try (TikaInputStream tis = TikaInputStream.get(
+                new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)))) {
+            parser.parse(tis, new DefaultHandler(), new Metadata(), naming("careful"));
+        }
+    }
+
+    @Test
+    public void testEnabledMustBeBoolean() {
+        assertThrows(TikaConfigException.class, () -> load("""
+                {
+                  "engines": { "fast": { "mock-enricher": {} } },
+                  "text-recognizers": [ { "engine": "fast", "enabled": "no" } ]
+                }
+                """).get(CompositeContentEnricher.class));
+    }
+
+    /** No list, or a list of inline entries: no engine has a name, so naming one fails. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{ \"parsers\": [ { \"default-parser\": {} } ] }",
+            "{ \"text-recognizers\": [ { \"mock-enricher\": {} } ] }"})
+    public void testNamingAnEngineTheConfigCannotNameFailsTheRequest(String json)
+            throws Exception {
+        Parser parser = load(json).loadAutoDetectParser();
+        assertThrows(TikaException.class, () -> {
+            try (TikaInputStream tis = TikaInputStream.get(
+                    new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)))) {
+                parser.parse(tis, new DefaultHandler(), new Metadata(), naming("fast"));
+            }
+        });
+        try (TikaInputStream tis = TikaInputStream.get(
+                new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)))) {
+            parser.parse(tis, new DefaultHandler(), new Metadata(), new ParseContext());
+        }
+    }
+
+    /** A parser built in code has no check; a named request then runs no recognizer. */
+    @Test
+    public void testNamingAnEngineWithoutAListRunsNoRecognizer() throws Exception {
+        MediaType png = MediaType.image("png");
+        assertNull(ContentEnrichers.get(null, png, target(png), naming("fast")));
     }
 }

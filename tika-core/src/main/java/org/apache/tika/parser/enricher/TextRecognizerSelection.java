@@ -17,13 +17,18 @@
 package org.apache.tika.parser.enricher;
 
 import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.apache.tika.annotation.TikaComponent;
 
 /**
- * The per-request switch for the {@code "text-recognizers"} list:
+ * The per-request choice for the {@code "text-recognizers"} list:
  * {@code {"parse-context": {"text-recognizers": {"enabled": false}}}} runs no recognizer or
- * annotator from the list for this parse, in every container. Wire-safe: it names nothing.
+ * annotator from the list for this parse, in every container. {@code engines} names the
+ * entries that run, by the engine each names; every enabled entry when absent; a named entry
+ * runs even if it is configured with {@code enabled: false}. Names only, so it is wire-safe; a
+ * name no entry carries fails the request.
  *
  * @since Apache Tika 4.1
  */
@@ -33,6 +38,7 @@ public class TextRecognizerSelection implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private boolean enabled = true;
+    private List<String> engines = new ArrayList<>();
 
     public boolean isEnabled() {
         return enabled;
@@ -40,5 +46,13 @@ public class TextRecognizerSelection implements Serializable {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public List<String> getEngines() {
+        return engines;
+    }
+
+    public void setEngines(List<String> engines) {
+        this.engines = engines == null ? new ArrayList<>() : new ArrayList<>(engines);
     }
 }
