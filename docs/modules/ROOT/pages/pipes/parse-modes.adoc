@@ -71,6 +71,26 @@ Accepted `type` values: `TEXT`, `HTML`, `XML`, `MARKDOWN`, `BODY`, `IGNORE`. The
 `--handler` flag uses single-letter shortcuts (`t`, `h`, `x`, `m`, `b`, `i`) that map onto
 these values. If unset, the default is `MARKDOWN`.
 
+`markdownTables` sets how `MARKDOWN` writes tables. `AUTO` (the default) writes a GFM pipe
+table, or an HTML table when the table has merged cells, a nested table, or a list, heading,
+blockquote or code block in a cell. `PIPE` always writes a pipe table: a merged cell is
+written once, and nested tables and blocks are flattened into their cell.
+
+[source,json]
+----
+{
+  "content-handler-factory": {
+    "basic-content-handler-factory": {
+      "type": "MARKDOWN",
+      "markdownTables": "PIPE"
+    }
+  }
+}
+----
+
+In tika-server, a `markdownTables` set in the server's config also applies to endpoints that
+name the format in the path (`/tika/md`, `/rmeta/md`).
+
 [cols="1,1,2"]
 |===
 |Handler |Extension |Description

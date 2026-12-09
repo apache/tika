@@ -1298,14 +1298,69 @@ public class ToMarkdownContentHandlerTest {
     }
 
     @Test
-    public void testNestedTableRowsAndCellsSeparated() throws Exception {
+    public void testNestedTableWritesHtmlTable() throws Exception {
         String result = renderNoThrow("nested", h -> script(h,
                 "table", "tr", "th", "#outer", "/th", "/tr",
                 "tr", "td", "table", "tr", "td", "#a", "/td", "td", "#b", "/td", "/tr",
                 "tr", "td", "#c", "/td", "/tr", "/table", "#tail", "/td", "/tr",
                 "/table", "p", "#after", "/p"));
-        assertFalse(result.contains("<table"), result);
-        assertContains("|a b<br>c<br>tail|", result);
+        assertContains("<tr><td><table><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr>"
+                + "</table>tail</td></tr>", result);
+        assertFalse(result.contains("|"), result);
+        assertTrue(result.endsWith("</table>\n\nafter\n"), result);
+    }
+
+    @Test
+    public void testPipeTableModeNeverWritesHtml() throws Exception {
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        handler.setTableMode(ToMarkdownContentHandler.TableMode.PIPE);
+        handler.startDocument();
+        script(handler, "table", "tr", "th colspan=2", "#H", "/th", "/tr",
+                "tr", "td", "table", "tr", "td", "#a", "/td", "td", "#b", "/td", "/tr",
+                "/table", "#tail", "/td",
+                "td", "ul", "li", "#one", "/li", "li", "#two", "/li", "/ul", "/td", "/tr",
+                "/table", "p", "#after", "/p");
+        handler.endDocument();
+        assertEquals("|H|\n|---|\n|a b<br>tail|one<br>two|\n\nafter\n", handler.toString());
+    }
+
+    @Test
+    public void testUnfinishedNestedTableStaysInCell() throws Exception {
+        // no end of table: the partial render is the pipe table, nested rows kept apart
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        handler.startDocument();
+        script(handler, "table", "tr", "th", "#outer", "/th", "/tr",
+                "tr", "td", "table", "tr", "td", "#a", "/td", "td", "#b", "/td", "/tr",
+                "tr", "td", "#c", "/td", "/tr", "/table", "#tail");
+        assertContains("|a b<br>c<br>tail|", handler.toString());
+    }
+
+    @Test
+    public void testBlocksInCellWriteHtmlTable() throws Exception {
+        for (String block : new String[] {"ul", "ol", "blockquote", "h3", "pre"}) {
+            boolean list = block.endsWith("l");
+            String result = renderNoThrow(block, h -> script(h,
+                    "table", "tr", "th", "#H1", "/th", "th", "#H2", "/th", "/tr",
+                    "tr", "td", block, list ? "li" : "i", "#one", list ? "/li" : "/i",
+                    "/" + block, "/td", "td", "#x", "/td", "/tr",
+                    "/table", "p", "#after", "/p"));
+            String inner = list ? "<li>one</li>" : "<i>one</i>";
+            assertContains("<tr><td><" + block + ">" + inner + "</" + block + "></td>"
+                    + "<td>x</td></tr>", result);
+            // nothing of the cell is written a second time outside the table
+            assertEquals(result.indexOf("one"), result.lastIndexOf("one"), result);
+            assertTrue(result.endsWith("</table>\n\nafter\n"), result);
+        }
+    }
+
+    @Test
+    public void testParagraphCellsStayInPipeTable() throws Exception {
+        String result = renderNoThrow("p cells", h -> script(h,
+                "table", "tr", "td", "p", "#H1", "/p", "/td", "td", "p", "#H2", "/p", "/td", "/tr",
+                "tr", "td", "p", "#a", "/p", "p", "#b", "/p", "#c", "/td",
+                "td", "div", "#d", "/div", "b", "#e", "/b", "/td", "/tr",
+                "/table", "p", "#after", "/p"));
+        assertEquals("|H1|H2|\n|---|---|\n|a<br>b<br>c|d<br>**e**|\n\nafter\n", result);
     }
 
     @Test
@@ -1328,6 +1383,7 @@ public class ToMarkdownContentHandlerTest {
         assertContains("<td colspan=\"2\">a b</td>", result);
         assertContains("<pre>x&#10;&#10;y</pre>", result);
         assertContains("<td><p>one</p><p>two</p></td>", result);
+        assertEquals(result.indexOf("one"), result.lastIndexOf("one"), result);
     }
 
     @Test
@@ -1337,7 +1393,7 @@ public class ToMarkdownContentHandlerTest {
                 "tr", "td", "p", "#one", "/p", "p", "#two", "/p", "/td", "td", "#2", "/td", "/tr",
                 "/table"));
         assertFalse(result.contains("<table"), result);
-        assertContains("|a|b|", result);
+        assertContains("|a|b|\n|---|---|\n|one<br>two|2|", result);
     }
 
     @Test
@@ -1421,7 +1477,7 @@ public class ToMarkdownContentHandlerTest {
     }
 
     @Test
-    public void testNestedTableSeparatedInCell() throws Exception {
+    public void testNestedTableKeptInCell() throws Exception {
         ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
         handler.startDocument();
 
@@ -1461,10 +1517,9 @@ public class ToMarkdownContentHandlerTest {
         handler.endDocument();
 
         String result = handler.toString();
-        assertTrue(result.contains("|Outer1|Outer2|"), result);
-        // the nested table's text is kept apart from the cell's ("BInner" before)
-        assertTrue(result.contains("|A|B<br>Inner|"), result);
-        assertFalse(result.contains("<table"), result);
+        assertTrue(result.contains("<tr><th>Outer1</th><th>Outer2</th></tr>"), result);
+        assertTrue(result.contains(
+                "<td>B<table><tr><td>Inner</td></tr></table></td>"), result);
     }
 
     private static final String[] ALL_ELEMENTS = {

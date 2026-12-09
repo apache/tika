@@ -433,6 +433,30 @@ public class MarkdownToXHTMLEmitterTest {
         assertEquals(first, emit(written), written);
     }
 
+    @Test
+    void testOcrHtmlTableStructureSurvivesMarkdownWriter() throws Exception {
+        String nested = "<table><tr><td>a</td><td><table><tr><td>in</td></tr></table></td>"
+                + "</tr></table>";
+        String list = "<table><tr><td><ul><li>one</li><li>two</li></ul></td></tr></table>";
+        String paragraphs = "<table><tr><td><p>one</p><p>two</p></td><td>x</td></tr></table>";
+        String writtenNested = toMarkdown(nested + "\n\nafter\n");
+        assertContains("<td><table><tbody><tr><td>in</td></tr></tbody></table></td>",
+                writtenNested);
+        assertEquals(emit(nested + "\n\nafter\n"), emit(writtenNested), writtenNested);
+        String writtenList = toMarkdown(list + "\n\nafter\n");
+        assertContains("<td><ul><li>one</li><li>two</li></ul></td>", writtenList);
+        assertEquals(emit(list + "\n\nafter\n"), emit(writtenList), writtenList);
+        assertContains("|one<br>two|x|", toMarkdown(paragraphs));
+    }
+
+    private static String toMarkdown(String md) throws Exception {
+        ToMarkdownContentHandler out = new ToMarkdownContentHandler();
+        out.startDocument();
+        MarkdownToXHTMLEmitter.emit(md, out);
+        out.endDocument();
+        return out.toString();
+    }
+
     private static final String XHTML_NS = "http://www.w3.org/1999/xhtml";
 
     /**

@@ -28,6 +28,7 @@ import java.util.Deque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.Strikethrough;
@@ -67,7 +68,9 @@ import org.xml.sax.helpers.DefaultHandler;
  * SAX event handler that writes content as Markdown.
  * Supports headings, paragraphs, bold, italic, strikethrough, links, images,
  * lists (ordered and unordered, including nested), tables (GFM pipe tables, or HTML
- * when a table has merged cells, which a pipe table cannot express),
+ * when a table has merged cells, a nested table, or a list, heading, blockquote or
+ * code block in a cell, none of which a pipe table can express; see
+ * {@link #setTableMode(TableMode)}),
  * code blocks, inline code, blockquotes, horizontal rules, and definition
  * lists.
  * <p>
@@ -119,17 +122,37 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     private FencedCodeBlock codeBlock;
     private StringBuilder codeBlockText;
 
+    /** How tables are written. */
+    public enum TableMode {
+        /** A GFM pipe table, or an HTML table when a pipe table would lose structure. */
+        AUTO,
+        /**
+         * Always a GFM pipe table: a merged cell is written once, and nested tables and
+         * blocks in a cell are flattened into the cell.
+         */
+        PIPE
+    }
+
+    private static final Set<String> CELL_BLOCKS = Set.of(
+            "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote",
+            "ul", "ol", "li", "pre", "hr", "dt", "dd");
+
+    /** Blocks in a cell whose structure only an HTML table keeps. */
+    private static final Set<String> CELL_HTML_BLOCKS = Set.of(
+            "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "pre");
+
     // Table state (outermost table only).
     private int tableDepth;
     private TableBlock tableBlock;
     private TableBody tableBody;
     private int rowIndex;
     private boolean inHeaderRow;
-    // The outermost table as HTML, used instead of the pipe table when it has merged cells.
+    // The outermost table as HTML, used instead of the pipe table when that would lose structure.
     private HtmlTableRecorder tableHtml;
     private boolean tableNeedsHtml;
-    // Text after a nested table's end, in the same outer cell, starts a new line.
-    private boolean breakAfterNestedTable;
+    private TableMode tableMode = TableMode.AUTO;
+    // Text after a block's or nested table's end, in the same cell, starts a new line.
+    private boolean breakBeforeCellText;
 
     // <script>/<style> content is dropped.
     private int suppressDepth;
@@ -158,6 +181,11 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         this(new StringWriter());
     }
 
+    /** @since Apache Tika 4.4.0 */
+    public void setTableMode(TableMode tableMode) {
+        this.tableMode = tableMode == null ? TableMode.AUTO : tableMode;
+    }
+
     @Override
     public void startElement(String uri, String localName, String qName, Attributes atts)
             throws SAXException {
@@ -171,6 +199,10 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             return;
         }
         recordTableStart(name, atts);
+        if (isCellBlock(name)) {
+            separateInCell(true);
+            return;
+        }
 
         switch (name) {
             // --- block-level ---
@@ -340,6 +372,10 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         if (tableHtml != null) {
             tableHtml.end(name);
         }
+        if (isCellBlock(name)) {
+            breakBeforeCellText = true;
+            return;
+        }
 
         switch (name) {
             case "h1":
@@ -412,7 +448,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 }
                 break;
             case "table":
-                breakAfterNestedTable = tableDepth > 1;
+                breakBeforeCellText = tableDepth > 1;
                 endTable();
                 break;
             case "tr":
@@ -425,7 +461,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             case "td":
                 if (tableDepth == 1) {
                     pop();
-                    breakAfterNestedTable = false;
+                    breakBeforeCellText = false;
                 }
                 break;
             default:
@@ -467,10 +503,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             // Stray text inside a list/table wrapper — not a valid inline position; drop.
             return;
         }
-        if (breakAfterNestedTable) {
-            breakAfterNestedTable = false;
-            separateInCell(true);
-        }
+        breakPendingInCell();
         ensureInlineContainer();
         if (atLineStart()) {
             // insignificant in Markdown, and the renderer would escape it as &#32;
@@ -644,6 +677,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     }
 
     private void openInline(Node node) {
+        breakPendingInCell();
         ensureInlineContainer();
         if (flattenAtCap()) {
             return;
@@ -771,18 +805,32 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     }
 
     private void recordTableStart(String name, Attributes atts) {
+        if (tableMode == TableMode.PIPE) {
+            return;
+        }
         if (name.equals("table")) {
             if (tableDepth == 0) {
                 tableHtml = new HtmlTableRecorder();
                 tableNeedsHtml = false;
+            } else {
+                tableNeedsHtml = true;
             }
-        } else if (tableHtml != null && (name.equals("td") || name.equals("th"))
-                && HtmlTableRecorder.isSpanned(atts)) {
+        } else if (tableHtml != null && (name.equals("td") || name.equals("th"))) {
+            tableNeedsHtml |= HtmlTableRecorder.isSpanned(atts);
+        } else if (tableHtml != null && CELL_HTML_BLOCKS.contains(name) && inTableCell()) {
             tableNeedsHtml = true;
         }
         if (tableHtml != null) {
             tableHtml.start(name, atts);
         }
+    }
+
+    /**
+     * A pipe-table cell holds inline content only: a block in it joins the cell on its
+     * own line rather than closing the table.
+     */
+    private boolean isCellBlock(String name) {
+        return tableDepth > 0 && CELL_BLOCKS.contains(name) && inTableCell();
     }
 
     private void endTable() {
@@ -804,6 +852,13 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     private void separateNested(boolean lineBreak) {
         if (tableDepth >= 2) {
             separateInCell(lineBreak);
+        }
+    }
+
+    private void breakPendingInCell() {
+        if (breakBeforeCellText) {
+            breakBeforeCellText = false;
+            separateInCell(true);
         }
     }
 
