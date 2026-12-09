@@ -23,11 +23,16 @@ on:
   push:
     branches: [ branch_3x ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Builds on JDK 17 and runs each module's tests on the JDK it targets: 11 for tika-core, tika-app,
 # the parsers and tika-server-client, 17 for tika-server (TIKA-5069).
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v7
