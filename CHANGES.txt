@@ -21,7 +21,9 @@ Release 4.4.0 - ???
 
    * Markdown output marks the start of each page, slide or sheet with an HTML comment
      ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
-     slide is now wrapped in <div class="slide">, as .ppt slides are (TIKA-5108).
+     slide is now wrapped in <div class="slide">, as .ppt slides are. An .xls sheet's
+     div is now class="sheet", not class="page", as in .xlsx; .xlsb and Numbers sheets
+     and Keynote slides get the same classes (TIKA-5108).
 
    * Tesseract output for a multi-page image (a multi-page TIFF) wraps each page in
      <div class="page">, in text and hOCR output, unless a pageSeparator is
