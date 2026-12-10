@@ -23,6 +23,10 @@ Release 4.4.0 - ???
      ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
      slide is now wrapped in <div class="slide">, as .ppt slides are (TIKA-5108).
 
+   * Tesseract output for a multi-page image (a multi-page TIFF) wraps each page in
+     <div class="page">, in text and hOCR output, unless a pageSeparator is
+     configured (TIKA-5108).
+
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
 
