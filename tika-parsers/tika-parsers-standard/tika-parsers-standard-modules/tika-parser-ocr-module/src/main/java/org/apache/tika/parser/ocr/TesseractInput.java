@@ -26,6 +26,16 @@ import org.apache.commons.io.IOUtils;
 /**
  * The image formats handed to tesseract, recognized by the signature at the start of the
  * file.
+ * <p>
+ * Tesseract reads an input Leptonica cannot identify as a list of image names and OCRs
+ * each one (CVE-2026-149058), so nothing without one of these signatures is handed over.
+ * The signature only routes: a non-tiff is named on tesseract's stdin, where its bytes
+ * reach only the image reader. A tiff is given directly, and Leptonica does fall back to
+ * "unknown" for a tiff signature with a bad body. That is still safe because every tiff
+ * signature below has a NUL in its first four bytes: tesseract's list ends at the NUL, so
+ * the list is the one name {@code II*}, {@code II+} or {@code MM}, which is not in the
+ * input's directory. Do not add a signature for a format given directly unless the same
+ * holds for it.
  */
 final class TesseractInput {
 

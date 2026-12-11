@@ -85,6 +85,44 @@ public class TesseractOCRParserTest extends TikaTest {
     }
 
     @Test
+    public void testUnreadableImageIsRefused() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRParser p = new TesseractOCRParser();
+        p.initialize(Collections.emptyMap());
+        try (TikaInputStream tis = TikaInputStream.get(pngSignatureOnly())) {
+            TikaException e = assertThrows(TikaException.class,
+                    () -> p.parse(tis, new BodyContentHandler(), new Metadata(), new ParseContext()));
+            // tesseract's words for a name from a list: the file was not its argument
+            assertContains("cannot be read", e.getMessage());
+        }
+    }
+
+    private static byte[] pngSignatureOnly() {
+        byte[] png = new byte[64];
+        System.arraycopy(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, 0, png, 0, 8);
+        return png;
+    }
+
+    @Test
+    public void testUnreadableTiffWithPageNumberIsRefused() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        byte[] tiff = new byte[64];
+        System.arraycopy(new byte[]{'I', 'I', 42, 0, 8, 0, 0, 0}, 0, tiff, 0, 8);
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.addOtherTesseractConfig("tessedit_page_number", "1");
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        TesseractOCRParser p = new TesseractOCRParser();
+        p.initialize(Collections.emptyMap());
+        try (TikaInputStream tis = TikaInputStream.get(tiff)) {
+            // tesseract exits 0 with no output here
+            TikaException e = assertThrows(TikaException.class,
+                    () -> p.parse(tis, new BodyContentHandler(), new Metadata(), context));
+            assertContains("could not read the image", e.getMessage());
+        }
+    }
+
+    @Test
     public void testOutputTypeIsLastArgument() throws Exception {
         TesseractOCRConfig config = new TesseractOCRConfig();
         config.addOtherTesseractConfig("tessedit_page_number", "1");
@@ -114,6 +152,12 @@ public class TesseractOCRParserTest extends TikaTest {
             p.parse(is, handler, new Metadata(), new ParseContext());
         }
         assertContains("The quick", handler.toString());
+
+        try (TikaInputStream tis = TikaInputStream.get(pngSignatureOnly())) {
+            TikaException e = assertThrows(TikaException.class,
+                    () -> p.parse(tis, new BodyContentHandler(), new Metadata(), new ParseContext()));
+            assertNotContained("cannot be read", e.getMessage());
+        }
     }
 
     @Test

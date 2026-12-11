@@ -1,5 +1,10 @@
 Release 3.4.1 - ???
 
+  * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it was
+    given, or, for a TIFF with tessedit_page_number set, reports an error and writes no
+    output (that case returned empty text). Follows CVE-2026-149058, fixed in 3.4.0
+    (TIKA-5065).
+
   * A malformed picture record in an .xls no longer fails the whole parse. The error is
     recorded on the container as an embedded stream exception, and the cell text, workbook
     metadata and embedded OLE documents are kept (TIKA-5101).
@@ -19,6 +24,13 @@ Release 3.4.0 - 11/20/2026
     external2 ExternalParser's inputFileExtension overrides the extension; ISArchiveParser
     reads files beside the study only with readSiblingFiles; RarParser no longer opens other
     volumes of a multi-volume archive; Tesseract and ImageMagick refuse non-image input
+    (TIKA-5065).
+
+  * CVE-2026-149058: TesseractOCRParser passed files to tesseract without confirming they
+    were images, and tesseract reads an input it cannot identify as a list of image files
+    to open. Tesseract is now given only files with an image signature, each alone in a
+    temporary directory and named on standard input (parser setting inputNameOnStdin,
+    default true). A file that is not such an image fails the parse. Reported by ashkite
     (TIKA-5065).
 
   * /rmeta and tika-app -J apply maximumPackageEntryDepth across embedded documents, as the

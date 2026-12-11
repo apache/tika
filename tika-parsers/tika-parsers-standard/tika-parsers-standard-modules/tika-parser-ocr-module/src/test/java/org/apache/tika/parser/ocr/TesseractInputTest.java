@@ -43,6 +43,8 @@ public class TesseractInputTest extends TikaTest {
     public void acceptsSignatures() throws Exception {
         for (String head : new String[]{
                 "\u0089PNG\r\n\u001a\n\0\0\0\rIHDR",
+            // a signature only routes; see TesseractFileListTest for what follows it
+            "\u0089PNG\r\n\u001a\n/tmp/a.png\n",
                 "\u00ff\u00d8\u00ff\u00e0\0\u0010JFIF\0\u0001",
                 "II*\0\b\0\0\0\0\0\0\0",
                 "MM\0*\0\0\0\b\0\0\0\0",
@@ -61,6 +63,12 @@ public class TesseractInputTest extends TikaTest {
     public void rejects() throws Exception {
         for (String head : new String[]{
                 "plain text\n" + PAD,
+            "/tmp/a.png\n" + PAD,
+            "a.png\n" + PAD,
+            "BM\n/a.png\n",
+            "\u00ff\u00d8/tmp/a.png\n",
+            "P6/../a.png\n",
+            "%PDF-1.7\n/tmp/a.png\n",
                 "short\n" + PAD,
                 "",
                 "BM\n",
