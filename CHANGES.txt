@@ -10,6 +10,13 @@ Release 4.4.0 - ???
      overlapChars is still sized in characters; overlapChars is deprecated, and is an
      error together with maxChunkWords (TIKA-5105).
 
+   * The EPUB parser forwards only the XHTML elements Tika's output uses (headings,
+     paragraphs, div, lists, tables, links, images, span and inline formatting) and, of
+     their attributes, href, src, alt, colspan, rowspan, class, dir, id, lang and title. Other
+     elements (section, figure, svg, MathML) are no longer in the XHTML output, though
+     their text is; script and style are dropped with their content; style, epub:type and
+     event handler attributes are dropped (TIKA-5111).
+     
    * markdown-chunker no longer cuts at a heading or a blank line inside a fenced code
      block, and a fenced code block, code span or math span too long for one chunk is
      closed at the end of each chunk and opened again in the next. The text of such a
