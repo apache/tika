@@ -1,0 +1,54 @@
+#
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# The branch_3x JDK 17/21/23 builds, once a night and only if branch_3x moved.
+# "branch_3x jdk11 tests" (on branch_3x) is the gate on every PR and push. This
+# lives on main because scheduled workflows only run from the default branch.
+name: branch_3x jdk nightly build
+
+on:
+  schedule:
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  changed:
+    uses: ./.github/workflows/main-changed.yml
+    with:
+      ref: branch_3x
+
+  build:
+    needs: changed
+    if: needs.changed.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        java: [ '17', '21', '23' ]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: branch_3x
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java }}
+      - name: Build with Maven
+        run: mvn clean test install javadoc:aggregate -Pci
