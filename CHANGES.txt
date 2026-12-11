@@ -50,6 +50,10 @@ Release 4.4.0 - ???
      or of a sentence before a line break, and never between a letter and its accents.
      Chunks of such paragraphs change again (TIKA-5103).
 
+   * UNPACK: an embedded file too large for what is left of maxUnpackBytes is no longer
+     written to temp in full before the file fails with UNPACK_LIMIT_REACHED, unless an
+     UnpackSelector is configured (TIKA-5075).
+
   INFERENCE (EXPERIMENTAL)
 
    * Text embedding: vectors already received are written when the connection to the
