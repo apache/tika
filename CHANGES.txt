@@ -10,6 +10,15 @@ Release 4.4.0 - ???
      overlapChars is still sized in characters; overlapChars is deprecated, and is an
      error together with maxChunkWords (TIKA-5105).
 
+   * tika-app batch mode (-i/-o, or a config without a "parsers" section) now parses
+     with default parser settings, and logs that it does. It had silently turned on PDF
+     incremental updates, inline images and actions, OOXML deleted and moved-from
+     content, and macros. Incremental updates added each earlier PDF revision as an
+     embedded document that mostly repeats the text, and inline images added a
+     placeholder link per image to markdown output. A "parsers" section in the config
+     turns any of them back on. Single-file tika-app, the GUI, and -z/-Z unpacking of
+     a single file without a config keep them (TIKA-5114).
+
   EXTRACTION AND FORMATS
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
