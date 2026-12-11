@@ -22,6 +22,7 @@ import java.io.File;
 import java.io.FilenameFilter;
 import java.io.IOException;
 
+import org.xml.sax.Attributes;
 import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
@@ -41,6 +42,7 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.ParseRecord;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ContentHandlerDecorator;
 import org.apache.tika.sax.EmbeddedContentHandler;
 import org.apache.tika.sax.SAXOutputConfig;
 import org.apache.tika.sax.XHTMLBalancingHandler;
@@ -193,10 +195,9 @@ public class ParsingEmbeddedDocumentExtractor implements EmbeddedDocumentExtract
             metadata.set(HttpHeaders.CONTENT_LENGTH, Long.toString(tis.getLength()));
         }
 
+        PackageEntryDiv entry = new PackageEntryDiv(handler);
         if (outputHtml) {
-            AttributesImpl attributes = new AttributesImpl();
-            attributes.addAttribute("", "class", "class", "CDATA", "package-entry");
-            handler.startElement(XHTML, "div", "div", attributes);
+            entry.open();
         }
 
         String name = metadata.get(TikaCoreProperties.RESOURCE_NAME_KEY);
@@ -211,9 +212,7 @@ public class ParsingEmbeddedDocumentExtractor implements EmbeddedDocumentExtract
         // it throws mid-element. Without this, the </div> emitted in finally
         // could land on top of an open <p>/<table>/etc. from the failed
         // sub-parse and produce malformed XHTML.
-        XHTMLBalancingHandler balancer =
-                outputHtml ? new XHTMLBalancingHandler(handler) : null;
-        ContentHandler delegateHandler = outputHtml ? balancer : handler;
+        XHTMLBalancingHandler balancer = new XHTMLBalancingHandler(entry);
 
         // Use the delegate parser to parse this entry
         boolean parsedCleanly = false;
@@ -223,7 +222,7 @@ public class ParsingEmbeddedDocumentExtractor implements EmbeddedDocumentExtract
         try {
             tis.setCloseShield();
             DELEGATING_PARSER.parse(tis,
-                    new EmbeddedContentHandler(new BodyContentHandler(delegateHandler)),
+                    new EmbeddedContentHandler(new BodyContentHandler(balancer)),
                     metadata, context);
             parsedCleanly = true;
         } catch (EncryptedDocumentException ede) {
@@ -239,17 +238,60 @@ public class ParsingEmbeddedDocumentExtractor implements EmbeddedDocumentExtract
                 parseRecord.exitEmbedded();
             }
             tis.removeCloseShield();
-            if (outputHtml) {
-                // Only an aborted parse can leave elements open; on a clean parse
-                // the balancer stack is empty. Draining only on abort keeps the
-                // package-entry div well-formed when the inner parse throws, while
-                // letting StrictXHTMLValidator still catch genuine imbalances on the
-                // happy path (TIKA-4728).
-                if (!parsedCleanly) {
-                    balancer.drainOpenElements();
-                }
-                handler.endElement(XHTML, "div", "div");
+            // Only an aborted parse can leave elements open; on a clean parse
+            // the balancer stack is empty. Draining only on abort keeps the
+            // package-entry div well-formed when the inner parse throws, while
+            // letting StrictXHTMLValidator still catch genuine imbalances on the
+            // happy path (TIKA-4728).
+            if (!parsedCleanly) {
+                balancer.drainOpenElements();
             }
+            entry.close();
+        }
+    }
+
+    /**
+     * Wraps what an embedded document writes in {@code <div class="package-entry">}, which is
+     * how a handler knows where the document starts and ends. The div opens with the
+     * document's first content unless {@link #open()} is called first, so a document that
+     * writes nothing leaves no div.
+     */
+    protected static class PackageEntryDiv extends ContentHandlerDecorator {
+        private boolean open;
+
+        public PackageEntryDiv(ContentHandler handler) {
+            super(handler);
+        }
+
+        public void open() throws SAXException {
+            if (!open) {
+                open = true;
+                AttributesImpl attributes = new AttributesImpl();
+                attributes.addAttribute("", "class", "class", "CDATA", "package-entry");
+                super.startElement(XHTML, "div", "div", attributes);
+            }
+        }
+
+        public void close() throws SAXException {
+            if (open) {
+                open = false;
+                super.endElement(XHTML, "div", "div");
+            }
+        }
+
+        @Override
+        public void startElement(String uri, String localName, String name, Attributes atts)
+                throws SAXException {
+            open();
+            super.startElement(uri, localName, name, atts);
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            if (length > 0) {
+                open();
+            }
+            super.characters(ch, start, length);
         }
     }
 

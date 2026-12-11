@@ -68,6 +68,7 @@ import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.core.extractor.UnpackConfig;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.ContentHandlerFactory;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 import org.apache.tika.serialization.ParseContextUtils;
 import org.apache.tika.serialization.serdes.ParseContextDeserializer;
 import org.apache.tika.server.core.ServerStatus;
@@ -97,6 +98,8 @@ public class TikaResource {
     private final OutputLimits configOutputLimits;
     private final ExceptionReporting configExceptionReporting;
     private final boolean configSuppliesContentHandlerFactory;
+    // a format named in the path replaces the config's factory, not how it writes markdown
+    private final ToMarkdownContentHandler.TableMode configMarkdownTables;
 
     // Named, vetted parse-context fragments; requests select one whole by name
     private final PresetRegistry presetRegistry;
@@ -118,8 +121,9 @@ public class TikaResource {
         this.configMetadataWriteLimiterFactory = configDefaults.get(MetadataWriteLimiterFactory.class);
         this.configOutputLimits = OutputLimits.get(configDefaults);
         this.configExceptionReporting = ExceptionReporting.get(configDefaults);
-        this.configSuppliesContentHandlerFactory =
-                configDefaults.get(ContentHandlerFactory.class) != null;
+        ContentHandlerFactory configFactory = configDefaults.get(ContentHandlerFactory.class);
+        this.configSuppliesContentHandlerFactory = configFactory != null;
+        this.configMarkdownTables = configMarkdownTables(configFactory);
         try {
             this.presetRegistry = PresetRegistry.load(tikaLoader.getConfig(),
                     tikaLoader.getClassLoader());
@@ -166,6 +170,21 @@ public class TikaResource {
      * need are cached above, and a request must not carry these defaults (see
      * {@link #createRequestContext()}).
      */
+    /** From the parse-context factory, else the top-level content-handler-factory section. */
+    private ToMarkdownContentHandler.TableMode configMarkdownTables(
+            ContentHandlerFactory parseContextFactory) {
+        ContentHandlerFactory factory = parseContextFactory;
+        if (factory == null) {
+            try {
+                factory = tikaLoader.loadContentHandlerFactory();
+            } catch (TikaConfigException e) {
+                throw new IllegalStateException("Invalid 'content-handler-factory' configuration", e);
+            }
+        }
+        return factory instanceof BasicContentHandlerFactory basic
+                ? basic.getMarkdownTables() : ToMarkdownContentHandler.TableMode.AUTO;
+    }
+
     private ParseContext loadConfigDefaults() {
         try {
             return tikaLoader.loadParseContext();
@@ -513,9 +532,10 @@ public class TikaResource {
         if (limits == null) {
             limits = configOutputLimits;
         }
-        context.set(ContentHandlerFactory.class,
-                new BasicContentHandlerFactory(type, limits.getWriteLimit(),
-                        limits.isThrowOnWriteLimit(), context));
+        BasicContentHandlerFactory factory = new BasicContentHandlerFactory(type,
+                limits.getWriteLimit(), limits.isThrowOnWriteLimit(), context);
+        factory.setMarkdownTables(configMarkdownTables);
+        context.set(ContentHandlerFactory.class, factory);
     }
 
     /**

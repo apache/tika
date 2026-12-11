@@ -919,7 +919,7 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
          */
         private void processSheet() throws SAXException {
             // Sheet Start
-            handler.startElement("div", "class", "page");
+            handler.startElement("div", "class", "sheet");
             if (currentSheetIndex < sheetNames.size()) {
                 handler.element("h1", sheetNames.get(currentSheetIndex));
             }

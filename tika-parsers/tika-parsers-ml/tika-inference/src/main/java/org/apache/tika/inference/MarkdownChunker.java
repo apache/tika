@@ -40,10 +40,20 @@ import org.apache.tika.parser.inference.TextChunker;
  * and no chunk overlaps the unit before it. With {@code splitOnPages} off a
  * page does not split, so a paragraph may run on to the next page.
  * If a section exceeds the maximum chunk size, it is further split on
- * paragraph boundaries (double newlines). An oversized paragraph is cut,
+ * paragraph boundaries (double newlines). Inside a fenced code block a
+ * {@code # } line is not a heading and a blank line is not a paragraph
+ * boundary. An oversized paragraph is cut,
  * in order of preference, at the end of a table row, at the end of a
  * sentence, at a line break, at whitespace, and as a last resort between
  * two characters, so a letter keeps its accents.
+ * <p>
+ * Every chunk is markdown that stands on its own. A fenced code block or a
+ * code span too large for one chunk is cut, each piece is closed where it
+ * is cut, and the next piece opens it again. Such a chunk's text has a
+ * fence or backticks that the document does not have at that place: its
+ * offsets give the span of the document it was cut from. The added markup
+ * counts towards the chunk's size, which it can still take a few characters
+ * past the maximum.
  * <p>
  * Size is counted in words: {@code maxChunkWords}, 500 unless set.
  * {@code maxChunkChars} is then a ceiling that no chunk passes however few
@@ -92,6 +102,9 @@ public class MarkdownChunker implements TextChunker, Initializable {
     private static final int DEFAULT_OVERLAP_CHARS = 200;
     /** The character ceiling a word buys when maxChunkChars is not set. */
     private static final int CEILING_CHARS_PER_WORD = 12;
+    /** The words that a fence line to reopen a code block and one to close it can add. */
+    private static final int ADDED_WORDS = 2;
+
     /** The share of maxChunkWords that overlaps when overlapWords is not set: an eighth. */
     private static final int DEFAULT_OVERLAP_DIVISOR = 8;
 
@@ -267,6 +280,19 @@ public class MarkdownChunker implements TextChunker, Initializable {
     }
 
     @Override
+    public List<Piece> pieces(String text) {
+        List<Piece> pieces = new ArrayList<>();
+        for (Chunk chunk : chunk(text)) {
+            pieces.add(new Piece(chunk.getStartOffset(), chunk.getEndOffset(), chunk.getText()));
+        }
+        return pieces;
+    }
+
+    /**
+     * The chunks' ranges alone. The text of a range is not always the chunk's text: see
+     * {@link #pieces}.
+     */
+    @Override
     public List<int[]> spans(String text) {
         List<int[]> spans = new ArrayList<>();
         for (Chunk chunk : chunk(text)) {
@@ -288,8 +314,10 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
         Boundaries boundaries = new Boundaries(text, byWords());
 
+        int[] fences = boundaries.code.fences;
+
         // Split into sections at heading boundaries
-        List<int[]> sections = splitAtHeadings(text);
+        List<int[]> sections = splitAtHeadings(text, fences);
         List<Chunk> chunks = new ArrayList<>();
 
         for (int[] section : sections) {
@@ -301,10 +329,10 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
             // a section that fits whole stays whole: its overlap gives way instead
             if (fits(boundaries, secStart, secEnd, getMaxChunkChars(), getMaxChunkWords())) {
-                addChunk(chunks, text, secStart, secEnd);
+                addChunk(chunks, boundaries, secStart, secEnd);
             } else {
                 // Further split on paragraph boundaries
-                splitOnParagraphs(chunks, boundaries, secStart, secEnd);
+                splitOnParagraphs(chunks, boundaries, fences, secStart, secEnd);
             }
         }
 
@@ -348,13 +376,17 @@ public class MarkdownChunker implements TextChunker, Initializable {
      * Find section boundaries by splitting at markdown headings.
      * Returns a list of [start, end) offset pairs.
      */
-    private List<int[]> splitAtHeadings(String text) {
+    private List<int[]> splitAtHeadings(String text, int[] fences) {
         List<int[]> sections = new ArrayList<>();
         Matcher matcher = (splitOnPages ? SECTION_START : SECTION_START_NO_PAGES).matcher(text);
 
         int prevStart = 0;
         while (matcher.find()) {
             int headingStart = matcher.start();
+            if (inFence(fences, headingStart)) {
+                // a "# " line of code, not a heading
+                continue;
+            }
             if (headingStart > prevStart) {
                 sections.add(new int[]{prevStart, headingStart});
             }
@@ -371,7 +403,7 @@ public class MarkdownChunker implements TextChunker, Initializable {
      * paragraph boundaries, gathering as many paragraphs into each chunk as
      * fit. Falls back to hard splits if needed.
      */
-    private void splitOnParagraphs(List<Chunk> chunks, Boundaries boundaries,
+    private void splitOnParagraphs(List<Chunk> chunks, Boundaries boundaries, int[] fences,
                                    int secStart, int secEnd) {
         String fullText = boundaries.text;
         // the paragraphs gathered for the next chunk; -1 while there are none
@@ -380,14 +412,14 @@ public class MarkdownChunker implements TextChunker, Initializable {
 
         int paraStart = secStart;
         while (paraStart < secEnd) {
-            int separator = blankLine(fullText, paraStart, secEnd);
+            int separator = blankLine(fullText, fences, paraStart, secEnd);
             int paraEnd = separator < 0 ? secEnd : separator;
 
             // a leading or doubled blank line makes an empty paragraph: nothing to gather
             if (paraEnd > paraStart) {
                 if (gatheredStart >= 0
                         && !fitsNext(boundaries, chunks, gatheredStart, paraEnd)) {
-                    addChunk(chunks, fullText, gatheredStart, gatheredEnd);
+                    addChunk(chunks, boundaries, gatheredStart, gatheredEnd);
                     gatheredStart = -1;
                 }
                 if (gatheredStart < 0) {
@@ -405,18 +437,156 @@ public class MarkdownChunker implements TextChunker, Initializable {
         }
 
         if (gatheredStart >= 0) {
-            addChunk(chunks, fullText, gatheredStart, gatheredEnd);
+            addChunk(chunks, boundaries, gatheredStart, gatheredEnd);
         }
     }
 
-    /** Where the first {@code \n\n} in {@code [from, end)} starts, or -1. */
-    private static int blankLine(String text, int from, int end) {
+    /**
+     * Where the first {@code \n\n} in {@code [from, end)} starts, or -1. A blank line inside
+     * a fenced code block does not count: the block stays in one piece while it fits.
+     */
+    private static int blankLine(String text, int[] fences, int from, int end) {
         for (int i = from; i < end - 1; i++) {
-            if (text.charAt(i) == '\n' && text.charAt(i + 1) == '\n') {
+            if (text.charAt(i) == '\n' && text.charAt(i + 1) == '\n' && !inFence(fences, i)) {
                 return i;
             }
         }
         return -1;
+    }
+
+    /**
+     * The fenced code blocks of {@code text}, as sorted {@code start, end} offset pairs:
+     * from the start of the opening fence line to the end of the closing one. A fence that
+     * is never closed ends with the block quote or list item it is in, or with the text.
+     */
+    static int[] fencedCode(String text) {
+        int[] pairs = new int[8];
+        int n = 0;
+        int openAt = -1;
+        char fenceChar = 0;
+        int fenceLength = 0;
+        // the block quote depth and list item indent that the open fence is at
+        int quotes = 0;
+        int itemIndent = 0;
+        int lineStart = 0;
+        while (lineStart < text.length()) {
+            int lineEnd = text.indexOf('\n', lineStart);
+            if (lineEnd < 0) {
+                lineEnd = text.length();
+            }
+            int i = lineStart;
+            int lineQuotes = 0;
+            int indent = 0;
+            while (i < lineEnd && (text.charAt(i) == ' ' || text.charAt(i) == '\t'
+                    || text.charAt(i) == '>')) {
+                if (text.charAt(i) == '>') {
+                    lineQuotes++;
+                } else if (lineQuotes == 0) {
+                    indent += text.charAt(i) == '\t' ? 4 : 1;
+                }
+                i++;
+            }
+            if (openAt >= 0 && (lineQuotes < quotes
+                    || quotes == 0 && indent < itemIndent && i < lineEnd)) {
+                // the quote or the list item ended, and the code with it
+                if (n + 2 > pairs.length) {
+                    pairs = Arrays.copyOf(pairs, pairs.length * 2);
+                }
+                pairs[n++] = openAt;
+                pairs[n++] = lineStart - 1;
+                openAt = -1;
+            }
+            int runStart = i;
+            char c = i < lineEnd ? text.charAt(i) : 0;
+            if (c == '`' || c == '~') {
+                while (i < lineEnd && text.charAt(i) == c) {
+                    i++;
+                }
+            }
+            int run = i - runStart;
+            if (openAt < 0) {
+                int item = lineQuotes == 0 && indent > 0 ? listItemIndent(text, lineStart, indent) : 0;
+                // four spaces in make indented code, and a backtick fence's info string
+                // cannot hold a backtick
+                if (run >= 3 && (lineQuotes > 0 || indent - item < 4)
+                        && (c == '~' || text.indexOf('`', i) < 0
+                        || text.indexOf('`', i) >= lineEnd)) {
+                    openAt = lineStart;
+                    fenceChar = c;
+                    fenceLength = run;
+                    quotes = lineQuotes;
+                    itemIndent = item;
+                }
+            } else if (c == fenceChar && run >= fenceLength && lineQuotes == quotes
+                    && (quotes > 0 || indent - itemIndent < 4)
+                    && text.substring(i, lineEnd).isBlank()) {
+                if (n + 2 > pairs.length) {
+                    pairs = Arrays.copyOf(pairs, pairs.length * 2);
+                }
+                pairs[n++] = openAt;
+                pairs[n++] = lineEnd;
+                openAt = -1;
+            }
+            lineStart = lineEnd + 1;
+        }
+        if (openAt >= 0) {
+            if (n + 2 > pairs.length) {
+                pairs = Arrays.copyOf(pairs, pairs.length + 2);
+            }
+            pairs[n++] = openAt;
+            pairs[n++] = text.length();
+        }
+        return Arrays.copyOf(pairs, n);
+    }
+
+    /** How far back to look for the list item that an indented line is in. */
+    private static final int MAX_ITEM_LINES = 200;
+
+    /**
+     * Where the content starts in the list item that holds the line at {@code lineStart},
+     * indented by {@code indent}; 0 if the line is in no list item.
+     */
+    private static int listItemIndent(String text, int lineStart, int indent) {
+        int end = lineStart - 1;
+        for (int lines = 0; end > 0 && lines < MAX_ITEM_LINES; lines++) {
+            int start = text.lastIndexOf('\n', end - 1) + 1;
+            int i = start;
+            int lineIndent = 0;
+            while (i < end && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+                lineIndent += text.charAt(i) == '\t' ? 4 : 1;
+                i++;
+            }
+            if (i < end && lineIndent < indent) {
+                int marker = i;
+                while (marker < end && marker - i < 9 && Character.isDigit(text.charAt(marker))) {
+                    marker++;
+                }
+                boolean ordered = marker > i && marker < end
+                        && (text.charAt(marker) == '.' || text.charAt(marker) == ')');
+                boolean bullet = marker == i && "-*+".indexOf(text.charAt(i)) >= 0;
+                if ((ordered || bullet) && marker + 1 < end && text.charAt(marker + 1) == ' ') {
+                    int content = lineIndent + marker + 2 - i;
+                    if (content <= indent) {
+                        return content;
+                    }
+                } else if (lineIndent == 0) {
+                    return 0;
+                }
+            }
+            end = start - 1;
+        }
+        return 0;
+    }
+
+    /** Whether {@code offset} is past the opening line's start and before the closing line's end. */
+    private static boolean inFence(int[] fences, int offset) {
+        int i = Arrays.binarySearch(fences, offset);
+        if (i >= 0) {
+            // on a fence's own start (even index): the opening line is not inside it
+            return false;
+        }
+        int insertion = -i - 1;
+        return insertion % 2 == 1;
     }
 
     /**
@@ -426,23 +596,59 @@ public class MarkdownChunker implements TextChunker, Initializable {
     private void hardSplit(List<Chunk> chunks, Boundaries boundaries,
                            int start, int end) {
         String fullText = boundaries.text;
+        Code code = boundaries.code;
         int[] sentenceEnds = boundaries.sentenceEnds(start, end);
         int pos = start;
         while (pos < end) {
-            // the furthest this piece could reach
-            int limit = (int) Math.min(end, (long) pos + charRoom(chunks));
-            if (byWords()) {
-                limit = Math.min(limit, boundaries.endOfWords(pos, wordRoom(chunks)));
+            int charRoom = charRoom(chunks);
+            int wordRoom = wordRoom(chunks);
+            int chunkEnd = pieceEnd(boundaries, sentenceEnds, pos, end, charRoom, wordRoom);
+            // what closes and reopens cut code counts towards the size
+            for (int tries = 0; tries < 3; tries++) {
+                int added = code.wrap(pos, chunkEnd).length() - (chunkEnd - pos);
+                if (added <= 0 || chunkEnd - pos + added <= charRoom && (!byWords()
+                        || boundaries.words(pos, chunkEnd) + ADDED_WORDS <= wordRoom)) {
+                    break;
+                }
+                int tighter = pieceEnd(boundaries, sentenceEnds, pos, end,
+                        charRoom - added, wordRoom - ADDED_WORDS);
+                if (tighter >= chunkEnd) {
+                    break;
+                }
+                chunkEnd = tighter;
             }
-            int chunkEnd = limit >= end
-                    ? end : breakBefore(boundaries, sentenceEnds, pos, limit);
-            addChunk(chunks, fullText, pos, chunkEnd);
+            // still too long with what the cut adds: any place that keeps the code whole
+            for (int tries = 0; tries < 8; tries++) {
+                int excess = code.wrap(pos, chunkEnd).length() - charRoom;
+                if (excess <= 0 || chunkEnd - pos <= 1) {
+                    break;
+                }
+                chunkEnd = code.cutBack(pos, Math.max(pos + 1, chunkEnd - excess));
+            }
+            addChunk(chunks, boundaries, pos, chunkEnd);
             pos = chunkEnd;
-            // a cut after whitespace can leave more of it: none of it is the next piece's text
-            while (pos < end && Character.isWhitespace(fullText.charAt(pos))) {
+            // a cut after whitespace can leave more of it: none of it is the next piece's
+            // text, but for the indent of a line of code
+            while (pos < end && Character.isWhitespace(fullText.charAt(pos))
+                    && (fullText.charAt(pos) == '\n' || !inFence(code.fences, pos))) {
                 pos++;
             }
         }
+    }
+
+    /** Where the piece that starts at {@code pos} ends, given the room it has. */
+    private int pieceEnd(Boundaries boundaries, int[] sentenceEnds, int pos, int paragraphEnd,
+                         int charRoom, int wordRoom) {
+        int end = boundaries.code.endBy(pos, paragraphEnd);
+        // the furthest this piece could reach
+        int limit = (int) Math.min(end, (long) pos + Math.max(1, charRoom));
+        if (byWords()) {
+            limit = Math.min(limit, boundaries.endOfWords(pos, Math.max(1, wordRoom)));
+        }
+        if (limit >= end) {
+            return end;
+        }
+        return boundaries.code.cutAt(pos, breakBefore(boundaries, sentenceEnds, pos, limit));
     }
 
     /**
@@ -500,13 +706,12 @@ public class MarkdownChunker implements TextChunker, Initializable {
         return i >= 0 ? values[i] : -1;
     }
 
-    private void addChunk(List<Chunk> chunks, String fullText,
+    private void addChunk(List<Chunk> chunks, Boundaries boundaries,
                           int start, int end) {
         // Trim trailing whitespace but keep the offsets honest
-        String text = fullText.substring(start, end);
-        String trimmed = text.stripTrailing();
-        if (!trimmed.isEmpty()) {
-            chunks.add(new Chunk(trimmed, start, start + trimmed.length()));
+        int trimmedEnd = start + boundaries.text.substring(start, end).stripTrailing().length();
+        if (trimmedEnd > start) {
+            chunks.add(new Chunk(boundaries.code.wrap(start, trimmedEnd), start, trimmedEnd));
         }
     }
 
@@ -518,10 +723,9 @@ public class MarkdownChunker implements TextChunker, Initializable {
      * maximum size, so it may be shorter than asked for.
      */
     private List<Chunk> applyOverlap(Boundaries boundaries, List<Chunk> original) {
-        String fullText = boundaries.text;
         List<Chunk> result = new ArrayList<>(original.size());
         result.add(original.get(0));
-        Matcher unitStart = (splitOnPages ? UNIT_START : UNIT_START_NO_PAGES).matcher(fullText);
+        Matcher unitStart = (splitOnPages ? UNIT_START : UNIT_START_NO_PAGES).matcher(boundaries.text);
 
         for (int i = 1; i < original.size(); i++) {
             Chunk prev = original.get(i - 1);
@@ -544,19 +748,35 @@ public class MarkdownChunker implements TextChunker, Initializable {
             }
             // A first chunk no longer than the overlap would be repeated whole
             // by this one: drop it rather than emit the same text twice.
+            Chunk dropped = null;
             if (result.get(result.size() - 1).getStartOffset() >= newStart) {
-                result.remove(result.size() - 1);
+                dropped = result.remove(result.size() - 1);
             }
             if (newStart > prev.getStartOffset() && newStart < prev.getEndOffset()) {
                 newStart = wordStart(boundaries, newStart, prev.getEndOffset());
+                newStart = boundaries.code.startAt(newStart);
             }
             if (newStart >= prev.getEndOffset()) {
                 // no room for any of the previous chunk's text
                 newStart = cur.getStartOffset();
             }
-            String overlapped = fullText.substring(newStart, cur.getEndOffset());
-            result.add(new Chunk(overlapped.stripTrailing(), newStart,
-                    newStart + overlapped.stripTrailing().length()));
+            Code code = boundaries.code;
+            // no overlap that starts in code this chunk cannot close, or whose fence or
+            // backticks take the chunk past its size
+            if (newStart < cur.getStartOffset()
+                    && (code.endBy(newStart, cur.getEndOffset()) < cur.getEndOffset()
+                    || code.wrap(newStart, cur.getEndOffset()).length() > getMaxChunkChars())) {
+                newStart = cur.getStartOffset();
+            }
+            if (newStart == cur.getStartOffset()) {
+                if (dropped != null) {
+                    result.add(dropped);
+                }
+                result.add(cur);
+            } else {
+                result.add(new Chunk(code.wrap(newStart, cur.getEndOffset()), newStart,
+                        cur.getEndOffset()));
+            }
         }
         return result;
     }
@@ -585,6 +805,358 @@ public class MarkdownChunker implements TextChunker, Initializable {
     }
 
     /**
+     * A document's fenced code blocks and code spans. Their text is verbatim: a chunk cut
+     * inside one has to close it, and the next chunk has to open it again.
+     */
+    private static final class Code {
+
+        /** The longest info string that a reopened fence repeats. */
+        private static final int MAX_INFO = 32;
+
+        final String text;
+        final int[] fences;
+        /** Sorted pairs: where a span's opening backticks start, where its closing ones end. */
+        final int[] spans;
+
+        Code(String text) {
+            this.text = text;
+            this.fences = fencedCode(text);
+            this.spans = codeSpans(text, fences);
+        }
+
+        /** Which of the {@code pairs} {@code offset} is strictly inside, or -1. */
+        private static int containing(int[] pairs, int offset) {
+            int i = Arrays.binarySearch(pairs, offset);
+            if (i >= 0) {
+                return -1;
+            }
+            int insertion = -i - 1;
+            return insertion % 2 == 1 ? insertion / 2 : -1;
+        }
+
+        private int run(int at, char c) {
+            int i = at;
+            while (i < text.length() && text.charAt(i) == c) {
+                i++;
+            }
+            return i - at;
+        }
+
+        private int lineEnd(int from) {
+            int i = text.indexOf('\n', from);
+            return i < 0 ? text.length() : i;
+        }
+
+        /**
+         * Whether a line cut at {@code at}, which is not its start, would leave a run of
+         * fence characters alone on a line: code that would then read as a fence.
+         */
+        private boolean fenceAlone(int at) {
+            if (at == 0 || text.charAt(at - 1) == '\n') {
+                return false;
+            }
+            int end = lineEnd(at);
+            int i = at;
+            while (i < end && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+                i++;
+            }
+            if (i >= end || text.charAt(i) != '`' && text.charAt(i) != '~') {
+                return false;
+            }
+            int length = Math.min(run(i, text.charAt(i)), end - i);
+            return length >= 3 && text.substring(i + length, end).isBlank();
+        }
+
+        /** Whether the span is TeX, written as a code span between two dollar signs. */
+        private boolean math(int span) {
+            int open = spans[2 * span];
+            int close = spans[2 * span + 1];
+            return open > 0 && text.charAt(open - 1) == '$'
+                    && close < text.length() && text.charAt(close) == '$';
+        }
+
+        /**
+         * Where to cut instead of at {@code cut}, for a piece that starts at {@code from}:
+         * before a code span that starts in the piece, and never between a span's backticks.
+         */
+        int cutAt(int from, int cut) {
+            if (containing(fences, cut) >= 0 && fenceAlone(cut)) {
+                int lineStart = text.lastIndexOf('\n', cut - 1) + 1;
+                return lineStart > from ? lineStart : Math.min(lineEnd(cut) + 1, text.length());
+            }
+            int span = containing(spans, cut);
+            if (span < 0) {
+                return cut;
+            }
+            int open = spans[2 * span];
+            int before = math(span) ? open - 1 : open;
+            if (before > from) {
+                return before;
+            }
+            if (text.charAt(cut - 1) != '`' || text.charAt(cut) != '`') {
+                return cut;
+            }
+            // between backticks, the span's own or some of its code: before them all, or
+            // past them if the piece would then be empty
+            int runStart = cut;
+            while (runStart > open && text.charAt(runStart - 1) == '`') {
+                runStart--;
+            }
+            return runStart > from && runStart > open ? runStart : cut + run(cut, '`');
+        }
+
+        /** The last place at or before {@code cut}, after {@code from}, that code can be cut at. */
+        int cutBack(int from, int cut) {
+            int at = cut;
+            while (at > from + 1 && (Character.isLowSurrogate(text.charAt(at))
+                    || text.charAt(at - 1) == '`' && text.charAt(at) == '`'
+                    || containing(fences, at) >= 0 && fenceAlone(at))) {
+                at--;
+            }
+            return at;
+        }
+
+        /**
+         * Where a chunk may start instead of at {@code start}: never between a span's
+         * backticks, and never in a fenced block's opening line.
+         */
+        int startAt(int start) {
+            int fence = containing(fences, start);
+            if (fence >= 0) {
+                int openingEnd = lineEnd(fences[2 * fence]);
+                return start <= openingEnd || fenceAlone(start)
+                        ? Math.min(lineEnd(start) + 1, fences[2 * fence + 1]) : start;
+            }
+            if (containing(spans, start) < 0) {
+                return start;
+            }
+            // past the backticks it is between: a span's own, or some of its code
+            return start + run(start, '`') * (text.charAt(start - 1) == '`' ? 1 : 0);
+        }
+
+        /**
+         * The text of the chunk {@code [start, end)}: the document's, with the fence or
+         * backticks that open code the chunk starts inside and close code it ends inside.
+         */
+        String wrap(int start, int end) {
+            String body = text.substring(start, end);
+            String prefix = "";
+            String suffix = "";
+            int opened = containing(fences, start);
+            int cut = containing(fences, end);
+            if (cut >= 0 && end <= lineEnd(fences[2 * cut])) {
+                // cut in the opening line: none of the code is in this chunk
+                cut = -1;
+            }
+            if (opened >= 0) {
+                int at = fenceAt(opened);
+                char c = text.charAt(at);
+                int closing = closingLine(opened);
+                int codeEnd = cut == opened ? end
+                        : Math.min(end, closing >= 0 ? closing : fences[2 * opened + 1]);
+                // in its block quote only if the chunk's first line is whole, and so quoted too
+                boolean wholeLine = start == 0 || text.charAt(start - 1) == '\n';
+                String quote = wholeLine
+                        ? text.substring(fences[2 * opened], at).stripLeading() : "";
+                // longer than any line of the code that could close it
+                String fence = quote
+                        + String.valueOf(c).repeat(Math.max(3, longestFence(start, codeEnd, c) + 1));
+                prefix = fence + info(at + run(at, c)) + "\n";
+                if (cut == opened) {
+                    suffix = "\n" + fence;
+                }
+            }
+            if (cut >= 0 && cut != opened) {
+                int at = fenceAt(cut);
+                suffix = "\n" + text.substring(fences[2 * cut], at + run(at, text.charAt(at)));
+            }
+            if (opened < 0) {
+                int span = containing(spans, start);
+                if (span >= 0) {
+                    prefix = (math(span) ? "$" : "") + "`".repeat(run(spans[2 * span], '`'))
+                            + (body.startsWith("`") ? " " : "");
+                }
+            }
+            if (containing(fences, end) < 0) {
+                int span = containing(spans, end);
+                if (span >= 0) {
+                    suffix = (body.endsWith("`") ? " " : "")
+                            + "`".repeat(run(spans[2 * span], '`')) + (math(span) ? "$" : "");
+                }
+            }
+            return prefix.isEmpty() && suffix.isEmpty() ? body : prefix + body + suffix;
+        }
+
+        /**
+         * Where the block's closing fence line starts, or -1 if it has none and ends with
+         * its block quote, its list item or the text.
+         */
+        private int closingLine(int fence) {
+            int end = fences[2 * fence + 1];
+            int lineStart = text.lastIndexOf('\n', end - 1) + 1;
+            if (lineStart <= fences[2 * fence]) {
+                return -1;
+            }
+            int at = fenceAt(fence);
+            char c = text.charAt(at);
+            int i = lineStart;
+            while (i < end && (text.charAt(i) == ' ' || text.charAt(i) == '\t'
+                    || text.charAt(i) == '>')) {
+                i++;
+            }
+            int length = Math.min(run(i, c), end - i);
+            return length >= run(at, c) && text.substring(i + length, end).isBlank()
+                    ? lineStart : -1;
+        }
+
+        /**
+         * Whether a chunk that starts at {@code start}, inside the block, may go on past
+         * the block's end: only if the fence that {@link #wrap} opens it with is closed by
+         * the block's own closing line. A fence indented into a list item, or quoted from
+         * the middle of a line, is not.
+         */
+        boolean reopensWhole(int fence, int start) {
+            int closing = closingLine(fence);
+            if (closing < 0) {
+                return false;
+            }
+            if (text.substring(fences[2 * fence], fenceAt(fence)).indexOf('>') >= 0) {
+                return start == 0 || text.charAt(start - 1) == '\n';
+            }
+            int indent = 0;
+            for (int i = closing; text.charAt(i) == ' ' || text.charAt(i) == '\t'; i++) {
+                indent += text.charAt(i) == '\t' ? 4 : 1;
+            }
+            return indent < 4;
+        }
+
+        /** Where a chunk that starts at {@code start} has to end by; {@code end} if anywhere. */
+        int endBy(int start, int end) {
+            int fence = containing(fences, start);
+            return fence >= 0 && !reopensWhole(fence, start)
+                    ? Math.min(end, fences[2 * fence + 1]) : end;
+        }
+
+        /** Where the fence characters of a block's opening line start. */
+        private int fenceAt(int fence) {
+            int i = fences[2 * fence];
+            while (text.charAt(i) == ' ' || text.charAt(i) == '\t' || text.charAt(i) == '>') {
+                i++;
+            }
+            return i;
+        }
+
+        /** The opening line's info string from {@code from}, if it is a plain short word. */
+        private String info(int from) {
+            int end = lineEnd(from);
+            int i = from;
+            while (i < end && text.charAt(i) == ' ') {
+                i++;
+            }
+            int wordStart = i;
+            while (i < end && i - wordStart <= MAX_INFO && (Character.isLetterOrDigit(text.charAt(i))
+                    || "_+.#-".indexOf(text.charAt(i)) >= 0)) {
+                i++;
+            }
+            boolean whole = i == end || text.charAt(i) == ' ';
+            return whole && i > wordStart && i - wordStart <= MAX_INFO
+                    ? text.substring(wordStart, i) : "";
+        }
+
+        /** The longest run of {@code c} that is all of a line of {@code [from, to)}. */
+        private int longestFence(int from, int to, char c) {
+            int longest = 0;
+            int lineStart = from;
+            while (lineStart < to) {
+                int end = Math.min(lineEnd(lineStart), to);
+                int i = lineStart;
+                while (i < end && (text.charAt(i) == ' ' || text.charAt(i) == '\t'
+                        || text.charAt(i) == '>')) {
+                    i++;
+                }
+                int length = Math.min(run(i, c), end - i);
+                if (text.substring(i + length, end).isBlank()) {
+                    longest = Math.max(longest, length);
+                }
+                lineStart = end + 1;
+            }
+            return longest;
+        }
+
+        /**
+         * The code spans outside {@code fences}: a run of backticks, not escaped, up to the
+         * next run of the same length in its paragraph.
+         */
+        private static int[] codeSpans(String text, int[] fences) {
+            int[] pairs = new int[16];
+            int n = 0;
+            int fence = 0;
+            int i = 0;
+            while (i < text.length()) {
+                if (fence < fences.length && i >= fences[fence]) {
+                    i = Math.max(i, fences[fence + 1]);
+                    fence += 2;
+                    continue;
+                }
+                char c = text.charAt(i);
+                if (c == '\\') {
+                    i += 2;
+                    continue;
+                }
+                if (c != '`') {
+                    i++;
+                    continue;
+                }
+                int ticks = 1;
+                while (i + ticks < text.length() && text.charAt(i + ticks) == '`') {
+                    ticks++;
+                }
+                int limit = fence < fences.length ? fences[fence] : text.length();
+                int close = -1;
+                int j = i + ticks;
+                while (j < limit) {
+                    char d = text.charAt(j);
+                    if (d == '`') {
+                        int closing = 1;
+                        while (j + closing < limit && text.charAt(j + closing) == '`') {
+                            closing++;
+                        }
+                        if (closing == ticks) {
+                            close = j;
+                            break;
+                        }
+                        j += closing;
+                    } else if (d == '\n' && blankLineAfter(text, j, limit)) {
+                        break;
+                    } else {
+                        j++;
+                    }
+                }
+                if (close < 0) {
+                    i += ticks;
+                    continue;
+                }
+                if (n + 2 > pairs.length) {
+                    pairs = Arrays.copyOf(pairs, pairs.length * 2);
+                }
+                pairs[n++] = i;
+                pairs[n++] = close + ticks;
+                i = close + ticks;
+            }
+            return Arrays.copyOf(pairs, n);
+        }
+
+        /** Whether the line after the line break at {@code at} is blank. */
+        private static boolean blankLineAfter(String text, int at, int limit) {
+            int i = at + 1;
+            while (i < limit && (text.charAt(i) == ' ' || text.charAt(i) == '\t')) {
+                i++;
+            }
+            return i >= limit || text.charAt(i) == '\n';
+        }
+    }
+
+    /**
      * One document's text with what cutting it needs: where its words
      * start, when chunks are sized in words, and the JVM's sentence and
      * character boundaries, which are looked up only when a paragraph is
@@ -593,12 +1165,14 @@ public class MarkdownChunker implements TextChunker, Initializable {
     private static final class Boundaries {
 
         final String text;
+        final Code code;
         /** Where each word starts, in order; null unless chunks are sized in words. */
         final int[] wordStarts;
         private BreakIterator characters;
 
         Boundaries(String text, boolean countWords) {
             this.text = text;
+            this.code = new Code(text);
             if (countWords) {
                 wordStarts = new int[scanWords(text, null)];
                 scanWords(text, wordStarts);

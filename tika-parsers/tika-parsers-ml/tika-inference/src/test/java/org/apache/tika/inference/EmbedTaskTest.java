@@ -306,6 +306,75 @@ public class EmbedTaskTest {
         assertEquals(List.of(1, 2, 3), pages);
     }
 
+    /** A code block cut across chunks on a page: fenced, the page named, no marker sent. */
+    @Test
+    public void testCutCodeBlockOnAPage() throws Exception {
+        String md = "<!-- page 4 -->\n\n```\n" + "line of code <b>\n".repeat(6) + "```";
+        MarkdownChunker chunker = new MarkdownChunker(60, 0);
+        // a chunk that is the marker alone is not sent
+        int count = (int) chunker.chunk(md).stream()
+                .filter(c -> !c.getText().strip().equals("<!-- page 4 -->")).count();
+        assertTrue(count > 1, "chunks: " + count);
+        engine.setMaxBatchSize(count);
+        int[] indexes = new int[count];
+        Arrays.setAll(indexes, i -> i);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(indexes)));
+        Metadata metadata = new Metadata();
+        InferenceBinding text = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(chunker).build();
+        EmbedTask task = new EmbedTask();
+        task.validate(text, engine);
+        task.run(text, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, metadata, null, md)),
+                engine, new ParseContext());
+
+        JsonNode sent = MAPPER.readTree(server.takeRequest().body()).get("input");
+        List<Chunk> stored = ChunkSerializer.fromJson(metadata.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(count, sent.size());
+        assertEquals(count, stored.size());
+        for (int i = 0; i < count; i++) {
+            String chunkText = stored.get(i).getText();
+            assertEquals(sent.get(i).asText(), chunkText);
+            assertTrue(chunkText.startsWith("```\n") && chunkText.endsWith("\n```"), chunkText);
+            assertEquals(1, stored.get(i).getLocators().getPaginated().size(), chunkText);
+            assertEquals(4, stored.get(i).getLocators().getPaginated().get(0).getPage());
+        }
+    }
+
+    /** A code block cut across chunks is sent, and stored, closed and opened again. */
+    @Test
+    public void testCutCodeBlockIsSentAndStoredAsCode() throws Exception {
+        String md = "```\n" + "line of code <b>\n".repeat(6) + "```";
+        MarkdownChunker chunker = new MarkdownChunker(60, 0);
+        int count = chunker.chunk(md).size();
+        assertTrue(count > 1, "chunks: " + count);
+        engine.setMaxBatchSize(count);
+        int[] indexes = new int[count];
+        Arrays.setAll(indexes, i -> i);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(indexes)));
+        Metadata metadata = new Metadata();
+        InferenceBinding text = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(chunker).build();
+        EmbedTask task = new EmbedTask();
+        task.validate(text, engine);
+        task.run(text, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, metadata, null, md)),
+                engine, new ParseContext());
+
+        JsonNode sent = MAPPER.readTree(server.takeRequest().body()).get("input");
+        List<Chunk> stored = ChunkSerializer.fromJson(metadata.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(count, sent.size());
+        assertEquals(count, stored.size());
+        for (int i = 0; i < count; i++) {
+            Chunk chunk = stored.get(i);
+            assertEquals(sent.get(i).asText(), chunk.getText());
+            assertTrue(chunk.getText().startsWith("```\n") && chunk.getText().endsWith("\n```"),
+                    chunk.getText());
+            // the offsets are the document's: the chunk's text has a fence more than they do
+            String source = md.substring(chunk.getStartOffset(), chunk.getEndOffset());
+            assertTrue(chunk.getText().contains(source), chunk.getText());
+            assertTrue(chunk.getText().length() > source.length(), chunk.getText());
+        }
+    }
+
     /** Without a chunker the whole text is one chunk; maxChunks caps the list. */
     @Test
     public void testTextWithoutChunkerAndBudget() throws Exception {

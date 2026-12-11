@@ -94,10 +94,9 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             parseRecord.incrementEmbeddedCount();
         }
 
+        PackageEntryDiv entry = new PackageEntryDiv(handler);
         if (outputHtml) {
-            AttributesImpl attributes = new AttributesImpl();
-            attributes.addAttribute("", "class", "class", "CDATA", "package-entry");
-            handler.startElement(XHTML, "div", "div", attributes);
+            entry.open();
         }
 
         String name = metadata.get(TikaCoreProperties.RESOURCE_NAME_KEY);
@@ -116,9 +115,9 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             tis.setCloseShield();
             UnpackHandler bytesHandler = context.get(UnpackHandler.class);
             if (bytesHandler != null) {
-                parseWithBytes(tis, handler, metadata, context);
+                parseWithBytes(tis, entry, metadata, context);
             } else {
-                parse(tis, handler, metadata, context);
+                parse(tis, entry, metadata, context);
             }
         } catch (EncryptedDocumentException ede) {
             recordException(ede, context);
@@ -135,9 +134,7 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             tis.removeCloseShield();
         }
 
-        if (outputHtml) {
-            handler.endElement(XHTML, "div", "div");
-        }
+        entry.close();
     }
 
     private void parseWithBytes(TikaInputStream tis, ContentHandler handler, Metadata metadata, ParseContext context)

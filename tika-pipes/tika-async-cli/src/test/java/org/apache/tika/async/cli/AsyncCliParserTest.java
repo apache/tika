@@ -272,4 +272,14 @@ public class AsyncCliParserTest {
         // Clean up
         Files.deleteIfExists(result);
     }
+
+    @Test
+    public void testIsSingleFileInput(@TempDir Path dir) throws Exception {
+        Path file = Files.writeString(dir.resolve("a.txt"), "x");
+        Path out = dir.resolve("out");
+        assertTrue(TikaAsyncCLI.isSingleFileInput(new String[]{"-Z", file.toString(), out.toString()}));
+        assertTrue(TikaAsyncCLI.isSingleFileInput(new String[]{"-i", file.toString(), "-o", out.toString()}));
+        assertFalse(TikaAsyncCLI.isSingleFileInput(new String[]{"-Z", dir.toString(), out.toString()}));
+        assertFalse(TikaAsyncCLI.isSingleFileInput(new String[]{"-Z", dir.resolve("missing").toString(), out.toString()}));
+    }
 }

@@ -94,7 +94,7 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
                 metadata.set(Office.HAS_COMMENTS, true);
             }
 
-            xhtml.startElement("div");
+            xhtml.startElement("div", "class", "sheet");
             xhtml.element("h1", iter.getSheetName());
 
             xhtml.startElement("table");
