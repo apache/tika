@@ -12,6 +12,13 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * Markdown output: the content of <head>, such as the title, is no longer written.
+     Link and image destinations that hold spaces or parentheses are percent-encoded,
+     not wrapped in <>, so a picture reference reads
+     ![alt](embedded:Untitled%20picture.png). A "<" before a letter is written as &lt;.
+     Text directly inside a list or a table row is kept, a table's header row is padded
+     to its widest row, and two line breaks in a row start a new paragraph (TIKA-5110).
+
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
 
