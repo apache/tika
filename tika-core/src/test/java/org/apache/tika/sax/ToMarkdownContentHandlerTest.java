@@ -682,7 +682,7 @@ public class ToMarkdownContentHandlerTest {
         endElement(handler, "span");
         script(handler, "/td", "td", "#2", "/td", "/tr", "/table");
         handler.endDocument();
-        assertContains("|$`\\\\|x\\\\|_1`$|2|", handler.toString());
+        assertContains("|$`\\Vert x\\Vert _1`$|2|", handler.toString());
     }
 
     @Test
@@ -830,7 +830,7 @@ public class ToMarkdownContentHandlerTest {
         chars(handler, "d");
         endElement(handler, "p");
         handler.endDocument();
-        assertContains("a **Note:** b c**_x_**\u00A0d", handler.toString());
+        assertContains("a **Note:** b c*x*\u00A0d", handler.toString());
     }
 
     @Test
@@ -1200,9 +1200,8 @@ public class ToMarkdownContentHandlerTest {
         handler.endDocument();
 
         String result = handler.toString();
-        // a destination with spaces/parens must be wrapped so it cannot terminate (..) early
-        assertTrue(result.contains("](<https://evil.example"), result);
-        assertFalse(result.contains("](https://evil.example)"), result);
+        // spaces and parens are percent-encoded so they cannot terminate (..) early
+        assertTrue(result.contains("[click](https://evil.example%29%20text)"), result);
     }
 
     @Test
@@ -1221,9 +1220,7 @@ public class ToMarkdownContentHandlerTest {
         handler.endDocument();
 
         String result = handler.toString();
-        assertTrue(result.contains("a\\]b"), result);
-        assertTrue(result.contains("](<https://evil.example"), result);
-        assertFalse(result.contains("](https://evil.example)"), result);
+        assertTrue(result.contains("![a\\]b](https://evil.example%29%20x)"), result);
     }
 
     @Test
@@ -1765,7 +1762,7 @@ public class ToMarkdownContentHandlerTest {
     }
 
     @Test
-    public void testLinkDestinationWithSpaceAndParenWrapped() throws Exception {
+    public void testLinkDestinationWithSpaceAndParenEncoded() throws Exception {
         ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
         handler.startDocument();
         startElement(handler, "p");
@@ -1776,8 +1773,7 @@ public class ToMarkdownContentHandlerTest {
         handler.endDocument();
 
         String result = handler.toString();
-        // a destination with spaces/parens is wrapped in <> so it cannot terminate early
-        assertTrue(result.contains("](<https://evil.example) text>)"), result);
+        assertTrue(result.contains("](https://evil.example%29%20text)"), result);
     }
 
     @Test
@@ -2112,5 +2108,115 @@ public class ToMarkdownContentHandlerTest {
             assertTrue(writer.toString().contains(run),
                     "clean " + size + "-char run must survive buffering intact");
         }
+    }
+
+    @Test
+    public void testHeadIsNotContent() throws Exception {
+        assertEquals("body", renderNoThrow("head", h -> script(h, "html", "head", "title",
+                "#The Title", "/title", "/head", "body", "p", "#body", "/p", "/body", "/html")).trim());
+    }
+
+    @Test
+    public void testStrayTextInListAndRowIsKept() throws Exception {
+        String md = renderNoThrow("stray text", h -> script(h, "ul", "#stray", "li", "#item", "/li",
+                "/ul", "table", "tr", "#in row", "td", "#c", "/td", "/tr", "/table"));
+        assertEquals("- stray\n- item\n\n|in row|c|\n|---|---|", md.trim());
+    }
+
+    @Test
+    public void testTextAfterBlockInInlineIsKept() throws Exception {
+        String md = renderNoThrow("block in inline", h -> script(h, "ul", "li", "b", "p", "#Title",
+                "/p", "/b", "# more text", "/li", "/ul"));
+        assertContains("Title", md);
+        assertContains("more text", md);
+    }
+
+    @Test
+    public void testHeaderPaddedToWidestRow() throws Exception {
+        assertEquals("|h||\n|---|---|\n|a|b|", renderNoThrow("wide", h -> script(h, "table", "tr",
+                "th", "#h", "/th", "/tr", "tr", "td", "#a", "/td", "td", "#b", "/td", "/tr",
+                "/table")).trim());
+    }
+
+    @Test
+    public void testDelimitersMoveInsidePunctuation() throws Exception {
+        String md = renderNoThrow("flanking", h -> script(h, "p", "#a", "b", "#b.", "/b",
+                "#c Press ", "b", "#\"OK\"", "/b", "#to go", "/p"));
+        assertEquals("a**b**.c Press **\"OK**\"to go", md.trim());
+        assertContains("<strong>b</strong>.c Press <strong>&quot;OK</strong>&quot;to", renderHtml(md));
+    }
+
+    @Test
+    public void testDoubleBreakIsAParagraphBreak() throws Exception {
+        assertEquals("a\n\nb  \nc", renderNoThrow("breaks", h -> script(h, "p", "#a", "br", "/br",
+                "br", "/br", "br", "/br", "#b", "br", "/br", "#c", "/p")).trim());
+        // inside emphasis there is no paragraph to split
+        assertEquals("*a  \n<br>b*", renderNoThrow("breaks", h -> script(h, "p", "em", "#a", "br",
+                "/br", "br", "/br", "#b", "/em", "/p")).trim());
+    }
+
+    @Test
+    public void testUnclosedSupIsClosed() throws Exception {
+        assertEquals("A <sup>sup</sup>\n\nnext", renderNoThrow("sup", h -> script(h, "p", "#A ",
+                "sup", "#sup", "/p", "p", "#next", "/p")).trim());
+    }
+
+    @Test
+    public void testEmptyTableIsDropped() throws Exception {
+        assertEquals("- a", renderNoThrow("empty table", h -> script(h, "ul", "li", "table",
+                "/table", "#a", "/li", "/ul")).trim());
+        assertEquals("- - - text", renderNoThrow("nested", h -> script(h, "ul", "li", "ul", "li",
+                "ul", "li", "table", "caption", "/caption", "/table", "#text", "/li", "/ul",
+                "/li", "/ul", "/li", "/ul")).trim());
+    }
+
+    @Test
+    public void testRowsThatWereNotClosedAreKept() throws Exception {
+        assertEquals("|a|\n|---|\n|b|\n|c|", renderNoThrow("open rows", h -> script(h, "table",
+                "tr", "td", "#a", "tr", "td", "#b", "tr", "td", "#c", "/table")).trim());
+        assertEquals("|k|\n|---|", renderNoThrow("empty row first", h -> script(h, "table", "tr",
+                "tr", "#k", "/table")).trim());
+    }
+
+    @Test
+    public void testTextAfterToStringMidParseIsKept() throws Exception {
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        handler.startDocument();
+        script(handler, "ul", "b", "#early");
+        assertContains("early", handler.toString());
+        script(handler, "# later", "/b", "/ul", "table", "tr", "/tr");
+        handler.toString();
+        script(handler, "tr", "td", "#cell", "/td", "/tr", "/table");
+        handler.endDocument();
+        assertContains("early later", handler.toString());
+        assertContains("cell", handler.toString());
+    }
+
+    @Test
+    public void testParagraphInManyPiecesIsLinear() throws Exception {
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        handler.startDocument();
+        startElement(handler, "p");
+        for (int i = 0; i < 400_000; i++) {
+            chars(handler, "ten chars ");
+        }
+        endElement(handler, "p");
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(20), handler::endDocument);
+        assertEquals(4_000_000, handler.toString().trim().length() + 1);
+    }
+
+    @Test
+    public void testManyParagraphBreaksAreLinear() throws Exception {
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        handler.startDocument();
+        startElement(handler, "p");
+        for (int i = 0; i < 50_000; i++) {
+            script(handler, "#x", "br", "/br", "br", "/br");
+        }
+        endElement(handler, "p");
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
+                java.time.Duration.ofSeconds(20), handler::endDocument);
+        assertEquals("x\n\n".repeat(50_000).trim(), handler.toString().trim());
     }
 }

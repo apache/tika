@@ -17,8 +17,24 @@ Release 4.4.0 - ???
      is no longer the text of its offsets alone. A TextChunker gives a chunk's text with
      its range through the new pieces(String), which the embed task now uses; spans(String)
      is unchanged (TIKA-5113).
+     
+   * tika-app batch mode (-i/-o, or a config without a "parsers" section) now parses
+     with default parser settings, and logs that it does. It had silently turned on PDF
+     incremental updates, inline images and actions, OOXML deleted and moved-from
+     content, and macros. Incremental updates added each earlier PDF revision as an
+     embedded document that mostly repeats the text, and inline images added a
+     placeholder link per image to markdown output. A "parsers" section in the config
+     turns any of them back on. Single-file tika-app, the GUI, and -z/-Z unpacking of
+     a single file without a config keep them (TIKA-5114).
 
   EXTRACTION AND FORMATS
+
+   * Markdown output: the content of <head>, such as the title, is no longer written.
+     Link and image destinations that hold spaces or parentheses are percent-encoded,
+     not wrapped in <>, so a picture reference reads
+     ![alt](embedded:Untitled%20picture.png). A "<" before a letter is written as &lt;.
+     Text directly inside a list or a table row is kept, a table's header row is padded
+     to its widest row, and two line breaks in a row start a new paragraph (TIKA-5110).
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
@@ -57,6 +73,10 @@ Release 4.4.0 - ???
    * markdown-chunker: a paragraph too long for one chunk is cut at the end of a table row
      or of a sentence before a line break, and never between a letter and its accents.
      Chunks of such paragraphs change again (TIKA-5103).
+
+   * UNPACK: an embedded file too large for what is left of maxUnpackBytes is no longer
+     written to temp in full before the file fails with UNPACK_LIMIT_REACHED, unless an
+     UnpackSelector is configured (TIKA-5075).
 
   INFERENCE (EXPERIMENTAL)
 

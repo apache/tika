@@ -264,6 +264,9 @@ Reaching `maxUnpackBytes` fails the file the same way, with `UNPACK_LIMIT_REACHE
 embedded file that does not fit whole stops the parse, and nothing is emitted, never a
 truncated file. tika-server returns a 422 with the status in the JSON body. To get the
 text and metadata of such a file, send it again without UNPACK.
+An embedded file that cannot fit is not written to temp past what is left of the limit.
+With an `UnpackSelector` configured it is: the selector chooses after the file is parsed,
+so a file it may yet turn down is spooled in full, and `temp-limits` is what bounds it.
 
 A file that cannot be staged (a full temp volume, say) fails the file with `EMIT_EXCEPTION`,
 and nothing is emitted: a package missing one file would look complete.
