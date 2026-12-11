@@ -16,12 +16,14 @@
  */
 package org.apache.tika.inference;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -118,6 +120,27 @@ public class FfmpegSegmenterTest {
         assertTrue(probe.hasAudio());
         assertFalse(probe.hasVideo());
         assertTrue(probe.durationMs() >= 5000);
+    }
+
+    @Test
+    public void testScriptNamingAnotherFileIsNotOpened() throws Exception {
+        FfmpegSegmenter segmenter = new FfmpegSegmenter();
+        assumeTrue(segmenter.available(), "ffmpeg not on the PATH");
+        Path other = tmp.resolve("other.wav");
+        assertEquals(0, ProcessUtils.execute(new ProcessBuilder("ffmpeg", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=5",
+                other.toString()), 60_000, 10_000, 10_000).getExitValue());
+        assertTrue(segmenter.probe(other, new MediaFormats(), new ParseContext()).hasAudio());
+        // a concat script: ffmpeg picks that demuxer from the content, whatever the name
+        Path script = tmp.resolve("clip.mp4");
+        Files.write(script, "ffconcat version 1.0\nfile 'other.wav'\n".getBytes(UTF_8));
+        TikaException e = assertThrows(TikaException.class,
+                () -> segmenter.probe(script, new MediaFormats(), new ParseContext()));
+        assertEquals("ffmpeg format 'concat' is not in media-formats.allowedFormats", e.getMessage());
+        Path dir = Files.createDirectory(tmp.resolve("cuts"));
+        assertThrows(TikaException.class, () -> segmenter.cut(script,
+                new MediaSegmenter.Cell(0, 0, 3000), Modality.AUDIO, dir, new MediaFormats(),
+                new ParseContext()));
     }
 
     @Test

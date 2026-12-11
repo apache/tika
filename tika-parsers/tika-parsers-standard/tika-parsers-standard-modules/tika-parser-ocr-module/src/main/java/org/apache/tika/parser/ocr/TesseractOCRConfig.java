@@ -560,6 +560,11 @@ public class TesseractOCRConfig implements Serializable {
     /**
      * Whether tesseract is given the input file's name on standard input (the default) or as
      * an argument. Set to false only if that fails on this system.
+     * <p>
+     * Tesseract reads an argument it cannot identify as an image as a list of image names,
+     * paths or URLs to open (CVE-2026-149058). With the name on standard input the file is
+     * only ever read as an image. Turned off, the check of the file's signature is all that
+     * keeps a crafted file from being read as such a list.
      */
     @OperatorOnly
     public void setInputNameOnStdin(boolean inputNameOnStdin) {

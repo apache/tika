@@ -414,6 +414,10 @@ A file in any other format fails with an error that names the format. The defaul
 WebM). Setting `allowedFormats` replaces that list, so restate the defaults you want to
 keep. Only the operator's configuration can set `media-formats`, not a request.
 
+ffmpeg picks a format from a file's content, not its name, and some formats are scripts
+that tell it to open other files or URLs. Leave those out of `allowedFormats`: `concat`,
+`hls`, `dash` and the other playlist formats.
+
 The segmenter defines the unit and every binding on the document sees
 the same segments, so each segment's chunks share the segment's id: a chunk carries a
 `temporal` locator (`start_ms`, `end_ms` on the container's presentation timeline), its

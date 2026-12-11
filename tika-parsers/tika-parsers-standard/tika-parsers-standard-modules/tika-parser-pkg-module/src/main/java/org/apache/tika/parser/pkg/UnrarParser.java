@@ -120,7 +120,7 @@ public class UnrarParser implements Parser {
     }
 
     // regular files and directories only
-    private void processDirectory(Path baseDir, Path path,
+    void processDirectory(Path baseDir, Path path,
                                XHTMLContentHandler xhtml,
                                EmbeddedDocumentExtractor extractor, ParseContext context)
             throws IOException, SAXException {

@@ -22,6 +22,10 @@
         "imageMagickPath": "",
         // Where an inline image's text goes in /rmeta and pipes output: PARENT, IMAGE or BOTH.
         "inlineImageText": "PARENT",
+        // Give tesseract the input file's name on standard input rather than as an
+        // argument, so that the file is only ever read as an image. Set to false only if
+        // that fails on this system.
+        "inputNameOnStdin": true,
         // Tesseract language(s); join multiple with '+', e.g. "eng+fra".
         "language": "eng",
         // Skip OCR for files larger than this many bytes.

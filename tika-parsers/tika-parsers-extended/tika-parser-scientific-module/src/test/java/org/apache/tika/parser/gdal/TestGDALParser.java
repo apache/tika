@@ -210,7 +210,8 @@ public class TestGDALParser extends TikaTest {
             acceptor.setDaemon(true);
             acceptor.start();
 
-            String url = "/vsicurl/http://127.0.0.1:" + listener.getLocalPort() + "/from-document";
+            String http = "http://127.0.0.1:" + listener.getLocalPort() + "/from-document";
+            String url = "/vsicurl/" + http;
             // a FITS header is what routes the file to GDALParser
             String fitsHeader = String.format(Locale.ROOT, "%-80s%-80s%n",
                     "SIMPLE  =                    T", "END");
@@ -221,7 +222,10 @@ public class TestGDALParser extends TikaTest {
                             + "<SourceBand>1</SourceBand></SimpleSource></VRTRasterBand>"
                             + "</VRTDataset>\n",
                     fitsHeader + "<GDALTileIndexDataset><IndexDataset>" + url
-                            + "</IndexDataset></GDALTileIndexDataset>\n"};
+                            + "</IndexDataset></GDALTileIndexDataset>\n",
+                    // a service description: its driver fetches the URL itself, not via vsicurl
+                    "<GDAL_WMTS><GetCapabilitiesUrl>" + http
+                            + "</GetCapabilitiesUrl></GDAL_WMTS>\n"};
             for (String document : documents) {
                 try (TikaInputStream tis = TikaInputStream.get(
                         document.getBytes(StandardCharsets.US_ASCII))) {
