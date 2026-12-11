@@ -323,10 +323,6 @@ public class MarkdownChunker implements TextChunker, Initializable {
         for (int[] section : sections) {
             int secStart = section[0];
             int secEnd = section[1];
-            if (MARKERS_ONLY.matcher(text).region(secStart, secEnd).matches()) {
-                continue;
-            }
-
             // a section that fits whole stays whole: its overlap gives way instead
             if (fits(boundaries, secStart, secEnd, getMaxChunkChars(), getMaxChunkWords())) {
                 addChunk(chunks, boundaries, secStart, secEnd);
@@ -710,7 +706,9 @@ public class MarkdownChunker implements TextChunker, Initializable {
                           int start, int end) {
         // Trim trailing whitespace but keep the offsets honest
         int trimmedEnd = start + boundaries.text.substring(start, end).stripTrailing().length();
-        if (trimmedEnd > start) {
+        // a page, slide or sheet marker with no text is not a chunk
+        if (trimmedEnd > start
+                && !MARKERS_ONLY.matcher(boundaries.text).region(start, trimmedEnd).matches()) {
             chunks.add(new Chunk(boundaries.code.wrap(start, trimmedEnd), start, trimmedEnd));
         }
     }

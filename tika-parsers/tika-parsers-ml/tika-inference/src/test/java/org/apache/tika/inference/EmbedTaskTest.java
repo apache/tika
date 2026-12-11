@@ -311,9 +311,7 @@ public class EmbedTaskTest {
     public void testCutCodeBlockOnAPage() throws Exception {
         String md = "<!-- page 4 -->\n\n```\n" + "line of code <b>\n".repeat(6) + "```";
         MarkdownChunker chunker = new MarkdownChunker(60, 0);
-        // a chunk that is the marker alone is not sent
-        int count = (int) chunker.chunk(md).stream()
-                .filter(c -> !c.getText().strip().equals("<!-- page 4 -->")).count();
+        int count = chunker.chunk(md).size();
         assertTrue(count > 1, "chunks: " + count);
         engine.setMaxBatchSize(count);
         int[] indexes = new int[count];

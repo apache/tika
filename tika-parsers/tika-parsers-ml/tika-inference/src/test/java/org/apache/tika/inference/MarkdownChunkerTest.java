@@ -753,6 +753,22 @@ public class MarkdownChunkerTest {
     }
 
     @Test
+    public void testNoChunkIsAMarkerAlone() {
+        // the marker cannot share a chunk with what follows it
+        String code = "<!-- page 4 -->\n\n```\n" + "line of code <b>\n".repeat(6) + "```";
+        String prose = "<!-- page 4 -->\n\n" + "plain words here. ".repeat(12).strip();
+        for (String text : List.of(code, prose)) {
+            for (int overlap : new int[]{0, 20}) {
+                List<Chunk> chunks = new MarkdownChunker(60, overlap).chunk(text);
+                assertTrue(chunks.size() > 1, "chunks: " + chunks.size());
+                for (Chunk c : chunks) {
+                    assertFalse(c.getText().strip().equals("<!-- page 4 -->"), c.getText());
+                }
+            }
+        }
+    }
+
+    @Test
     public void testPiecesCarryTheChunkText() {
         String text = "```\n" + "line of code <b>\n".repeat(10) + "```";
         MarkdownChunker chunker = new MarkdownChunker(60, 0);
