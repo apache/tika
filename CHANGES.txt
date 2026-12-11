@@ -12,6 +12,11 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * markdown-chunker ends a chunk where a page, slide or sheet ends, read from the
+     markers in markdown output (splitOnPages: false lets a chunk run across pages).
+     A text chunk names its pages, slides or sheets as paginated locators, and the
+     markers are not sent to the embedding engine (TIKA-5116).
+
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
 

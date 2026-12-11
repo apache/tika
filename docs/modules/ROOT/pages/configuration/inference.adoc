@@ -337,6 +337,11 @@ binding replaces them.
 line, the end of a table row, the end of a sentence, a line break, whitespace, and last
 between two characters (not between a letter and its combining marks).
 
+Markdown output marks where each page, slide and sheet starts (`<!-- page 3 -->`). A chunk
+ends where a page, slide or sheet does, and does not overlap the one before. Each chunk names
+its page (or slide, or sheet) as a `paginated` locator, and the markers are left out of the
+text sent to the engine.
+
 `maxChunkWords`:: The size of a chunk in words; the overlap counts towards it. Scripts written
   without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese) are counted by
   the letter with no dictionary, at about 1.5 Han letters, 2 kana or 3 Thai letters to a word:
@@ -344,6 +349,9 @@ between two characters (not between a letter and its combining marks).
   and Thai text, so that a chunk holds about as much whatever the script. 500 unless set. Keep
   a chunk inside the model's input limit: an endpoint may reject a longer input, or truncate
   it without saying so.
+`splitOnPages`:: Whether a chunk ends where a page does; `true` unless set. Set it to `false`
+  to let a paragraph that runs on to the next page stay in one chunk, which then names both
+  pages. A slide or a sheet always ends a chunk.
 `overlapWords`:: How many words at the end of a chunk the next one repeats; an eighth of
   `maxChunkWords` unless set. An overlap starts at the start of a word (in a script without
   spaces, at a letter).

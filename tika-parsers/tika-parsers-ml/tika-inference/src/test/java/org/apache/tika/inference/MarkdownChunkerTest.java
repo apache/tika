@@ -42,6 +42,57 @@ public class MarkdownChunkerTest {
     }
 
     @Test
+    void testUnitMarkersSplit() {
+        MarkdownChunker chunker = new MarkdownChunker(1000, 0);
+        String slides = "<!-- slide 1 -->\n\n# Title\n\none\n\n<!-- slide 2 -->\n\ntwo\n\n"
+                + "<!-- sheet 1 -->\n\nthree\n";
+        List<Chunk> chunks = chunker.chunk(slides);
+        assertEquals(3, chunks.size(), "a slide's marker alone is no chunk");
+        assertEquals("# Title\n\none", chunks.get(0).getText());
+        assertEquals("<!-- slide 2 -->\n\ntwo", chunks.get(1).getText());
+        assertEquals("<!-- sheet 1 -->\n\nthree", chunks.get(2).getText());
+
+        String pages = "<!-- page 1 -->\n\na paragraph that runs\n\n<!-- page 2 -->\n\non";
+        assertEquals(2, chunker.chunk(pages).size());
+        chunker.setSplitOnPages(false);
+        assertEquals(1, chunker.chunk(pages).size(), "a paragraph may run on to the next page");
+        assertEquals(3, chunker.chunk(slides).size(), "slides and sheets still split");
+    }
+
+    @Test
+    void testOverlapStaysInsideAUnit() {
+        MarkdownChunker chunker = new MarkdownChunker(40, 10);
+        String text = "<!-- page 1 -->\n\none two three four\n\nfive six seven eight nine\n\n"
+                + "<!-- page 2 -->\n\nten eleven";
+        List<Chunk> chunks = chunker.chunk(text);
+        Chunk last = chunks.get(chunks.size() - 1);
+        assertEquals("<!-- page 2 -->\n\nten eleven", last.getText(), "no text of page 1");
+        assertTrue(chunks.get(1).getStartOffset() < text.indexOf("five"),
+                "overlap inside a page: " + chunks.get(1).getText());
+
+        chunker.setSplitOnPages(false);
+        chunks = chunker.chunk(text);
+        last = chunks.get(chunks.size() - 1);
+        assertTrue(last.getStartOffset() < text.indexOf("<!-- page 2"), "overlap across the page");
+    }
+
+    @Test
+    void testUnitMarkers() {
+        String text = "intro\n\n<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\n"
+                + "<!-- page 3 -->\n\nthree\n\n<!-- page 4 -->\n";
+        UnitMarkers markers = new UnitMarkers(text);
+        assertEquals("intro\n\none\n\nthree", markers.strip(0, text.length()));
+        assertEquals(List.of(1, 3), markers.units(0, text.length()),
+                "not the empty page 2, nor page 4, which has no text here");
+        int three = text.indexOf("three");
+        assertEquals(List.of(3), markers.units(three, three + 5), "the page a span starts in");
+        assertEquals("three", markers.strip(three, three + 5));
+        assertEquals(List.of(), markers.units(0, 5), "before the first marker");
+        assertEquals("a <!-- page 9 --> b", new UnitMarkers("a <!-- page 9 --> b").strip(0, 19),
+                "only a marker on its own line");
+    }
+
+    @Test
     void testSpansMatchChunkOffsets() throws Exception {
         MarkdownChunker chunker = new MarkdownChunker();
         chunker.setMaxChunkChars(10);

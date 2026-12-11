@@ -35,7 +35,10 @@ import org.apache.tika.parser.inference.TextChunker;
 /**
  * Splits markdown text into chunks that respect structural boundaries.
  * <p>
- * The chunker first splits on markdown heading boundaries ({@code # ...}).
+ * The chunker first splits on markdown heading boundaries ({@code # ...})
+ * and where a page, a slide or a sheet starts ({@code <!-- page 3 -->}),
+ * and no chunk overlaps the unit before it. With {@code splitOnPages} off a
+ * page does not split, so a paragraph may run on to the next page.
  * If a section exceeds the maximum chunk size, it is further split on
  * paragraph boundaries (double newlines). An oversized paragraph is cut,
  * in order of preference, at the end of a table row, at the end of a
@@ -68,11 +71,21 @@ import org.apache.tika.parser.inference.TextChunker;
 @TikaComponent(name = "markdown-chunker", spi = false)
 public class MarkdownChunker implements TextChunker, Initializable {
 
-    /**
-     * Matches a markdown heading at the start of a line (e.g. {@code ## Foo}).
-     * The pattern matches 1-6 {@code #} characters followed by a space.
-     */
-    private static final Pattern HEADING_PATTERN = Pattern.compile("(?m)^#{1,6} ");
+
+    private static final String HEADING = "#{1,6} ";
+    private static final String SLIDE_OR_SHEET = "<!-- (?:slide|sheet) \\d{1,9} -->[ \\t]*$";
+    private static final String ANY_UNIT = UnitMarkers.UNIT + "[ \\t]*$";
+
+    /** A chunk holds text of one slide or sheet only, and of one page unless splitOnPages is off. */
+    private static final Pattern UNIT_START = Pattern.compile("(?m)^" + ANY_UNIT);
+    private static final Pattern UNIT_START_NO_PAGES = Pattern.compile("(?m)^" + SLIDE_OR_SHEET);
+    private static final Pattern SECTION_START =
+            Pattern.compile("(?m)^(?:" + HEADING + "|" + ANY_UNIT + ")");
+    private static final Pattern SECTION_START_NO_PAGES =
+            Pattern.compile("(?m)^(?:" + HEADING + "|" + SLIDE_OR_SHEET + ")");
+
+    private static final Pattern MARKERS_ONLY =
+            Pattern.compile("\\s*(?:" + UnitMarkers.UNIT + "\\s*)+");
 
     private static final int DEFAULT_MAX_CHUNK_WORDS = 500;
     private static final int DEFAULT_MAX_CHUNK_CHARS = 1500;
@@ -108,6 +121,7 @@ public class MarkdownChunker implements TextChunker, Initializable {
     private Integer overlapWords;
     private Integer maxChunkChars;
     private Integer overlapChars;
+    private boolean splitOnPages = true;
 
     /** The binding form: {@code {"markdown-chunker": {"maxChunkWords": .., "overlapWords": ..}}}. */
     public MarkdownChunker() {
@@ -239,6 +253,19 @@ public class MarkdownChunker implements TextChunker, Initializable {
         return getMaxChunkWords() > 0;
     }
 
+    /**
+     * Whether a chunk ends where a page does ({@code <!-- page 3 -->}), as it
+     * always does where a slide or a sheet ends. True unless set. Off, a chunk
+     * may hold text of several pages, and names each of them.
+     */
+    public boolean isSplitOnPages() {
+        return splitOnPages;
+    }
+
+    public void setSplitOnPages(boolean splitOnPages) {
+        this.splitOnPages = splitOnPages;
+    }
+
     @Override
     public List<int[]> spans(String text) {
         List<int[]> spans = new ArrayList<>();
@@ -268,6 +295,9 @@ public class MarkdownChunker implements TextChunker, Initializable {
         for (int[] section : sections) {
             int secStart = section[0];
             int secEnd = section[1];
+            if (MARKERS_ONLY.matcher(text).region(secStart, secEnd).matches()) {
+                continue;
+            }
 
             // a section that fits whole stays whole: its overlap gives way instead
             if (fits(boundaries, secStart, secEnd, getMaxChunkChars(), getMaxChunkWords())) {
@@ -320,7 +350,7 @@ public class MarkdownChunker implements TextChunker, Initializable {
      */
     private List<int[]> splitAtHeadings(String text) {
         List<int[]> sections = new ArrayList<>();
-        Matcher matcher = HEADING_PATTERN.matcher(text);
+        Matcher matcher = (splitOnPages ? SECTION_START : SECTION_START_NO_PAGES).matcher(text);
 
         int prevStart = 0;
         while (matcher.find()) {
@@ -491,10 +521,17 @@ public class MarkdownChunker implements TextChunker, Initializable {
         String fullText = boundaries.text;
         List<Chunk> result = new ArrayList<>(original.size());
         result.add(original.get(0));
+        Matcher unitStart = (splitOnPages ? UNIT_START : UNIT_START_NO_PAGES).matcher(fullText);
 
         for (int i = 1; i < original.size(); i++) {
             Chunk prev = original.get(i - 1);
             Chunk cur = original.get(i);
+            // no text of the unit before: the chunk is this page's, slide's or sheet's alone
+            unitStart.region(prev.getEndOffset(), cur.getEndOffset());
+            if (unitStart.find() && unitStart.start() <= cur.getStartOffset()) {
+                result.add(cur);
+                continue;
+            }
             int overlapStart = byWords()
                     ? boundaries.startOfWordsBefore(prev.getEndOffset(), getOverlapWords())
                     : prev.getEndOffset() - charOverlap();
