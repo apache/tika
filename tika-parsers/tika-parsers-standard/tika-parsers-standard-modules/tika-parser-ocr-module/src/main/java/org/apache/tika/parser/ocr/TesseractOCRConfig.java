@@ -195,6 +195,9 @@ public class TesseractOCRConfig implements Serializable {
      * Tesseract 3.x, but in Tesseract 4.0 the default is to use the form feed control character.
      * We are overriding
      * Tesseract 4.0's default here.
+     * With no separator set, each page of a multi-page image is wrapped in
+     * a {@code <div class="page">}; with one set, the pages of text output
+     * are not wrapped. hOCR output has no separator and always wraps them.
      *
      * @param pageSeparator
      */

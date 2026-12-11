@@ -51,6 +51,7 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.inference.EngineRegistry;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 public class TesseractOCRParserTest extends TikaTest {
 
@@ -213,6 +214,50 @@ public class TesseractOCRParserTest extends TikaTest {
         //TIKA-4043 -- on some OS/versions of tesseract Page?2 is extracted
         xml = xml.replaceAll("[^A-Za-z0-9]", " ");
         assertContains("Page 2", xml);
+    }
+
+    @Test
+    public void testMultiPageTiffMarksItsPages() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        String page = "<div class=\"page\">";
+        for (TesseractOCRConfig.OUTPUT_TYPE type : TesseractOCRConfig.OUTPUT_TYPE.values()) {
+            TesseractOCRConfig config = new TesseractOCRConfig();
+            config.setOutputType(type);
+            ParseContext context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            String xml = getXML("testTIFF_multipage.tif", new Metadata(), context).xml;
+            assertEquals(2, xml.split(page, -1).length - 1, type + ": " + xml);
+            assertNotContained("\f", xml);
+            assertTrue(xml.indexOf(page) > xml.indexOf("<div class=\"ocr\">"), xml);
+
+            context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            xml = getXML("testOCR.jpg", new Metadata(), context).xml;
+            assertNotContained(page, xml);
+            assertNotContained("\f", xml);
+
+            context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            ToMarkdownContentHandler markdown = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/testTIFF_multipage.tif")) {
+                AUTO_DETECT_PARSER.parse(tis, markdown, new Metadata(), context);
+            }
+            String md = markdown.toString();
+            assertContains("<!-- page 1 -->", md);
+            assertTrue(md.indexOf("<!-- page 2 -->") > md.indexOf("<!-- page 1 -->"), md);
+        }
+    }
+
+    @Test
+    public void testConfiguredPageSeparatorIsKept() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setPageSeparator("PAGEBREAK");
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        String xml = getXML("testTIFF_multipage.tif", new Metadata(), context).xml;
+        assertContains("PAGEBREAK", xml);
+        assertNotContained("<div class=\"page\">", xml);
     }
 
     @Test

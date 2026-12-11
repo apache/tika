@@ -22,7 +22,7 @@ import org.xml.sax.Attributes;
 
 /**
  * Records a table's SAX events as an HTML literal, for tables a GFM pipe table
- * cannot express (merged cells).
+ * cannot express (merged cells, nested tables, block content in a cell).
  * <p>
  * The literal becomes a CommonMark HTML block, which ends at the first blank line,
  * so it never contains one: whitespace collapses to a space, and newlines in

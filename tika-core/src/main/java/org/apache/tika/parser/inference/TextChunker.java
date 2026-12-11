@@ -16,6 +16,7 @@
  */
 package org.apache.tika.parser.inference;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -28,4 +29,27 @@ public interface TextChunker {
 
     /** Half-open {@code [start, end)} character ranges of the chunks, in document order. */
     List<int[]> spans(String text);
+
+    /**
+     * A chunk: its half-open character range of the document, and the text to send for it.
+     *
+     * @since Apache Tika 4.4
+     */
+    record Piece(int start, int end, String text) {
+    }
+
+    /**
+     * The chunks of {@link #spans} with their text. That is the range's own text unless
+     * the chunker has to add to it for the chunk to stand on its own: a markdown chunker
+     * closes a code block that it cuts, and opens it again in the next chunk.
+     *
+     * @since Apache Tika 4.4
+     */
+    default List<Piece> pieces(String text) {
+        List<Piece> pieces = new ArrayList<>();
+        for (int[] span : spans(text)) {
+            pieces.add(new Piece(span[0], span[1], text.substring(span[0], span[1])));
+        }
+        return pieces;
+    }
 }

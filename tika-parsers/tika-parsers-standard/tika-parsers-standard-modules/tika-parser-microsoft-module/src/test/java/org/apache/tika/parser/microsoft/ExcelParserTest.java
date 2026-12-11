@@ -66,6 +66,7 @@ import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.PasswordProvider;
 import org.apache.tika.parser.microsoft.ooxml.OOXMLParser;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 //pins the JVM default locale, which is global: no other class may run alongside
 @Isolated
@@ -142,6 +143,23 @@ public class ExcelParserTest extends TikaTest {
             String content = handler.toString();
             assertContains("Numbers and their Squares\n\t\n\t\n\t\tNumber", content);
             assertContains("\tSquare\n\t\n\t\t1", content);
+        }
+    }
+
+    @Test
+    public void testXlsXlsxAndXlsbMarkSheetsAlikeInMarkdown() throws Exception {
+        for (String file : new String[] {"testEXCEL.xls", "testEXCEL.xlsx", "testEXCEL.xlsb"}) {
+            String xml = getXML(file).xml;
+            int sheets = xml.split("<div class=\"sheet\">", -1).length - 1;
+            assertTrue(sheets > 0, file);
+            ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/" + file)) {
+                AUTO_DETECT_PARSER.parse(tis, handler, new Metadata(), new ParseContext());
+            }
+            String md = handler.toString();
+            assertContains("<!-- sheet " + sheets + " -->", md);
+            assertNotContained("<!-- sheet " + (sheets + 1) + " -->", md);
+            assertNotContained("<!-- page", md);
         }
     }
 

@@ -143,6 +143,27 @@ public class TikaConfigAsyncWriterTest {
     }
 
     @Test
+    public void testNoParsersSectionGetsDefaultParserOnly(@TempDir Path dir) throws Exception {
+        Path config = dir.resolve("config.json");
+        Files.writeString(config, """
+                {
+                  "content-handler-factory": {
+                    "basic-content-handler-factory": { "type": "MARKDOWN" }
+                  }
+                }
+                """);
+        for (String userConfig : new String[]{null, config.toAbsolutePath().toString().replace("\\", "/")}) {
+            SimpleAsyncConfig simpleAsyncConfig = new SimpleAsyncConfig("input", "output", 4,
+                    null, null, null, userConfig, BasicContentHandlerFactory.HANDLER_TYPE.TEXT,
+                    SimpleAsyncConfig.ExtractBytesMode.NONE, null);
+            Path tmp = Files.createTempFile(dir, "plugins-", ".json");
+            new PluginsWriter(simpleAsyncConfig, null).write(tmp);
+            assertEquals(new ObjectMapper().readTree("[{\"default-parser\": {}}]"),
+                    new ObjectMapper().readTree(tmp.toFile()).path("parsers"), String.valueOf(userConfig));
+        }
+    }
+
+    @Test
     public void testPluginRootsPlaceholderGetsDefault(@TempDir Path dir) throws Exception {
         // the docs' example configs carry this token (TIKA-4984)
         Path config = dir.resolve("config.json");
