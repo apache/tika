@@ -74,7 +74,8 @@ import org.xml.sax.helpers.DefaultHandler;
  * code block in a cell, none of which a pipe table can express; see
  * {@link #setTableMode(TableMode)}),
  * code blocks, inline code, blockquotes, horizontal rules, and definition
- * lists.
+ * lists. Each page, slide or sheet of the document starts with an HTML comment
+ * ({@code <!-- page 3 -->}, {@code <!-- slide 2 -->}, {@code <!-- sheet 1 -->}).
  * <p>
  * The handler builds a <a href="https://github.com/commonmark/commonmark-java">
  * commonmark-java</a> document model from the SAX event stream and renders it
@@ -138,6 +139,9 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         PIPE
     }
 
+    /** div classes that mark a page, slide or sheet of the document. */
+    private static final List<String> UNITS = List.of("page", "slide", "sheet");
+
     private static final Set<String> CELL_BLOCKS = Set.of(
             "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote",
             "ul", "ol", "li", "pre", "hr", "dt", "dd");
@@ -158,6 +162,12 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     private TableMode tableMode = TableMode.AUTO;
     // Text after a block's or nested table's end, in the same cell, starts a new line.
     private boolean breakBeforeCellText;
+
+    // div nesting, and the depth of the open page/slide/sheet and embedded-document divs (0: none)
+    private int divDepth;
+    private int unitDepth;
+    private int embeddedDepth;
+    private final int[] unitCounts = new int[UNITS.size()];
 
     // <script>/<style> content is dropped.
     private int suppressDepth;
@@ -270,6 +280,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             case "div":
                 // Block boundary: close any open paragraph so adjacent divs separate.
                 popToBlockHost();
+                startDiv(atts.getValue("class"));
                 break;
             case "table":
                 startTable();
@@ -455,6 +466,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 break;
             case "div":
                 closeImplicitParagraph();
+                endDiv();
                 break;
             case "span":
                 if (mathText != null && --mathSpanDepth == 0) {
@@ -834,6 +846,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
      * inline content directly, open an implicit {@link Paragraph} to hold it.
      */
     private void ensureInlineContainer() {
+        breakPendingInCell();
         Node top = stack.peek();
         if (canHostBlocks(top)) {
             Paragraph p = new Paragraph();
@@ -848,6 +861,41 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             stack.pop();
             implicitParagraph = null;
         }
+    }
+
+    /**
+     * Writes {@code <!-- page 3 -->} (or slide, sheet) before each unit of the document.
+     * An embedded document's units are not numbered, nor is a unit inside another: what
+     * follows a marker is on that page of the container.
+     */
+    private void startDiv(String cls) {
+        divDepth++;
+        if (unitDepth > 0 || embeddedDepth > 0 || cls == null) {
+            return;
+        }
+        for (String token : cls.trim().split("\\s+")) {
+            if (token.equals("package-entry")) {
+                embeddedDepth = divDepth;
+                return;
+            }
+            int unit = UNITS.indexOf(token);
+            if (unit >= 0) {
+                unitDepth = divDepth;
+                HtmlBlock marker = new HtmlBlock();
+                marker.setLiteral("<!-- " + token + " " + (++unitCounts[unit]) + " -->");
+                stack.peek().appendChild(marker);
+                return;
+            }
+        }
+    }
+
+    private void endDiv() {
+        if (divDepth == unitDepth) {
+            unitDepth = 0;
+        } else if (divDepth == embeddedDepth) {
+            embeddedDepth = 0;
+        }
+        divDepth = Math.max(0, divDepth - 1);
     }
 
     private void startTable() {

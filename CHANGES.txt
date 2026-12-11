@@ -43,6 +43,22 @@ Release 4.4.0 - ???
      "PIPE" on basic-content-handler-factory always writes pipe tables, merged cells
      included (TIKA-5107).
 
+   * Markdown output marks the start of each page, slide or sheet with an HTML comment
+     ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
+     slide is now wrapped in <div class="slide">, as .ppt slides are. An .xls sheet's
+     div is now class="sheet", not class="page", as in .xlsx; .xlsb and Numbers sheets
+     and Keynote slides get the same classes (TIKA-5108).
+
+   * Tesseract output for a multi-page image (a multi-page TIFF) wraps each page in
+     <div class="page">, in text and hOCR output. Text output with a pageSeparator
+     configured is unchanged (TIKA-5108).
+
+   * An embedded document parsed without its file name heading (a mail or PST
+     attachment, an earlier version of a PDF, a PDF inline image) is now wrapped in
+     <div class="package-entry"> when it writes content, so its pages are not
+     numbered as the container's. These documents now count toward the deprecated
+     maxPackageEntryDepth (20 levels of nesting) (TIKA-5108).
+
    * Markdown output: the content of <head>, such as the title, is no longer written.
      Link and image destinations that hold spaces or parentheses are percent-encoded,
      not wrapped in <>, so a picture reference reads

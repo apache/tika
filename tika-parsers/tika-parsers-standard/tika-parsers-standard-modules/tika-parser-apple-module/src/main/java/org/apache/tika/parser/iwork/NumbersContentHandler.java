@@ -74,7 +74,7 @@ class NumbersContentHandler extends DefaultHandler {
         if ("ls:workspace".equals(qName)) {
             inSheet = true;
             numberOfSheets++;
-            xhtml.startElement("div");
+            xhtml.startElement("div", "class", "sheet");
             String sheetName = attributes.getValue("ls:workspace-name");
             metadata.add(SHEET_NAMES, sheetName);
         }

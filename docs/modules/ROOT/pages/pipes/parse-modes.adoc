@@ -91,6 +91,13 @@ written once, and nested tables and blocks are flattened into their cell.
 In tika-server, a `markdownTables` set in the server's config also applies to endpoints that
 name the format in the path (`/tika/md`, `/rmeta/md`).
 
+`MARKDOWN` marks where each page, slide or sheet of a document starts with an HTML comment on
+its own line: `<!-- page 3 -->` (PDF, Visio, XPS, a multi-page TIFF read by Tesseract),
+`<!-- slide 2 -->` (`.ppt`, `.pptx`, Keynote), `<!-- sheet 1 -->` (`.xls`, `.xlsx`, `.xlsb`,
+Numbers). A markdown renderer shows nothing for it. Numbers
+count from 1 in document order; the pages of an embedded document are not marked, so text
+after a marker is on that page of the container.
+
 [cols="1,1,2"]
 |===
 |Handler |Extension |Description
