@@ -36,6 +36,11 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
+     was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
+     no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
+     (TIKA-5065).
+     
    * Markdown output writes a table as an HTML table when it holds a nested table, or a
      list, heading, blockquote or code block in a cell; these were flattened into the cell
      or written outside the table. A paragraph in a cell no longer moves the cell's text
@@ -145,6 +150,13 @@ Release 4.3.0 - 12/4/2026
      ExternalParser names its input "input" plus the detected extension; ISArchiveParser
      reads files beside the study only with readSiblingFiles; RarParser no longer opens
      other volumes of a multi-volume archive (TIKA-5065).
+
+   * CVE-2026-149058: TesseractOCRParser passed files to tesseract without confirming
+     they were images, and tesseract reads an input it cannot identify as a list of image
+     files to open. Tesseract is now given only files with an image signature, each alone
+     in a temporary directory and named on standard input (operator setting
+     inputNameOnStdin, default true). A file that is not such an image fails the parse.
+     Reported by ashkite (TIKA-5065).
 
    * PJL print jobs that switch to PostScript are application/postscript, which has no
      parser; they were text/plain and their source was extracted as text (TIKA-5029).

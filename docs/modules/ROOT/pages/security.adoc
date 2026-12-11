@@ -211,6 +211,12 @@ Never allow untrusted users to configure command paths or arguments.
   metadata, where end users may see it.
 * **Buffer limits**: `maxStdOut` and `maxStdErr` bound how much process output is held in
   memory. Set them for your deployment so a misbehaving external program cannot exhaust it.
+* **Programs that open what the file names**: many tools pick a format from the file's
+  content, and some formats tell the tool to open other files or URLs (FFmpeg's concat and
+  playlist formats, Tesseract's image lists, GDAL's virtual and web-service formats).
+  Restrict the program to the formats you expect with its own options, such as FFmpeg's
+  `-format_whitelist` or `gdalinfo -if`. Tika's own use of Tesseract, FFmpeg and GDAL does
+  this (CVE-2026-149058 was a file that Tesseract read as a list of images to open).
 
 == Credential Handling
 

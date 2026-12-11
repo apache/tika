@@ -108,6 +108,9 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
     // as tesseract writes the class of a page div
     private static final String HOCR_PAGE = "='ocr_page'";
     private static final String NOT_ACCEPTED = "TesseractOCRParser input is not an image tesseract accepts";
+    private static final String NOT_READ_AS_IMAGE = "TesseractOCRParser input was not read as an image";
+    // what tesseract reports for each file it opens from a list of image names
+    private static final Pattern LIST_PAGE = Pattern.compile("(?m)^Page \\d+ : (.*)$");
     private static final String STDIN = "-";
 
     public static final Property
@@ -479,7 +482,10 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         if (format == null) {
             throw new TikaException(NOT_ACCEPTED);
         }
-        // a tiff named on stdin yields only its first page
+        // Tesseract reads an input Leptonica cannot identify as a list of image names, paths
+        // or URLs, and OCRs each (CVE-2026-149058). Named on stdin, the document's bytes reach
+        // only the image reader. A tiff named that way yields only its first page, so it is
+        // given directly; see TesseractInput for why that holds.
         boolean nameOnStdin = defaultConfig.isInputNameOnStdin() && !TesseractInput.TIFF.equals(format);
         try (IsolatedInput isolated = IsolatedInput.of(input.toPath(), parseContext)) {
             runTesseract(isolated.getPath(), nameOnStdin, output, config, parseContext);
@@ -496,7 +502,7 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
      * @param image       the image, alone in its directory
      * @param nameOnStdin whether tesseract reads the image's name from stdin, or as an argument
      */
-    private void runTesseract(Path image, boolean nameOnStdin, File output, TesseractOCRConfig config,
+    void runTesseract(Path image, boolean nameOnStdin, File output, TesseractOCRConfig config,
                               ParseContext parseContext)
             throws IOException, TikaException {
         // relative to the working directory
@@ -508,7 +514,8 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
         setEnv(pb);
-        // runs in the image's directory, which holds nothing else
+        // runs in the image's directory, which holds nothing else: a relative name read
+        // from a list resolves to nothing
         pb.directory(image.getParent().toFile());
 
         Process process = null;
@@ -518,7 +525,12 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         try {
             process = pb.start();
             id = register(process);
-            runOCRProcess(process, stdin, parseContext, requestedMillis, timeoutMillis);
+            String err = runOCRProcess(process, stdin, nameOnStdin ? name : null, parseContext,
+                    requestedMillis, timeoutMillis);
+            // with a page number, tesseract exits 0 on a tiff it could not open
+            if (!nameOnStdin && err.contains("Error in ") && isEmpty(output)) {
+                throw new TikaException("TesseractOCRParser could not read the image: " + err);
+            }
             ParseTimeout.checkpoint(parseContext);
         } finally {
             if (process != null) {
@@ -530,12 +542,28 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         }
     }
 
+    // tesseract adds the output type to the name
+    private static boolean isEmpty(File output) {
+        File[] written = output.getParentFile().listFiles(
+                (dir, n) -> n.startsWith(output.getName() + "."));
+        if (written == null) {
+            return true;
+        }
+        for (File f : written) {
+            if (f.length() > 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     List<String> command(String input, boolean nameOnStdin, File output,
                          TesseractOCRConfig config) {
         List<String> cmd = new ArrayList<>(
                 Arrays.asList(tesseractCommand(), input,
                         output.getAbsolutePath(), "--psm", config.getPageSegMode()));
-        // a page number would not apply to a name read from stdin
+        // stream_filelist: stdin is a list of names. The page number is an index into that
+        // list, so an operator's value would skip the one entry; -1 reads them all.
         List<String> stdinOptions = nameOnStdin ?
                 Arrays.asList("-c", "stream_filelist=1", "-c", "tessedit_page_number=-1") :
                 Collections.emptyList();
@@ -578,8 +606,14 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         return Paths.get(dir).toAbsolutePath() + File.separator;
     }
 
-    private void runOCRProcess(Process process, byte[] stdin, ParseContext parseContext,
-                               long requestedMillis, long timeoutMillis) throws IOException, TikaException {
+    /**
+     * @param listName the one name tesseract may report opening from a list, or null if it
+     *                 was given no list
+     * @return what the process wrote to stderr
+     */
+    private String runOCRProcess(Process process, byte[] stdin, String listName,
+                                 ParseContext parseContext, long requestedMillis, long timeoutMillis)
+            throws IOException, TikaException {
         try (OutputStream os = process.getOutputStream()) {
             if (stdin != null) {
                 os.write(stdin);
@@ -618,12 +652,19 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         if (outThread.isAlive() || errThread.isAlive()) {
             throw new TikaException("TesseractOCRParser could not read the process output");
         }
+        // before the exit value: whatever it opened, none of its output is handed back
+        Matcher listed = LIST_PAGE.matcher(errBuilder);
+        while (listed.find()) {
+            if (!listed.group(1).equals(listName)) {
+                throw new TikaException(NOT_READ_AS_IMAGE);
+            }
+        }
         if (exitValue > 0) {
             throw new TikaException(
                     "TesseractOCRParser bad exit value " + exitValue + " err msg: " +
                             errBuilder.toString());
         }
-
+        return errBuilder.toString();
     }
 
     /**
