@@ -10,6 +10,14 @@ Release 4.4.0 - ???
      overlapChars is still sized in characters; overlapChars is deprecated, and is an
      error together with maxChunkWords (TIKA-5105).
 
+   * markdown-chunker no longer cuts at a heading or a blank line inside a fenced code
+     block, and a fenced code block, code span or math span too long for one chunk is
+     closed at the end of each chunk and opened again in the next. The text of such a
+     chunk has a fence or backticks that the document does not have at that place, so it
+     is no longer the text of its offsets alone. A TextChunker gives a chunk's text with
+     its range through the new pieces(String), which the embed task now uses; spans(String)
+     is unchanged (TIKA-5113).
+
   EXTRACTION AND FORMATS
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
