@@ -32,6 +32,11 @@ Release 4.4.0 - ???
      that ends with one no longer fails the parse with "This paragraph is not the first
      one in the table", and the footer's text no longer appears in the header
      (TIKA-3709, TIKA-1733).
+
+   * On a Java runtime without the jdk.charsets module, decoding text of any charset,
+     UTF-8 included, no longer fails with an ExceptionInInitializerError naming
+     Big5-HKSCS, as it did in 4.3.0. Charset detection still needs that module: without it
+     the default detector does not load, and the warning now names jdk.charsets (TIKA-5109).
      
   SERVER, PIPES AND OPERATIONS
 
