@@ -19,12 +19,14 @@ package org.apache.tika.pipes.core.extractor;
 import static org.apache.tika.sax.XHTMLContentHandler.XHTML;
 
 import java.io.File;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xml.sax.ContentHandler;
@@ -141,6 +143,7 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
     private void parseWithBytes(TikaInputStream tis, ContentHandler handler, Metadata metadata, ParseContext context)
             throws TikaException, IOException, SAXException {
 
+        failIfTooLongToStore(tis, metadata, context);
         //trigger spool to disk
         Path rawBytes = tis.getPath();
 
@@ -150,7 +153,7 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
             //translate the stream or not
             if (EMBEDDED_STREAM_TRANSLATOR.shouldTranslate(tis, metadata)) {
                 translated = Files.createTempFile("tika-tmp-", ".bin");
-                try (OutputStream os = tis.newTempOutputStream(translated)) {
+                try (OutputStream os = failPastWhatFits(tis.newTempOutputStream(translated), context)) {
                     EMBEDDED_STREAM_TRANSLATOR.translate(tis, metadata, os);
                 } finally {
                     // translate() drains to EOF; without this the parse below sees an empty stream
@@ -171,6 +174,62 @@ public class UnpackExtractor extends ParsingEmbeddedDocumentExtractor {
                 }
             }
         }
+    }
+
+    // an entry that cannot fit fails the file, so stop before spooling all of it
+    private void failIfTooLongToStore(TikaInputStream tis, Metadata metadata, ParseContext context)
+            throws IOException {
+        UnpackedByteCount byteCount = context.get(UnpackedByteCount.class);
+        long max = getMaxUnpackBytes(context);
+        // a selector decides after the parse; a translated entry is stored at another size
+        if (max == Long.MAX_VALUE || tis.hasFile() || tis.getPosition() != 0
+                || context.get(UnpackSelector.class) != null
+                || EMBEDDED_STREAM_TRANSLATOR.shouldTranslate(tis, metadata)) {
+            return;
+        }
+        long remaining = Math.max(0, max - byteCount.get());
+        tis.enableRewind();
+        if (IOUtils.skip(tis, remaining + 1) > remaining) {
+            LOGGER.warn("embedded file {} would pass maxUnpackBytes ({})",
+                    metadata.get(TikaCoreProperties.EMBEDDED_ID), max);
+            byteCount.markLimitReached();
+            throw unpackLimitReached(context);
+        }
+        tis.rewind();
+    }
+
+    // as failIfTooLongToStore, for the translated copy
+    private static OutputStream failPastWhatFits(OutputStream os, ParseContext context) {
+        UnpackedByteCount byteCount = context.get(UnpackedByteCount.class);
+        long max = getMaxUnpackBytes(context);
+        if (max == Long.MAX_VALUE || context.get(UnpackSelector.class) != null) {
+            return os;
+        }
+        long remaining = Math.max(0, max - byteCount.get());
+        return new FilterOutputStream(os) {
+            private long written;
+
+            @Override
+            public void write(int b) throws IOException {
+                count(1);
+                out.write(b);
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                count(len);
+                out.write(b, off, len);
+            }
+
+            private void count(int n) {
+                written += n;
+                if (written > remaining) {
+                    LOGGER.warn("translated embedded file would pass maxUnpackBytes ({})", max);
+                    byteCount.markLimitReached();
+                    throw unpackLimitReached(context);
+                }
+            }
+        };
     }
 
     private void parse(TikaInputStream tis, ContentHandler handler, Metadata metadata, ParseContext context)

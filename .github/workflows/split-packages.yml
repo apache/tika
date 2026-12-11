@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   check-split-packages:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
