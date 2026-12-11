@@ -1399,6 +1399,17 @@ public class ToMarkdownContentHandlerTest {
     }
 
     @Test
+    public void testCellBreakComesBeforeInlineCodeImageAndSup() throws Exception {
+        String result = renderNoThrow("break before inline", h -> script(h,
+                "table", "tr", "td", "#H1", "/td", "td", "#H2", "/td", "td", "#H3", "/td", "/tr",
+                "tr", "td", "p", "#one", "/p", "code", "#two", "/code", "#tail", "/td",
+                "td", "p", "#a", "/p", "img src=i.png", "/img", "/td",
+                "td", "p", "#x", "/p", "sup", "#2", "/sup", "/td", "/tr",
+                "/table"));
+        assertContains("|one<br>`two`tail|a<br>![](i.png)|x<br><sup>2</sup>|", result);
+    }
+
+    @Test
     public void testNestedTableInMergedCellTableKeptInHtml() throws Exception {
         String result = renderNoThrow("nested in spans", h -> script(h,
                 "table", "tr", "td colspan=2", "table", "tr", "td", "#inner", "/td", "/tr",

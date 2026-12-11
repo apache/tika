@@ -26,8 +26,14 @@ Release 4.4.0 - ???
      and Keynote slides get the same classes (TIKA-5108).
 
    * Tesseract output for a multi-page image (a multi-page TIFF) wraps each page in
-     <div class="page">, in text and hOCR output, unless a pageSeparator is
-     configured (TIKA-5108).
+     <div class="page">, in text and hOCR output. Text output with a pageSeparator
+     configured is unchanged (TIKA-5108).
+
+   * An embedded document parsed without its file name heading (a mail or PST
+     attachment, an earlier version of a PDF, a PDF inline image) is now wrapped in
+     <div class="package-entry"> when it writes content, so its pages are not
+     numbered as the container's. These documents now count toward the deprecated
+     maxPackageEntryDepth (20 levels of nesting) (TIKA-5108).
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).

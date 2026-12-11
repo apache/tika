@@ -515,7 +515,6 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             // Stray text inside a list/table wrapper — not a valid inline position; drop.
             return;
         }
-        breakPendingInCell();
         ensureInlineContainer();
         if (atLineStart()) {
             // insignificant in Markdown, and the renderer would escape it as &#32;
@@ -689,7 +688,6 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     }
 
     private void openInline(Node node) {
-        breakPendingInCell();
         ensureInlineContainer();
         if (flattenAtCap()) {
             return;
@@ -789,6 +787,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
      * inline content directly, open an implicit {@link Paragraph} to hold it.
      */
     private void ensureInlineContainer() {
+        breakPendingInCell();
         Node top = stack.peek();
         if (canHostBlocks(top)) {
             Paragraph p = new Paragraph();

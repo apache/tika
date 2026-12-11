@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -166,11 +165,11 @@ public class RFC822ParserTest extends TikaTest {
             verify(handler).startElement(eq(XHTMLContentHandler.XHTML), eq("p"), eq("p"),
                     any(Attributes.class));
             verify(handler).endElement(XHTMLContentHandler.XHTML, "p", "p");
-            //no multi-part body parts
-            verify(handler, never())
+            //no multi-part body parts: the one div is the body's package-entry
+            verify(handler)
                     .startElement(eq(XHTMLContentHandler.XHTML), eq("div"), eq("div"),
                             any(Attributes.class));
-            verify(handler, never()).endElement(XHTMLContentHandler.XHTML, "div", "div");
+            verify(handler).endElement(XHTMLContentHandler.XHTML, "div", "div");
             verify(handler).endDocument();
             //note no leading spaces, and no quotes
             assertEquals("Julien Nioche (JIRA) <jira@apache.org>",
@@ -399,6 +398,13 @@ public class RFC822ParserTest extends TikaTest {
      * TIKA-1222 When requested, ensure that the various attachments of
      * the mail come through properly as embedded resources
      */
+    @Test
+    public void testAttachmentIsWrappedInPackageEntry() throws Exception {
+        // the div tells a handler the attachment's pages are not the message's
+        String xml = getXML("testEmailWithPNGAtt.eml").xml;
+        assertContains("<div class=\"package-entry\"", xml);
+    }
+
     @Test
     public void testGetAttachmentsAsEmbeddedResources() throws Exception {
         TrackingHandler tracker = new TrackingHandler();
