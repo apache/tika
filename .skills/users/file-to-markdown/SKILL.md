@@ -109,8 +109,13 @@ are thin launchers that need the `lib/` directory sitting next to them, and
 fail with `NoClassDefFoundError` on their own. If a jar you've been pointed
 at already works, it's inside a proper distribution — leave it where it is.
 
-Both surfaces are driven by the same parsing engine — output is identical
-either way for the same handler/format choice.
+Both surfaces are driven by the same parsing engine, with one difference.
+Single-file tika-app (no `--config`) turns on extras that tika-server and
+tika-app batch mode leave off: PDF incremental updates (each earlier
+revision as its own entry, mostly repeating the text), PDF inline images (a
+placeholder link per image in the markdown) and actions, OOXML deleted
+content, and macros. For clean markdown from tika-app, pass a config with
+only `{"parsers": [{"default-parser": {}}]}` via `--config=<file>`.
 
 ## The core operation: parse one file with `rmeta`
 
