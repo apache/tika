@@ -20,10 +20,17 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.commonmark.ext.gfm.strikethrough.Strikethrough;
 import org.commonmark.ext.gfm.tables.TableCell;
+import org.commonmark.node.Emphasis;
+import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
+import org.commonmark.node.HtmlInline;
+import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.Node;
+import org.commonmark.node.SoftLineBreak;
+import org.commonmark.node.StrongEmphasis;
 import org.commonmark.node.Text;
 import org.commonmark.renderer.NodeRenderer;
 import org.commonmark.renderer.markdown.MarkdownNodeRendererContext;
@@ -148,6 +155,14 @@ class FastMarkdownTextRenderer implements NodeRenderer {
                     }
                     break;
                 }
+                case ':': {
+                    // not a table delimiter row
+                    if (literal.length() > 1 && literal.charAt(1) == '-') {
+                        writer.raw("&#58;");
+                        literal = literal.substring(1);
+                    }
+                    break;
+                }
                 case '\t': {
                     writer.raw("&#9;");
                     literal = literal.substring(1);
@@ -163,20 +178,89 @@ class FastMarkdownTextRenderer implements NodeRenderer {
             }
         }
 
+        if (literal.startsWith("^") && text.getPrevious() == null
+                && (text.getParent() instanceof Link || text.getParent() instanceof Image)) {
+            // not a footnote reference
+            writer.raw("&#94;");
+            literal = literal.substring(1);
+        }
+
         boolean inHeading = text.getParent() instanceof Heading;
         boolean bangBeforeLink = literal.endsWith("!") && text.getNext() instanceof Link;
         String body = bangBeforeLink ? literal.substring(0, literal.length() - 1) : literal;
 
-        if (inTableCell(text)) {
-            // stock path: the writer carries a raw-escape here, so hand-emitted
-            // escapes would be double-escaped by raw()
-            writer.text(body, inHeading ? headingEscapeMatcher : textEscapeMatcher);
-        } else {
-            writeSpanned(writer, body, inHeading ? headingEscape : textEscape);
+        boolean inCell = inTableCell(text);
+        int from = 0;
+        int autolinkFrom = runsIntoMarkup(text, body) ? lastTokenStart(body) : body.length();
+        for (int i = 0; i < body.length(); i++) {
+            String entity = null;
+            char c = body.charAt(i);
+            if (c == '<') {
+                // written as an entity
+                if (i + 1 == body.length() || startsTag(body.charAt(i + 1))) {
+                    entity = "&lt;";
+                }
+            } else if (i >= autolinkFrom) {
+                // keep www. and :// from autolinking into the markup that follows
+                if (c == '.' && i >= 3 && body.regionMatches(true, i - 3, "www", 0, 3)) {
+                    entity = "&#46;";
+                } else if (c == ':' && body.startsWith("://", i)) {
+                    entity = "&#58;";
+                }
+            }
+            if (entity != null) {
+                write(writer, body.substring(from, i), inCell, inHeading);
+                writer.raw(entity);
+                from = i + 1;
+            }
         }
+        write(writer, from == 0 ? body : body.substring(from), inCell, inHeading);
         if (bangBeforeLink) {
             writer.raw("\\!");
         }
+    }
+
+    private void write(MarkdownWriter writer, String s, boolean inCell, boolean inHeading) {
+        if (inCell) {
+            // stock path: the writer carries a raw-escape here, so hand-emitted
+            // escapes would be double-escaped by raw()
+            writer.text(s, inHeading ? headingEscapeMatcher : textEscapeMatcher);
+        } else {
+            writeSpanned(writer, s, inHeading ? headingEscape : textEscape);
+        }
+    }
+
+    private static boolean startsTag(char c) {
+        return c == '/' || c == '!' || c == '?' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    /** Whether markup, not text or a line end, is written right after this text. */
+    private static boolean runsIntoMarkup(Text text, String body) {
+        if (body.isEmpty() || endsAutolink(body.charAt(body.length() - 1))) {
+            return false;
+        }
+        Node next = text.getNext();
+        if (next == null) {
+            Node parent = text.getParent();
+            return parent instanceof Emphasis || parent instanceof StrongEmphasis
+                    || parent instanceof Link || parent instanceof Strikethrough;
+        }
+        // < ends an autolink
+        return !(next instanceof Text || next instanceof HardLineBreak
+                || next instanceof SoftLineBreak || next instanceof HtmlInline);
+    }
+
+    private static int lastTokenStart(String s) {
+        int i = s.length();
+        while (i > 0 && !endsAutolink(s.charAt(i - 1))) {
+            i--;
+        }
+        return i;
+    }
+
+    // whitespace that ends an autolink
+    private static boolean endsAutolink(char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
     }
 
     private static boolean inTableCell(Node node) {

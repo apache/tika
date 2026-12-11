@@ -337,6 +337,14 @@ binding replaces them.
 line, the end of a table row, the end of a sentence, a line break, whitespace, and last
 between two characters (not between a letter and its combining marks).
 
+A heading or a blank line inside a fenced code block is code, not a boundary. Each chunk is
+Markdown that stands on its own: a fenced code block, a code span or a math span too long for
+one chunk is cut, each piece is closed where it is cut, and the next piece opens it again (a
+fenced block with its language). The text of such a chunk has a fence or backticks that the
+document does not have at that place; its `text` locator still gives the range of the document
+it was cut from, so the chunk's text can be longer than that range. The added markup counts
+towards the chunk's size.
+
 `maxChunkWords`:: The size of a chunk in words; the overlap counts towards it. Scripts written
   without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese) are counted by
   the letter with no dictionary, at about 1.5 Han letters, 2 kana or 3 Thai letters to a word:

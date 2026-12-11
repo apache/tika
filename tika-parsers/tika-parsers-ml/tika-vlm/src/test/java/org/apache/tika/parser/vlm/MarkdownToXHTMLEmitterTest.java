@@ -412,8 +412,8 @@ public class MarkdownToXHTMLEmitterTest {
         out.endDocument();
         String written = out.toString();
         assertContains("norm $`\\|\\cdot\\|`$ with $`u_0 \\in \\mathcal{H}`$", written);
-        // GFM unescapes \| in a cell before the code span, so a renderer sees \|x\|
-        assertContains("|$`\\\\|x\\\\|`$|2|", written);
+        // in a cell the TeX is written without a pipe
+        assertContains("|$`\\Vert x\\Vert `$|2|", written);
     }
 
     @Test

@@ -15,22 +15,27 @@
 # limitations under the License.
 #
 
-# Lets a scheduled workflow skip a night on which main did not move. A run started
-# by hand always goes ahead.
+# Lets a scheduled workflow skip a night on which main (or the branch passed as
+# `ref`) did not move. A run started by hand always goes ahead.
 name: main changed
 
 on:
   workflow_call:
+    inputs:
+      ref:
+        description: "Branch to check; empty means the branch the workflow runs on"
+        type: string
+        default: ''
     outputs:
       changed:
-        description: "'true' if main has a commit outside docs/ in the last day, or the run was started by hand"
+        description: "'true' if the checked branch has a commit outside docs/, CHANGES.txt, top-level Markdown, READMEs, .skills/ and llms.txt in the last day, or the run was started by hand"
         value: ${{ jobs.check.outputs.changed }}
 
 jobs:
   check:
     # forks: by hand only
     if: github.event_name != 'schedule' || github.repository == 'apache/tika'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
       changed: ${{ steps.check.outputs.changed }}
@@ -38,13 +43,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 200
+          ref: ${{ inputs.ref }}
       - id: check
         # 26 hours, not 24: scheduled runs start late under load.
         run: |
           if [ "${{ github.event_name }}" != "schedule" ] ||
-              [ -n "$(git log -1 --since='26 hours ago' --format=%h -- . ':(exclude)docs')" ]; then
+              [ -n "$(git log -1 --since='26 hours ago' --format=%h -- . ':(exclude)docs' \
+                  ':(exclude)CHANGES.txt' ':(exclude,glob)*.md' ':(exclude,glob)**/README.md' ':(exclude).skills' ':(exclude)llms.txt')" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::no commit outside docs/ in the last day; skipping"
+            echo "::notice::no build-relevant commit in the last day; skipping"
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
