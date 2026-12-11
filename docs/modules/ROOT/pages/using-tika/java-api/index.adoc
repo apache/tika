@@ -157,7 +157,9 @@ The content handler controls the output format:
 
 |`ToMarkdownContentHandler`
 |Markdown, preserving headings, lists, tables, code blocks, emphasis and links. Tables are
-GFM pipe tables, or HTML tables when they have merged cells.
+GFM pipe tables, or HTML tables when they have merged cells, a nested table, or a list,
+heading, blockquote or code block in a cell. Paragraphs in a pipe-table cell are separated
+by `<br>`. `setTableMode(TableMode.PIPE)` always writes pipe tables.
 
 |`ParsingReader`
 |Extracted text as a character stream, filled by a background thread.

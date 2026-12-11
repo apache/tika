@@ -36,6 +36,13 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * Markdown output writes a table as an HTML table when it holds a nested table, or a
+     list, heading, blockquote or code block in a cell; these were flattened into the cell
+     or written outside the table. A paragraph in a cell no longer moves the cell's text
+     out of the pipe table; paragraphs in a cell are separated by <br>. "markdownTables":
+     "PIPE" on basic-content-handler-factory always writes pipe tables, merged cells
+     included (TIKA-5107).
+
    * Markdown output: the content of <head>, such as the title, is no longer written.
      Link and image destinations that hold spaces or parentheses are percent-encoded,
      not wrapped in <>, so a picture reference reads
