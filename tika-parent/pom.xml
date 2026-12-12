@@ -338,8 +338,8 @@
     <forbiddenapis.module.signaturesFile>${tika.parent.dir}/forbidden-apis-none.txt</forbiddenapis.module.signaturesFile>
     <!-- dependency versions -->
     <!-- change threetenbp exclusion version -->
-    <google.cloud.version>2.79.0</google.cloud.version>
-    <aws2.version>2.59.16</aws2.version>
+    <google.cloud.version>2.80.0</google.cloud.version>
+    <aws2.version>2.60.0</aws2.version>
     <!-- WARNING: when you upgrade asm make sure that you update the
         OpCode in the initializer in org.apache.tika.parser.asm.XHTMLClassVisitor
         See TIKA-2992.
@@ -404,8 +404,8 @@
     <jbig2.version>3.0.5</jbig2.version>
     <jcommander.version>1.82</jcommander.version>
     <jdom2.version>2.0.6.1</jdom2.version>
-    <jetty.http2.version>12.1.15</jetty.http2.version>
-    <jetty.version>12.1.15</jetty.version>
+    <jetty.http2.version>12.1.16</jetty.http2.version>
+    <jetty.version>12.1.16</jetty.version>
     <jhighlight.version>2.0.0</jhighlight.version>
     <jna.version>5.19.1</jna.version>
     <json.simple.version>1.1.1</json.simple.version>
@@ -463,9 +463,9 @@
     <!-- NOTE: sync tukaani version with commons-compress in tika-parent -->
     <tukaani.version>1.12</tukaani.version>
     <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
-    <uimafit.version>3.6.1</uimafit.version>
-    <uimaj.core.version>3.6.1</uimaj.core.version>
-    <uimaj.cpe.version>3.6.1</uimaj.cpe.version>
+    <uimafit.version>3.7.0</uimafit.version>
+    <uimaj.core.version>3.7.0</uimaj.core.version>
+    <uimaj.cpe.version>3.7.0</uimaj.cpe.version>
     <unit.api.version>2.2</unit.api.version>
     <vorbis.version>0.10</vorbis.version>
     <woodstox.core.version>7.3.0</woodstox.core.version>
@@ -495,7 +495,7 @@
       <dependency>
         <groupId>org.codehaus.plexus</groupId>
         <artifactId>plexus-classworlds</artifactId>
-        <version>2.12.1</version>
+        <version>2.12.2</version>
       </dependency>
       <!-- boms -->
       <dependency>
