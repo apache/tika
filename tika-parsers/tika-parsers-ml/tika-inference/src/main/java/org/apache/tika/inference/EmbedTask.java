@@ -178,8 +178,21 @@ public class EmbedTask implements InferenceTask {
             List<TextChunker.Piece> pieces = binding.getChunker() == null
                     ? List.of(new TextChunker.Piece(0, text.length(), text))
                     : binding.getChunker().pieces(text);
+            UnitMarkers markers = new UnitMarkers(text);
             for (TextChunker.Piece piece : pieces) {
-                Chunk chunk = new Chunk(piece.text(), piece.start(), piece.end());
+                // the engine gets the text without the page, slide and sheet markers
+                String own = piece.text();
+                // a piece cut out of code has a fence its range does not
+                String chunkText = own.length() == piece.end() - piece.start()
+                        ? markers.strip(piece.start(), piece.end())
+                        : new UnitMarkers(own).strip(0, own.length());
+                if (chunkText.isBlank() && chunkText.length() < own.length()) {
+                    continue;
+                }
+                Chunk chunk = new Chunk(chunkText, piece.start(), piece.end());
+                for (int page : markers.units(piece.start(), piece.end())) {
+                    chunk.getLocators().addPaginated(new PaginatedLocator(page));
+                }
                 chunk.setProducer(binding.getId());
                 chunk.setModality(Modality.TEXT);
                 owned.add(new Owned(chunk, unit.getDestination()));
