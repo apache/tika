@@ -18,8 +18,15 @@ package org.apache.tika.detect.apple;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.TikaTest;
 import org.apache.tika.io.TikaInputStream;
@@ -51,4 +58,27 @@ public class IWorkDetectorTest extends TikaTest {
         }
     }
 
+    @Test
+    public void testDetectIWork13WithoutBuildVersionHistory(@TempDir Path tmp) throws Exception {
+        // e.g. the templates bundled with the iWork apps
+        assertEquals(IWork13DocumentType.UNKNOWN13.getType(),
+                detect(tmp, "Index/Document.iwa", "Index/Metadata.iwa"));
+        assertEquals(IWork13DocumentType.KEYNOTE13.getType(),
+                detect(tmp, "Index/Document.iwa", "Index/Metadata.iwa", "Index/Slide-1.iwa"));
+    }
+
+    private static MediaType detect(Path tmp, String... entries) throws Exception {
+        Path file = Files.createTempFile(tmp, "iwork", ".zip");
+        try (OutputStream os = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(os)) {
+            for (String entry : entries) {
+                zip.putNextEntry(new ZipEntry(entry));
+                zip.write(new byte[16]);
+                zip.closeEntry();
+            }
+        }
+        try (TikaInputStream tis = TikaInputStream.get(file);
+                ZipFile zipFile = ZipFile.builder().setFile(file.toFile()).get()) {
+            return new IWorkDetector().detect(zipFile, tis);
+        }
+    }
 }

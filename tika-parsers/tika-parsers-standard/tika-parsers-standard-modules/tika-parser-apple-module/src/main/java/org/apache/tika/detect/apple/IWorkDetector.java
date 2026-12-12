@@ -36,7 +36,8 @@ public class IWorkDetector implements ZipContainerDetector {
 
 
     private static MediaType detectIWork13(ZipFile zip) {
-        if (zip.getEntry(IWork13PackageParser.IWORK13_COMMON_ENTRY) != null) {
+        if (zip.getEntry(IWork13PackageParser.IWORK13_COMMON_ENTRY) != null
+                || zip.getEntry(IWork13PackageParser.IWORK13_MAIN_ENTRY) != null) {
             return IWork13PackageParser.IWork13DocumentType.detect(zip);
         }
         return null;

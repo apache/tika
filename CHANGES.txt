@@ -96,6 +96,10 @@ Release 4.4.0 - ???
      UTF-8 included, no longer fails with an ExceptionInInitializerError naming
      Big5-HKSCS, as it did in 4.3.0. Charset detection still needs that module: without it
      the default detector does not load, and the warning now names jdk.charsets (TIKA-5109).
+
+   * An iWork 13 package (Pages, Keynote, Numbers) without
+     Metadata/BuildVersionHistory.plist, such as the templates bundled with the iWork apps,
+     is detected as an iWork document again, not as application/zip (TIKA-5117).
      
   SERVER, PIPES AND OPERATIONS
 
