@@ -218,7 +218,9 @@ public class RFC822ParserTest extends TikaTest {
         try {
             EXTRACT_ALL_ALTERNATIVES_PARSER.parse(tis, handler, metadata, context);
             verify(handler).startDocument();
-            int bodyExpectedTimes = 4, multipackExpectedTimes = 5;
+            // 4 email-entry divs, and a package-entry div for each of the 2 parts parsed
+            // as embedded documents
+            int bodyExpectedTimes = 6, multipackExpectedTimes = 5;
             // TIKA-1422. TesseractOCRParser interferes with the
             // number of times the handler is invoked But, different versions of Tesseract lead
             // to a different number of invocations. So, we
