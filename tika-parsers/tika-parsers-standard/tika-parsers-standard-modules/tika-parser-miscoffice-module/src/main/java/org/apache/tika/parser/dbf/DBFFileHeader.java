@@ -74,7 +74,8 @@ class DBFFileHeader {
         List<DBFColumnHeader> headers = new LinkedList<>();
         int bytesAccountedFor = 0;
         while (true) {
-            DBFColumnHeader colHeader = readCol(is);
+            DBFColumnHeader colHeader =
+                    readCol(is, header.numBytesInRecord - 1 - bytesAccountedFor);
             bytesAccountedFor += colHeader.fieldLength;
             numCols++;
             headers.add(colHeader);
@@ -96,7 +97,11 @@ class DBFFileHeader {
         return header;
     }
 
-    private static DBFColumnHeader readCol(InputStream is) throws IOException, TikaException {
+    /**
+     * @param bytesLeftInRecord bytes of the record not taken by the columns read so far
+     */
+    private static DBFColumnHeader readCol(InputStream is, int bytesLeftInRecord)
+            throws IOException, TikaException {
         byte[] fieldRecord = new byte[32];
         IOUtils.readFully(is, fieldRecord);
 
@@ -120,6 +125,15 @@ class DBFFileHeader {
                     ")");
         }
         col.decimalCount = fieldRecord[17] & 0xFF;
+        if (col.getColType() == DBFColumnHeader.ColType.C && col.decimalCount > 0) {
+            //FoxPro and Clipper store the length of a character column longer than
+            //255 bytes in two bytes: a character column has no decimal count
+            int longFieldLength = col.fieldLength | (col.decimalCount << 8);
+            if (longFieldLength <= bytesLeftInRecord) {
+                col.fieldLength = longFieldLength;
+                col.decimalCount = 0;
+            }
+        }
         return col;
     }
 

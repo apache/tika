@@ -79,6 +79,28 @@ public class DBFParserTest extends TikaTest {
     }
 
     @Test
+    public void testLongCharacterColumn() throws Exception {
+        //TIKA-5118: the length of the second column, 300 bytes, takes two bytes
+        String xml = getXML("testDBF_longCharColumn.dbf").xml;
+        assertContains("<th>NAME</th>", xml);
+        assertContains("<th>NOTE</th>", xml);
+        assertContains("<td>first</td>", xml);
+        assertContains("<td>note in a 300 byte column</td>", xml);
+        assertContains("<td>second</td>", xml);
+        assertContains("<td>another note</td>", xml);
+    }
+
+    @Test
+    public void testZeroAsRecordMark() throws Exception {
+        //TIKA-5118: the records start with a zero byte, not with a space
+        String xml = getXML("testDBF_zeroRecordMark.dbf").xml;
+        assertContains("<td>first</td>", xml);
+        assertContains("<td>short note</td>", xml);
+        assertContains("<td>second</td>", xml);
+        assertContains("<td>another note</td>", xml);
+    }
+
+    @Test
     public void testGB18030Encoded() throws Exception {
         XMLResult r = getXML("testDBF_gb18030.dbf");
         assertEquals(DBFReader.Version.FOXBASE_PLUS.getFullMimeString(),

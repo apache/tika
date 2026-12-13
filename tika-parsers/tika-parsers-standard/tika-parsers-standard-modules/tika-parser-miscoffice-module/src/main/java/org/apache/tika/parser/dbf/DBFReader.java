@@ -118,8 +118,8 @@ class DBFReader {
         DBFCell[] cells = row.cells;
         int isDeletedByte = is.read();
         boolean isDeleted = false;
-        if (isDeletedByte == 32) {
-            //all ok
+        if (isDeletedByte == 32 || isDeletedByte == 0) {
+            //all ok: some writers leave a zero where the space should be
         } else if (isDeletedByte == 42) { //asterisk
             isDeleted = true;
         } else if (isDeletedByte == 26) { //marker for end of dbf file
