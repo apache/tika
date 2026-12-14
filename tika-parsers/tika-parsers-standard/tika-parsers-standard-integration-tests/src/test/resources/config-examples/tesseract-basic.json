@@ -6,7 +6,7 @@
     "tesseract": {
       "tesseract-ocr-parser": {
         "language": "eng",
-        "timeoutMillis": 120000
+        "timeoutMillis": 180000
       }
     }
   },

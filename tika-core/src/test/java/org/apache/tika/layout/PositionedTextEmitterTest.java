@@ -26,6 +26,9 @@ import org.junit.jupiter.api.Test;
 import org.xml.sax.helpers.AttributesImpl;
 
 import org.apache.tika.layout.PositionedLine.Role;
+import org.apache.tika.metadata.Metadata;
+import org.apache.tika.parser.ParseContext;
+import org.apache.tika.sax.BodyContentHandler;
 import org.apache.tika.sax.ToTextContentHandler;
 import org.apache.tika.sax.ToXMLContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
@@ -66,6 +69,21 @@ public class PositionedTextEmitterTest {
         return handler.toString();
     }
 
+    // tesseract's own text output has a blank line between paragraphs
+    @Test
+    public void testPlainTextKeepsBlocksApart() throws Exception {
+        BodyContentHandler text = new BodyContentHandler();
+        XHTMLContentHandler xhtml = new XHTMLContentHandler(text, new Metadata(), new ParseContext());
+        xhtml.startDocument();
+        PositionedTextEmitter emitter = new PositionedTextEmitter(xhtml, false, "", false);
+        emitter.page(page(line(Role.HEADING, 1, "A", "title"),
+                line(Role.BODY, 1, "one", "two"), line(Role.BODY, 1, "three"),
+                line(Role.CAPTION, 1, "Fig", "1")));
+        emitter.page(page(line(Role.BODY, 1, "four")));
+        xhtml.endDocument();
+        assertEquals("A title\n\none two\nthree\n\nFig 1\nfour", text.toString().trim());
+    }
+
     @Test
     public void testRunsOfOneRoleAreOneElement() throws Exception {
         String xml = xml(false, null, false, page(
@@ -73,8 +91,8 @@ public class PositionedTextEmitterTest {
                 line(Role.BODY, 1, "one", "two"), line(Role.BODY, 1, "three"),
                 line(Role.CAPTION, 1, "Fig", "1"), line(Role.PULLOUT, 1, "aside"),
                 line(Role.BODY, 1, "four")));
-        assertTrue(xml.contains("<h1>A title\ncontinued</h1><p>one two\nthree</p>" +
-                "<p class=\"caption\">Fig 1</p><p class=\"pullout\">aside</p><p>four</p>"), xml);
+        assertTrue(xml.contains("<h1>A title\ncontinued</h1>\n<p>one two\nthree</p>\n" +
+                "<p class=\"caption\">Fig 1</p>\n<p class=\"pullout\">aside</p>\n<p>four</p>"), xml);
         assertTrue(!xml.contains("title=") && !xml.contains("span"), xml);
     }
 

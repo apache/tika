@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.File;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -40,7 +41,7 @@ import org.apache.tika.utils.XMLReaderUtils;
 public class TesseractLayoutOutputTest extends TikaTest {
 
     private static final String TXT = "Apache Tika\nOCR Testing\n";
-    private static final String FROM_TEXT = "<div class=\"ocr\">Apache Tika\nOCR Testing\n</div>";
+    private static final String FROM_TEXT = "<div class=\"ocr\"><p>Apache Tika\nOCR Testing</p>\n</div>";
 
     @TempDir
     Path tmp;
@@ -106,14 +107,26 @@ public class TesseractLayoutOutputTest extends TikaTest {
         assertNotContained(" id=", xml);
     }
 
+    // the words of the layout as tesseract's text output has them
+    private static String textOf(String hocr, String pageSeparator) throws Exception {
+        StringBuilder text = new StringBuilder();
+        HOCRReader.read(new StringReader(hocr), page -> {
+            page.blocks().forEach(b -> b.paragraphs().forEach(p -> p.lines().forEach(l -> {
+                l.words().forEach(w -> text.append(w.text()).append(' '));
+                text.append('\n');
+            })));
+            text.append(pageSeparator);
+        });
+        return text.toString();
+    }
+
     @Test
     public void testHeadings() throws Exception {
-        String xml = xml("", HOCRReaderTest.fixture("testJournalParser_p1.hocr"),
-                new TesseractOCRConfig(), new Metadata());
+        String hocr = HOCRReaderTest.fixture("testJournalParser_p1.hocr");
+        String xml = xml(textOf(hocr, "\f"), hocr, new TesseractOCRConfig(), new Metadata());
         assertContains("<h1>Scalability of Controlling Heterogenous Stress-\nEngineered MEMS", xml);
         assertContains("<p>", xml);
-        xml = xml("", HOCRReaderTest.fixture("testJournalParser_p1.hocr"), hocrOutput(),
-                new Metadata());
+        xml = xml(textOf(hocr, "\f"), hocr, hocrOutput(), new Metadata());
         assertNotContained("<h1", xml);
         assertContains("<span class=\"ocr_header\"", xml);
     }
@@ -122,18 +135,23 @@ public class TesseractLayoutOutputTest extends TikaTest {
     public void testPages() throws Exception {
         String hocr = HOCRReaderTest.fixture("testTIFF_multipage.hocr");
         Metadata metadata = new Metadata();
-        String xml = xml("", hocr, new TesseractOCRConfig(), metadata);
+        String xml = xml(textOf(hocr, "\f"), hocr, new TesseractOCRConfig(), metadata);
         assertEquals(2, xml.split("<div class=\"page\">", -1).length - 1, xml);
         assertEquals(2, metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT).length);
+        assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
 
-        xml = xml("", hocr, hocrOutput(), new Metadata());
+        xml = xml(textOf(hocr, "\f"), hocr, hocrOutput(), new Metadata());
         assertEquals(2, xml.split("<div class=\"page\"><div class=\"ocr_page\"", -1).length - 1, xml);
 
+        // older versions write the separator after the last page too
         TesseractOCRConfig separated = new TesseractOCRConfig();
         separated.setPageSeparator("PAGEBREAK");
-        xml = xml("", hocr, separated, new Metadata());
+        metadata = new Metadata();
+        xml = xml(textOf(hocr, "PAGEBREAK"), hocr, separated, metadata);
         assertNotContained("class=\"page\"", xml);
         assertEquals(1, xml.split("PAGEBREAK", -1).length - 1, xml);
+        assertContains("<p>", xml);
+        assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
     }
 
     @Test
@@ -148,6 +166,52 @@ public class TesseractLayoutOutputTest extends TikaTest {
             assertEquals("layout-unreadable", metadata.get(TikaCoreProperties.OCR_WARNINGS));
             assertNull(metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
         }
+    }
+
+    // on a page its layout pass calls empty, tesseract can still write words to the text
+    @Test
+    public void testLayoutDoesNotCostAWordOfTheText() throws Exception {
+        String hocr = HOCRReaderTest.fixture("testOCR.hocr");
+        String oneWordShort = hocr.replaceFirst("<span class='ocrx_word'[^>]*>Tika</span>", "");
+        assertNotContained("Tika", oneWordShort);
+        for (String layout : new String[]{oneWordShort, hocr.replace("ocrx_word", "other"),
+                hocr.replace(">OCR<", ">0CR<")}) {
+            Metadata metadata = new Metadata();
+            assertContains(FROM_TEXT, xml(TXT, layout, new TesseractOCRConfig(), metadata));
+            assertEquals("layout-incomplete", metadata.get(TikaCoreProperties.OCR_WARNINGS));
+        }
+        // word boxes were asked for: they are given, with the warning
+        Metadata metadata = new Metadata();
+        String xml = xml(TXT, oneWordShort, hocrOutput(), metadata);
+        assertContains("ocrx_word", xml);
+        assertNotContained("Tika", xml);
+        assertEquals("layout-incomplete", metadata.get(TikaCoreProperties.OCR_WARNINGS));
+
+        // a blank page is complete
+        metadata = new Metadata();
+        xml = xml("\n\f", hocr.replace("ocrx_word", "other"), new TesseractOCRConfig(), metadata);
+        assertContains("class=\"ocr\"", xml);
+        assertNotContained("Apache", xml);
+        assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
+    }
+
+    @Test
+    public void testTextAloneHasParagraphsAndPages() throws Exception {
+        String txt = "one\ntwo\n\nthree\n\n\n\fFour  spaced\n\f";
+        // the handler ends each block with a new line of its own
+        String xml = xml(txt, null, new TesseractOCRConfig(), new Metadata()).replaceAll("(</p>|</div>)\n", "$1");
+        assertContains("<div class=\"ocr\"><div class=\"page\"><p>one\ntwo</p>\n<p>three</p></div>" +
+                "<div class=\"page\"><p>Four  spaced</p></div></div>", xml);
+
+        TesseractOCRConfig separated = new TesseractOCRConfig();
+        separated.setPageSeparator("PAGEBREAK");
+        xml = xml("one\n\ntwo\nPAGEBREAK\nPAGEBREAKthree\nPAGEBREAK", null, separated, new Metadata())
+                .replaceAll("(</p>|</div>)\n", "$1");
+        assertContains("<div class=\"ocr\"><p>one</p>\n<p>two</p>PAGEBREAKPAGEBREAK<p>three</p></div>", xml);
+
+        // one page, no text
+        xml = xml("\n\f", null, new TesseractOCRConfig(), new Metadata());
+        assertContains("<div class=\"ocr\"></div>", xml.replace(" />", "></div>"));
     }
 
     @Test
@@ -168,7 +232,7 @@ public class TesseractLayoutOutputTest extends TikaTest {
         config.setPreserveInterwordSpacing(true);
         Metadata metadata = new Metadata();
         String xml = xml("Apache      Tika\n", HOCRReaderTest.fixture("testOCR.hocr"), config, metadata);
-        assertContains("<div class=\"ocr\">Apache      Tika\n</div>", xml);
+        assertContains("<div class=\"ocr\"><p>Apache      Tika</p>\n</div>", xml);
         assertEquals("4", metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
     }
 }

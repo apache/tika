@@ -34,6 +34,10 @@ Release 4.4.0 - ???
      turns any of them back on. Single-file tika-app, the GUI, and -z/-Z unpacking of
      a single file without a config keep them (TIKA-5114).
 
+   * Tesseract OCR: the default timeoutMillis for one tesseract call is 180000 (was
+     120000). Tesseract now also writes the layout of each page, which takes longer on
+     pages with very many words (TIKA-5120).
+
   EXTRACTION AND FORMATS
 
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it

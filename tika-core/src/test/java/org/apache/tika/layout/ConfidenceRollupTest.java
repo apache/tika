@@ -57,6 +57,15 @@ public class ConfidenceRollupTest {
     }
 
     @Test
+    public void testWordsWithoutTextAreNotCounted() {
+        ConfidenceRollup rollup = ConfidenceRollup.of(page("", 0.1f), 0.5f);
+        assertEquals(0, rollup.wordCount());
+        rollup = ConfidenceRollup.of(page("", 0.1f, "b", 0.8f), 0.5f);
+        assertEquals(1, rollup.wordCount());
+        assertEquals(0.8f, rollup.mean(), 0.0001f);
+    }
+
+    @Test
     public void testCutoffIsExclusive() {
         ConfidenceRollup rollup = ConfidenceRollup.of(page("a", 0.5f, "b", 0.49f), 0.5f);
         assertEquals(0.5f, rollup.lowRatio(), 0.0001f);

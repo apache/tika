@@ -386,7 +386,7 @@ seconds-vs-milliseconds mistake, but the parse proceeds with the tiny budget.
 The configs that changed unit as well as name (old default -> new default):
 
 * `tesseract-ocr-parser` (`TesseractOCRConfig`): `timeoutSeconds` (120) ->
-  `timeoutMillis` (120000)
+  `timeoutMillis` (120000; the default is 180000 from 4.4.0)
 * `tess4j-parser` (`Tess4JConfig`): `timeoutSeconds` (120) -> `timeoutMillis` (120000) --
   see xref:configuration/parsers/tess4j-parser.adoc[Tess4J OCR Configuration]
 * Strings parser (`StringsConfig`): `timeoutSeconds` (120) -> `timeoutMillis` (120000)

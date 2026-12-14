@@ -40,6 +40,7 @@ public final class PositionedTextEmitter {
     private final String pageSeparator;
     private final boolean wordDetail;
     private int pages;
+    private int elements;
 
     /**
      * @param markPages     whether each page gets a {@code div class="page"}
@@ -60,6 +61,7 @@ public final class PositionedTextEmitter {
         if (markPages) {
             start("div", "page", null);
         }
+        elements = 0;
         if (wordDetail) {
             BoundingBox box = Float.isNaN(page.width()) || Float.isNaN(page.height()) ? null :
                     new BoundingBox(0, 0, page.width(), page.height());
@@ -96,6 +98,10 @@ public final class PositionedTextEmitter {
             Role role = lines.get(i).role();
             String element = role == Role.HEADING ? "h1" : "p";
             String clazz = role == Role.CAPTION ? "caption" : role == Role.PULLOUT ? "pullout" : null;
+            // as plain text, a blank line between blocks sets them apart from their own lines
+            if (elements++ > 0) {
+                characters("\n");
+            }
             start(element, clazz, null);
             boolean first = true;
             for (; i < lines.size() && lines.get(i).role() == role; i++) {

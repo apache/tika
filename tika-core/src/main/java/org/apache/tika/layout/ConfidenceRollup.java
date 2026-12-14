@@ -19,7 +19,7 @@ package org.apache.tika.layout;
 /**
  * A page's word confidences in three numbers.
  *
- * @param wordCount words that carry a confidence
+ * @param wordCount words that have text and carry a confidence
  * @param mean      weighted by word length; NaN with no such word
  * @param lowRatio  share of those words under the cutoff; NaN with no such word
  */
@@ -35,7 +35,7 @@ public record ConfidenceRollup(int wordCount, float mean, float lowRatio) {
                 for (PositionedLine line : paragraph.lines()) {
                     for (PositionedWord word : line.words()) {
                         float confidence = word.confidence();
-                        if (Float.isNaN(confidence)) {
+                        if (Float.isNaN(confidence) || word.text().isEmpty()) {
                             continue;
                         }
                         words++;

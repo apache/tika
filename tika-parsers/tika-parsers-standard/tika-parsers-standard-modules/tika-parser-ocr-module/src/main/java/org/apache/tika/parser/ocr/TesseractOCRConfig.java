@@ -84,7 +84,7 @@ public class TesseractOCRConfig implements Serializable {
     // runtime switch to turn off OCR
     private boolean skipOcr = false;
     // Maximum time (seconds) to wait for the ocring process termination
-    private long timeoutMillis = 120_000;
+    private long timeoutMillis = 180_000;
     // See addOtherTesseractConfig.
     private HashMap<String, String> otherTesseractConfig = new HashMap<>();
     private InlineImageText inlineImageText = InlineImageText.PARENT;
@@ -280,7 +280,7 @@ public class TesseractOCRConfig implements Serializable {
 
     /**
      * Set maximum time (millis) to wait for the ocring process to terminate.
-     * Default value is 120000ms.
+     * Default value is 180000ms.
      */
     public void setTimeoutMillis(long timeoutMillis) {
         this.timeoutMillis = timeoutMillis;

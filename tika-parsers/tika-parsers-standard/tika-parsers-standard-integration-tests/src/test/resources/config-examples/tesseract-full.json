@@ -58,7 +58,7 @@
         // Directory with the tesseract binary (empty = on PATH).
         "tesseractPath": "",
         // Max seconds to wait for the OCR process.
-        "timeoutMillis": 120000
+        "timeoutMillis": 180000
       }
     }
   ]

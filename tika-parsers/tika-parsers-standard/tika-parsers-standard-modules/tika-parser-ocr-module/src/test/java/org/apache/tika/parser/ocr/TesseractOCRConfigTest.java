@@ -40,7 +40,7 @@ public class TesseractOCRConfigTest extends TikaTest {
         assertEquals("1", config.getPageSegMode(), "Invalid default pageSegMode value");
         assertEquals(0, config.getMinFileSizeToOcr(), "Invalid default minFileSizeToOcr value");
         assertEquals(Integer.MAX_VALUE, config.getMaxFileSizeToOcr(), "Invalid default maxFileSizeToOcr value");
-        assertEquals(120_000, config.getTimeoutMillis(), "Invalid default timeout value");
+        assertEquals(180_000, config.getTimeoutMillis(), "Invalid default timeout value");
         assertEquals(300, config.getDensity(), "Invalid default density value");
         assertEquals(4, config.getDepth(), "Invalid default depth value");
         assertEquals("gray", config.getColorspace(), "Invalid default colorpsace value");
