@@ -304,7 +304,7 @@ public class PDFParserTest extends TikaTest {
             // Tesseract may see the t in haystack as a ! some times...
             //or it might see dehayslack...
             //TODO: figure out how to make this test less hacky
-            String div = "<div class=\"ocr\">";
+            String div = "<div class=\"ocr\"><p>";
             if (xmlResult.xml.contains(div + "pdf_hays!ack")) {
             } else if (xmlResult.xml.contains(div + "pdf_haystack")) {
             } else if (xmlResult.xml.contains(div + "dehayslack")) {
@@ -312,7 +312,7 @@ public class PDFParserTest extends TikaTest {
                 fail("couldn't find acceptable variants of haystack");
             }
         } else {
-            assertNotContained("<div class=\"ocr\">pdf_haystack", xmlResult.xml);
+            assertNotContained("<div class=\"ocr\"><p>pdf_haystack", xmlResult.xml);
         }
         assertEquals(4, getRecursiveMetadata("testPDFEmbeddingAndEmbedded.docx", context).size());
     }
@@ -420,6 +420,12 @@ public class PDFParserTest extends TikaTest {
         context.set(PDFParserConfig.class, config);
         XMLResult xmlResult = getXML("testOCR.pdf", context);
         assertContains("Happy New Year", xmlResult.xml);
+        assertContains("<div class=\"ocr\"><p>", xmlResult.xml);
+        // a value for the one page
+        assertEquals(1, xmlResult.metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT).length);
+        assertEquals(1, xmlResult.metadata.getValues(TikaCoreProperties.OCR_MEAN_CONFIDENCE).length);
+        assertEquals(1,
+                xmlResult.metadata.getValues(TikaCoreProperties.OCR_LOW_CONFIDENCE_RATIO).length);
 
         config.pages().setText(TextPolicy.EXTRACT);
         String txt = getText("testOCR.pdf", new Metadata(), context);

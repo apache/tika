@@ -46,6 +46,7 @@ import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
@@ -134,13 +135,26 @@ public class TesseractOCRParserTest extends TikaTest {
     }
 
     @Test
+    public void testDefaultOutput() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        XMLResult r = getXML("testOCR.jpg", getMetadata(MediaType.image("jpeg")));
+        assertContains("<div class=\"ocr\"><p>Apache Tika", r.xml);
+        assertEquals("4", r.metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
+        assertNotNull(r.metadata.get(TikaCoreProperties.OCR_MEAN_CONFIDENCE));
+        assertNotNull(r.metadata.get(TesseractOCRParser.OCR_SYSTEM));
+        // the DTD tesseract's hOCR names is not a reference the image makes
+        assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE_COUNT));
+        assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE));
+    }
+
+    @Test
     public void testOutputTypeIsLastArgument() throws Exception {
         TesseractOCRConfig config = new TesseractOCRConfig();
         config.addOtherTesseractConfig("tessedit_page_number", "1");
         for (boolean nameOnStdin : new boolean[]{true, false}) {
             List<String> cmd = new TesseractOCRParser().command("input", nameOnStdin,
                     new File("out"), config);
-            assertEquals("txt", cmd.get(cmd.size() - 1));
+            assertEquals(List.of("txt", "hocr"), cmd.subList(cmd.size() - 2, cmd.size()));
             assertEquals(nameOnStdin, cmd.contains("stream_filelist=1"));
             if (nameOnStdin) {
                 assertTrue(cmd.indexOf("tessedit_page_number=-1") >

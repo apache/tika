@@ -162,6 +162,27 @@ public interface TikaCoreProperties {
     Property OCR_WARNINGS = Property.reservedInternalTextBag(TIKA_META_PREFIX + "ocr-warnings");
 
     /**
+     * Words a text recognizer returned with a confidence, one value per recognized page.
+     */
+    Property OCR_WORD_COUNT =
+            Property.reservedInternalIntegerSequence(TIKA_META_PREFIX + "ocr-word-count");
+
+    /**
+     * A text recognizer's own certainty in its words, 0 to 1, weighted by word length; one
+     * value per recognized page that has such words. Not accuracy, and not comparable
+     * between recognizers.
+     */
+    Property OCR_MEAN_CONFIDENCE =
+            Property.reservedInternalRealSequence(TIKA_META_PREFIX + "ocr-mean-confidence");
+
+    /**
+     * The share of a page's words whose confidence is under 0.5, per recognized page that
+     * has words with a confidence.
+     */
+    Property OCR_LOW_CONFIDENCE_RATIO =
+            Property.reservedInternalRealSequence(TIKA_META_PREFIX + "ocr-low-confidence-ratio");
+
+    /**
      * The inference inputs a parser released for this document (TEXT, PAGES, ...), written
      * only when they differ from the default of its text. The TEXT stage skips a document
      * whose list lacks TEXT, so a PDF released as pages is not embedded twice.

@@ -378,6 +378,11 @@ public final class Property implements Comparable<Property> {
         return new Property(name, true, PropertyType.SEQ, ValueType.INTEGER);
     }
 
+    static Property reservedInternalRealSequence(String name) {
+        requireReserved(name);
+        return new Property(name, true, PropertyType.SEQ, ValueType.REAL);
+    }
+
     static Property reservedInternalRational(String name) {
         requireReserved(name);
         return new Property(name, true, ValueType.RATIONAL);

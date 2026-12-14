@@ -112,6 +112,7 @@ import org.apache.tika.metadata.Font;
 import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.PDF;
+import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.Rendering;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.TikaPagedText;
@@ -158,6 +159,8 @@ class AbstractPDF2XHTML extends PDFTextStripper {
     //These can be unbounded.  We need to limit the number we store.
     private final static int MAX_ANNOTATION_TYPES = 100;
     private static final String THREE_D = "3D";
+    private static final Property[] OCR_PER_PAGE = {TikaCoreProperties.OCR_WORD_COUNT,
+            TikaCoreProperties.OCR_MEAN_CONFIDENCE, TikaCoreProperties.OCR_LOW_CONFIDENCE_RATIO};
     private static final COSName ON_INSTANTIATE = COSName.getPDFName("OnInstantiate");
     private static final String NULL_STRING = "null";
     private static final MediaType XFA_MEDIA_TYPE = MediaType.application("vnd.adobe.xdp+xml");
@@ -775,6 +778,7 @@ class AbstractPDF2XHTML extends PDFTextStripper {
             } finally {
                 carryOcrWarnings(renderMetadata);
             }
+            carryOcrConfidence(renderMetadata);
             // Propagate enrichment metadata added by the OCR parser (e.g. tk:chunks
             // from image embedding parsers) back to the parent document so it isn't
             // silently discarded when the renderMetadata goes out of scope.
@@ -804,6 +808,17 @@ class AbstractPDF2XHTML extends PDFTextStripper {
                     .contains(warning)) {
                 metadata.add(TikaCoreProperties.OCR_WARNINGS, warning);
             }
+        }
+    }
+
+    /** A value per recognized page, in page order. */
+    private void carryOcrConfidence(Metadata renderMetadata) {
+        for (Property perPage : OCR_PER_PAGE) {
+            for (String value : renderMetadata.getValues(perPage)) {
+                metadata.add(perPage, value);
+            }
+            // the render is handed to more than one engine
+            renderMetadata.remove(perPage.getName());
         }
     }
 
