@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+ <head>
+  <title></title>
+  <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
+  <meta name='ocr-system' content='tesseract 5.4.1-32-g4f43' />
+  <meta name='ocr-capabilities' content='ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir ocrp_lang ocrp_wconf'/>
+ </head>
+ <body>
+  <div class='ocr_page' id='page_1' title='image "testOCR.jpg"; bbox 0 0 136 66; ppageno 0; scan_res 72 72'>
+   <div class='ocr_carea' id='block_1_1' title="bbox 10 6 117 57">
+    <p class='ocr_par' id='par_1_1' lang='eng' title="bbox 10 6 117 57">
+     <span class='ocr_line' id='line_1_1' title="bbox 10 6 116 24; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_1' title='bbox 10 6 76 24; x_wconf 96'>Apache
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_1'>
+        <span class='ocrx_cinfo' id='choice_1_1_1' title='x_confs 94.256592'>A</span>
+        <span class='ocrx_cinfo' id='choice_1_1_2' title='x_confs 0'>S</span>
+        <span class='ocrx_cinfo' id='choice_1_1_3' title='x_confs 0'>4</span>
+        <span class='ocrx_cinfo' id='choice_1_1_4' title='x_confs 0'>d</span>
+        <span class='ocrx_cinfo' id='choice_1_1_5' title='x_confs 0'>&lt;</span>
+        <span class='ocrx_cinfo' id='choice_1_1_6' title='x_confs 0'>(</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_2'>
+        <span class='ocrx_cinfo' id='choice_1_1_7' title='x_confs 91.463196'>p</span>
+        <span class='ocrx_cinfo' id='choice_1_1_8' title='x_confs 0'>r</span>
+        <span class='ocrx_cinfo' id='choice_1_1_9' title='x_confs 0'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_1_10' title='x_confs 0'>b</span>
+        <span class='ocrx_cinfo' id='choice_1_1_11' title='x_confs 0'>s</span>
+        <span class='ocrx_cinfo' id='choice_1_1_12' title='x_confs 0'>n</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_3'>
+        <span class='ocrx_cinfo' id='choice_1_1_13' title='x_confs 90.364067'>a</span>
+        <span class='ocrx_cinfo' id='choice_1_1_14' title='x_confs 0'> </span>
+        <span class='ocrx_cinfo' id='choice_1_1_15' title='x_confs 0'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_1_16' title='x_confs 0'>s</span>
+        <span class='ocrx_cinfo' id='choice_1_1_17' title='x_confs 0'>g</span>
+        <span class='ocrx_cinfo' id='choice_1_1_18' title='x_confs 0'>i</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_4'>
+        <span class='ocrx_cinfo' id='choice_1_1_19' title='x_confs 94.249413'>c</span>
+        <span class='ocrx_cinfo' id='choice_1_1_20' title='x_confs 0'> </span>
+        <span class='ocrx_cinfo' id='choice_1_1_21' title='x_confs 0'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_1_22' title='x_confs 0'>.</span>
+        <span class='ocrx_cinfo' id='choice_1_1_23' title='x_confs 0'>t</span>
+        <span class='ocrx_cinfo' id='choice_1_1_24' title='x_confs 0'>C</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_5'>
+        <span class='ocrx_cinfo' id='choice_1_1_25' title='x_confs 91.532646'>h</span>
+        <span class='ocrx_cinfo' id='choice_1_1_26' title='x_confs 0'>b</span>
+        <span class='ocrx_cinfo' id='choice_1_1_27' title='x_confs 0'>n</span>
+        <span class='ocrx_cinfo' id='choice_1_1_28' title='x_confs 0'>l</span>
+        <span class='ocrx_cinfo' id='choice_1_1_29' title='x_confs 0'>k</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_1_6'>
+        <span class='ocrx_cinfo' id='choice_1_1_30' title='x_confs 90.050392'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_1_31' title='x_confs 0'>a</span>
+        <span class='ocrx_cinfo' id='choice_1_1_32' title='x_confs 0'>.</span>
+        <span class='ocrx_cinfo' id='choice_1_1_33' title='x_confs 0'>s</span></span>
+      </span>
+      <span class='ocrx_word' id='word_1_2' title='bbox 82 6 116 20; x_wconf 96'>Tika
+       <span class='ocrx_cinfo' id='lstm_choices_1_2_1'>
+        <span class='ocrx_cinfo' id='choice_1_2_1' title='x_confs 92.534676'> </span>
+        <span class='ocrx_cinfo' id='choice_1_2_2' title='x_confs 0'>_</span>
+        <span class='ocrx_cinfo' id='choice_1_2_3' title='x_confs 0'>.</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_2_2'>
+        <span class='ocrx_cinfo' id='choice_1_2_4' title='x_confs 92.308128'>T</span>
+        <span class='ocrx_cinfo' id='choice_1_2_5' title='x_confs 0'>J</span>
+        <span class='ocrx_cinfo' id='choice_1_2_6' title='x_confs 0'>f</span>
+        <span class='ocrx_cinfo' id='choice_1_2_7' title='x_confs 0'>F</span>
+        <span class='ocrx_cinfo' id='choice_1_2_8' title='x_confs 0'>t</span>
+        <span class='ocrx_cinfo' id='choice_1_2_9' title='x_confs 0'>l</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_2_3'>
+        <span class='ocrx_cinfo' id='choice_1_2_10' title='x_confs 89.021416'>i</span>
+        <span class='ocrx_cinfo' id='choice_1_2_11' title='x_confs 0'>I</span>
+        <span class='ocrx_cinfo' id='choice_1_2_12' title='x_confs 0'>l</span>
+        <span class='ocrx_cinfo' id='choice_1_2_13' title='x_confs 0'>u</span>
+        <span class='ocrx_cinfo' id='choice_1_2_14' title='x_confs 0'>a</span>
+        <span class='ocrx_cinfo' id='choice_1_2_15' title='x_confs 0'>t</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_2_4'>
+        <span class='ocrx_cinfo' id='choice_1_2_16' title='x_confs 95.21843'>k</span>
+        <span class='ocrx_cinfo' id='choice_1_2_17' title='x_confs 0'>c</span>
+        <span class='ocrx_cinfo' id='choice_1_2_18' title='x_confs 0'>x</span>
+        <span class='ocrx_cinfo' id='choice_1_2_19' title='x_confs 0'>g</span>
+        <span class='ocrx_cinfo' id='choice_1_2_20' title='x_confs 0'>K</span>
+        <span class='ocrx_cinfo' id='choice_1_2_21' title='x_confs 0'>t</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_2_5'>
+        <span class='ocrx_cinfo' id='choice_1_2_22' title='x_confs 95.097267'>a</span>
+        <span class='ocrx_cinfo' id='choice_1_2_23' title='x_confs 0'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_2_24' title='x_confs 0'>s</span></span>
+      </span>
+     </span>
+     <span class='ocr_line' id='line_1_2' title="bbox 11 39 117 57; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_3' title='bbox 11 40 49 53; x_wconf 95'>OCR
+       <span class='ocrx_cinfo' id='lstm_choices_1_3_1'>
+        <span class='ocrx_cinfo' id='choice_1_3_1' title='x_confs 93.318764'>O</span>
+        <span class='ocrx_cinfo' id='choice_1_3_2' title='x_confs 0'>C</span>
+        <span class='ocrx_cinfo' id='choice_1_3_3' title='x_confs 0'>o</span>
+        <span class='ocrx_cinfo' id='choice_1_3_4' title='x_confs 0'>0</span>
+        <span class='ocrx_cinfo' id='choice_1_3_5' title='x_confs 0'>Q</span>
+        <span class='ocrx_cinfo' id='choice_1_3_6' title='x_confs 0'>©</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_3_2'>
+        <span class='ocrx_cinfo' id='choice_1_3_7' title='x_confs 95.106445'>C</span>
+        <span class='ocrx_cinfo' id='choice_1_3_8' title='x_confs 0'>c</span>
+        <span class='ocrx_cinfo' id='choice_1_3_9' title='x_confs 0'> </span>
+        <span class='ocrx_cinfo' id='choice_1_3_10' title='x_confs 0'>G</span>
+        <span class='ocrx_cinfo' id='choice_1_3_11' title='x_confs 0'>€</span>
+        <span class='ocrx_cinfo' id='choice_1_3_12' title='x_confs 0'>E</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_3_3'>
+        <span class='ocrx_cinfo' id='choice_1_3_13' title='x_confs 95.216759'>R</span>
+        <span class='ocrx_cinfo' id='choice_1_3_14' title='x_confs 0'>r</span>
+        <span class='ocrx_cinfo' id='choice_1_3_15' title='x_confs 0'>P</span>
+        <span class='ocrx_cinfo' id='choice_1_3_16' title='x_confs 0'>F</span>
+        <span class='ocrx_cinfo' id='choice_1_3_17' title='x_confs 0'>k</span>
+        <span class='ocrx_cinfo' id='choice_1_3_18' title='x_confs 0'>E</span></span>
+      </span>
+      <span class='ocrx_word' id='word_1_4' title='bbox 56 39 117 57; x_wconf 96'>Testing
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_1'>
+        <span class='ocrx_cinfo' id='choice_1_4_1' title='x_confs 91.039032'> </span>
+        <span class='ocrx_cinfo' id='choice_1_4_2' title='x_confs 0'>_</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_2'>
+        <span class='ocrx_cinfo' id='choice_1_4_3' title='x_confs 94.974907'>T</span>
+        <span class='ocrx_cinfo' id='choice_1_4_4' title='x_confs 0'>f</span>
+        <span class='ocrx_cinfo' id='choice_1_4_5' title='x_confs 0'>t</span>
+        <span class='ocrx_cinfo' id='choice_1_4_6' title='x_confs 0'>F</span>
+        <span class='ocrx_cinfo' id='choice_1_4_7' title='x_confs 0'>J</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_3'>
+        <span class='ocrx_cinfo' id='choice_1_4_8' title='x_confs 90.214188'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_4_9' title='x_confs 0'>é</span>
+        <span class='ocrx_cinfo' id='choice_1_4_10' title='x_confs 0'>r</span>
+        <span class='ocrx_cinfo' id='choice_1_4_11' title='x_confs 0'>s</span>
+        <span class='ocrx_cinfo' id='choice_1_4_12' title='x_confs 0'>g</span>
+        <span class='ocrx_cinfo' id='choice_1_4_13' title='x_confs 0'>k</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_4'>
+        <span class='ocrx_cinfo' id='choice_1_4_14' title='x_confs 91.820023'>s</span>
+        <span class='ocrx_cinfo' id='choice_1_4_15' title='x_confs 0'>e</span>
+        <span class='ocrx_cinfo' id='choice_1_4_16' title='x_confs 0'>n</span>
+        <span class='ocrx_cinfo' id='choice_1_4_17' title='x_confs 0'>c</span>
+        <span class='ocrx_cinfo' id='choice_1_4_18' title='x_confs 0'>:</span>
+        <span class='ocrx_cinfo' id='choice_1_4_19' title='x_confs 0'>a</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_5'>
+        <span class='ocrx_cinfo' id='choice_1_4_20' title='x_confs 95.178902'>t</span>
+        <span class='ocrx_cinfo' id='choice_1_4_21' title='x_confs 0'>k</span>
+        <span class='ocrx_cinfo' id='choice_1_4_22' title='x_confs 0'>r</span>
+        <span class='ocrx_cinfo' id='choice_1_4_23' title='x_confs 0'>c</span>
+        <span class='ocrx_cinfo' id='choice_1_4_24' title='x_confs 0'>f</span>
+        <span class='ocrx_cinfo' id='choice_1_4_25' title='x_confs 0'>¢</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_6'>
+        <span class='ocrx_cinfo' id='choice_1_4_26' title='x_confs 92.399124'>i</span>
+        <span class='ocrx_cinfo' id='choice_1_4_27' title='x_confs 0'>l</span>
+        <span class='ocrx_cinfo' id='choice_1_4_28' title='x_confs 0'>I</span>
+        <span class='ocrx_cinfo' id='choice_1_4_29' title='x_confs 0'>t</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_7'>
+        <span class='ocrx_cinfo' id='choice_1_4_30' title='x_confs 90.959457'>n</span>
+        <span class='ocrx_cinfo' id='choice_1_4_31' title='x_confs 0'>o</span>
+        <span class='ocrx_cinfo' id='choice_1_4_32' title='x_confs 0'>N</span>
+        <span class='ocrx_cinfo' id='choice_1_4_33' title='x_confs 0'>i</span>
+        <span class='ocrx_cinfo' id='choice_1_4_34' title='x_confs 0'>u</span></span>
+       <span class='ocrx_cinfo' id='lstm_choices_1_4_8'>
+        <span class='ocrx_cinfo' id='choice_1_4_35' title='x_confs 94.255417'>g</span>
+        <span class='ocrx_cinfo' id='choice_1_4_36' title='x_confs 0'>y</span></span>
+      </span>
+     </span>
+    </p>
+   </div>
+  </div>
+ </body>
+</html>

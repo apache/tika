@@ -25,12 +25,12 @@ import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FilterReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.Reader;
+import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -39,7 +39,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -71,11 +70,20 @@ import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.io.IsolatedInput;
 import org.apache.tika.io.TemporaryResources;
 import org.apache.tika.io.TikaInputStream;
+import org.apache.tika.layout.ConfidenceRollup;
+import org.apache.tika.layout.PositionedBlock;
+import org.apache.tika.layout.PositionedLine;
+import org.apache.tika.layout.PositionedParagraph;
+import org.apache.tika.layout.PositionedTextEmitter;
+import org.apache.tika.layout.PositionedWord;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
+import org.apache.tika.metadata.TikaPagedText;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.AbstractExternalProcessParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.enricher.OcrRegions;
+import org.apache.tika.parser.enricher.OcrWarnings;
 import org.apache.tika.parser.enricher.TextRecognizer;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.ProcessUtils;
@@ -106,8 +114,13 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             Property.externalBooleanSeq(TESS_META + "image-magick-processed");
     private static final String TESSDATA_PREFIX = "TESSDATA_PREFIX";
     private static final String FORM_FEED = "\f";
-    // as tesseract writes the class of a page div
-    private static final String HOCR_PAGE = "='ocr_page'";
+    private static final char[] NEW_LINE = {'\n'};
+    /** The {@code ocr-system} of tesseract's hOCR: its name and version. */
+    public static final Property OCR_SYSTEM = Property.externalText(TESS_META + "ocr-system");
+    private static final String LAYOUT_UNREADABLE = "layout-unreadable";
+    private static final String LAYOUT_INCOMPLETE = "layout-incomplete";
+    // provisional: to be set from a corpus run
+    private static final float LOW_CONFIDENCE = 0.5f;
     private static final String NOT_ACCEPTED = "TesseractOCRParser input is not an image tesseract accepts";
     private static final String NOT_READ_AS_IMAGE = "TesseractOCRParser input was not read as an image";
     // what tesseract reports for each file it opens from a list of image names
@@ -340,10 +353,10 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         warnOnFirstParse();
         validateLangString(config.getLanguage());
 
-        String extension = config.getPageSegMode().equals("0") ? "osd" :
-                config.getOutputType().toString().toLowerCase(Locale.US);
-        // Tesseract appends the output type (.txt or .hocr or .osd) to output file name
-        File tmpTxtOutput = new File(tmpOCROutputFile.getAbsolutePath() + "." + extension);
+        boolean psm0 = config.getPageSegMode().equals("0");
+        // tesseract appends the output type to the output file name
+        File tmpTxtOutput = new File(tmpOCROutputFile.getAbsolutePath() + (psm0 ? ".osd" : ".txt"));
+        File tmpHocrOutput = new File(tmpOCROutputFile.getAbsolutePath() + ".hocr");
         try {
             Path input = tikaInputStream.getPath();
             long size = tikaInputStream.getLength();
@@ -377,49 +390,213 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
                     doOCR(input.toFile(), tmpOCROutputFile, config, parseContext);
                 }
 
-                if (tmpTxtOutput.exists()) {
-                    boolean hocr = config.getOutputType().equals(TesseractOCRConfig.OUTPUT_TYPE.HOCR);
-                    boolean formFeeds = config.getPageSeparator().isEmpty();
-                    // a single page gets no page div: it is the image, or a page its container marks
-                    boolean markPages = !config.getPageSegMode().equals("0") && (hocr || formFeeds) &&
-                            hasPages(tmpTxtOutput, hocr, 2);
-                    try (InputStream is = new FileInputStream(tmpTxtOutput)) {
-                        if (config.getPageSegMode().equals("0")) {
+                if (psm0) {
+                    if (tmpTxtOutput.exists()) {
+                        try (InputStream is = new FileInputStream(tmpTxtOutput)) {
                             extractOSD(is, metadata);
-                        } else if (hocr) {
-                            extractHOCROutput(is, xhtml, markPages);
-                        } else {
-                            extractOutput(is, xhtml, formFeeds, markPages);
                         }
                     }
+                } else {
+                    extract(tmpTxtOutput, tmpHocrOutput, xhtml, metadata, parseContext, config);
                 }
             }
         } finally {
             tmpTxtOutput.delete();
+            tmpHocrOutput.delete();
         }
     }
 
-    // hOCR: that many page divs. Text, for a second page: anything after a form feed, which
-    // tesseract writes between pages or, in older versions, after each page.
-    private static boolean hasPages(File output, boolean hocr, int min) throws IOException {
-        // its first character occurs nowhere else in it
-        String needle = hocr ? HOCR_PAGE : FORM_FEED;
-        int found = 0;
-        int matched = 0;
+    void extract(File txt, File hocr, ContentHandler xhtml, Metadata metadata,
+                         ParseContext parseContext, TesseractOCRConfig config)
+            throws IOException, SAXException, TikaException {
+        boolean detail = config.getOutputType().equals(TesseractOCRConfig.OUTPUT_TYPE.HOCR);
+        // only the text output keeps the spacing
+        boolean fromText = !detail && config.isPreserveInterwordSpacing();
+        Layout layout = hocr.exists() ?
+                readLayout(hocr, txt, config.getPageSeparator(), metadata, parseContext) : null;
+        // word boxes are asked for by name; otherwise no word of the text is given up for layout
+        if (layout == null || fromText || !detail && !layout.complete) {
+            if (txt.exists()) {
+                // a single page gets no page div: it is the image, or a page its container marks
+                boolean markPages = config.getPageSeparator().isEmpty() && hasSecondPage(txt);
+                try (InputStream is = new FileInputStream(txt)) {
+                    extractOutput(is, xhtml, config.getPageSeparator(), markPages);
+                }
+            }
+            return;
+        }
+        if (detail) {
+            try (InputStream is = new FileInputStream(hocr)) {
+                extractHOCROutput(is, xhtml, layout.pages > 1);
+            }
+            return;
+        }
+        boolean markPages = layout.pages > 1 && config.getPageSeparator().isEmpty();
+        PositionedTextEmitter emitter =
+                new PositionedTextEmitter(xhtml, markPages, config.getPageSeparator());
+        AttributesImpl attrs = new AttributesImpl();
+        attrs.addAttribute("", "class", "class", "CDATA", "ocr");
+        xhtml.startElement(XHTML, "div", "div", attrs);
+        // readLayout read it to the end; what is thrown now comes from the handler
+        try (Reader reader = Files.newBufferedReader(hocr.toPath(), UTF_8)) {
+            HOCRReader.read(reader, emitter::page);
+        }
+        xhtml.endElement(XHTML, "div", "div");
+    }
+
+    // tesseract's own hOCR, without its header
+    void extractHOCROutput(InputStream is, ContentHandler xhtml, boolean markPages)
+            throws TikaException, IOException, SAXException {
+        AttributesImpl attrs = new AttributesImpl();
+        attrs.addAttribute("", "class", "class", "CDATA", "ocr");
+        xhtml.startElement(XHTML, "div", "div", attrs);
+        // its own context: the doctype of tesseract's output is not a reference in the image
+        XMLReaderUtils.parseSAX(new HOCRReader.XmlCharFilter(new InputStreamReader(is, UTF_8)),
+                new HOCRPassThroughHandler(xhtml, markPages), new ParseContext());
+        xhtml.endElement(XHTML, "div", "div");
+    }
+
+    private static final class HOCRPassThroughHandler extends DefaultHandler {
+        private static final Set<String> IGNORE = Set.of("html", "head", "title", "meta", "body");
+        private final ContentHandler xhtml;
+        private final boolean markPages;
+        private int depth;
+        private int pageDepth = -1;
+
+        HOCRPassThroughHandler(ContentHandler xhtml, boolean markPages) {
+            this.xhtml = xhtml;
+            this.markPages = markPages;
+        }
+
+        @Override
+        public void startElement(String uri, String local, String name, Attributes attributes)
+                throws SAXException {
+            if (!IGNORE.contains(name)) {
+                if (markPages && pageDepth < 0 && "ocr_page".equals(attributes.getValue("class"))) {
+                    startPage(xhtml);
+                    pageDepth = depth;
+                }
+                depth++;
+                xhtml.startElement(uri, local, name, attributes);
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String local, String name) throws SAXException {
+            if (!IGNORE.contains(name)) {
+                xhtml.endElement(uri, local, name);
+                if (--depth == pageDepth) {
+                    xhtml.endElement(XHTML, "div", "div");
+                    pageDepth = -1;
+                }
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            // outside the page is the header and its indentation
+            if (depth > 0) {
+                xhtml.characters(ch, start, length);
+            }
+        }
+    }
+
+    /**
+     * @param complete the layout has every word of the text output, in its order
+     */
+    private record Layout(int pages, boolean complete) {
+    }
+
+    /**
+     * Reads the hOCR through once and records what it says of each page's words.
+     *
+     * @return null if the hOCR cannot be read
+     */
+    private Layout readLayout(File hocr, File txt, String pageSeparator, Metadata metadata,
+                              ParseContext parseContext) throws IOException, TikaException {
+        List<ConfidenceRollup> rollups = new ArrayList<>();
+        // count and hash of the words in order
+        long[] words = new long[2];
+        String ocrSystem;
+        try (Reader reader = Files.newBufferedReader(hocr.toPath(), UTF_8)) {
+            ocrSystem = HOCRReader.read(reader, page -> {
+                rollups.add(ConfidenceRollup.of(page, LOW_CONFIDENCE));
+                for (PositionedBlock block : page.blocks()) {
+                    for (PositionedParagraph paragraph : block.paragraphs()) {
+                        for (PositionedLine line : paragraph.lines()) {
+                            for (PositionedWord word : line.words()) {
+                                fold(words, word.text(), 0, word.text().length());
+                            }
+                        }
+                    }
+                }
+            });
+        } catch (TikaTimeoutException e) {
+            throw e;
+        } catch (SAXException | TikaException | CharacterCodingException e) {
+            LOG.warn("could not read tesseract's hOCR; using its text", e);
+            OcrWarnings.add(parseContext, metadata, LAYOUT_UNREADABLE);
+            return null;
+        }
+        // on a page its layout pass calls empty, tesseract can still write words to the text
+        boolean complete = !txt.exists() || Arrays.equals(words, wordsOf(txt, pageSeparator));
+        if (!complete) {
+            OcrWarnings.add(parseContext, metadata, LAYOUT_INCOMPLETE);
+        }
+        if (ocrSystem != null) {
+            metadata.set(OCR_SYSTEM, ocrSystem);
+        }
+        // one page is the image itself, which its container may have placed on a page
+        Integer page = rollups.size() == 1 ? metadata.getInt(TikaPagedText.PAGE_NUMBER) : null;
+        for (int i = 0; i < rollups.size(); i++) {
+            ConfidenceRollup rollup = rollups.get(i);
+            OcrRegions.add(parseContext, metadata, page == null ? i + 1 : page,
+                    page != null, rollup.wordCount(), rollup.mean(), rollup.lowRatio());
+        }
+        return new Layout(rollups.size(), complete);
+    }
+
+    private static void fold(long[] words, String s, int start, int end) {
+        words[0]++;
+        long hash = 0;
+        for (int i = start; i < end; i++) {
+            hash = 31 * hash + s.charAt(i);
+        }
+        words[1] = 31 * words[1] + hash;
+    }
+
+    // as fold() has them: the text output split at white space, without its page separators
+    private static long[] wordsOf(File txt, String pageSeparator) throws IOException {
+        long[] words = new long[2];
+        String text = new String(Files.readAllBytes(txt.toPath()), UTF_8);
+        if (!pageSeparator.isEmpty()) {
+            text = text.replace(pageSeparator, " ");
+        }
+        int start = -1;
+        for (int i = 0; i <= text.length(); i++) {
+            if (i == text.length() || Character.isWhitespace(text.charAt(i))) {
+                if (start >= 0) {
+                    fold(words, text, start, i);
+                    start = -1;
+                }
+            } else if (start < 0) {
+                start = i;
+            }
+        }
+        return words;
+    }
+
+    // anything after a form feed, which tesseract writes between pages or, in older
+    // versions, after each page
+    private static boolean hasSecondPage(File output) throws IOException {
+        boolean found = false;
         try (Reader reader = new BufferedReader(
                 new InputStreamReader(new FileInputStream(output), UTF_8))) {
             for (int c = reader.read(); c != -1; c = reader.read()) {
-                if (found > 0 && !hocr) {
+                if (found) {
                     return true;
                 }
-                if (c != needle.charAt(matched)) {
-                    matched = c == needle.charAt(0) ? 1 : 0;
-                } else if (++matched == needle.length()) {
-                    if (++found >= min) {
-                        return true;
-                    }
-                    matched = 0;
-                }
+                found = c == '\f';
             }
         }
         return false;
@@ -543,16 +720,15 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         }
     }
 
-    // tesseract adds the output type to the name
-    private static boolean isEmpty(File output) throws IOException {
+    // tesseract adds the output type to the name; its hOCR has a header whatever it read
+    private static boolean isEmpty(File output) {
         File[] written = output.getParentFile().listFiles(
-                (dir, n) -> n.startsWith(output.getName() + "."));
+                (dir, n) -> n.startsWith(output.getName() + ".") && !n.endsWith(".hocr"));
         if (written == null) {
             return true;
         }
         for (File f : written) {
-            // hOCR has its header even with no page
-            if (f.getName().endsWith(".hocr") ? hasPages(f, true, 1) : f.length() > 0) {
+            if (f.length() > 0) {
                 return false;
             }
         }
@@ -591,7 +767,10 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         cmd.addAll(Arrays.asList("-c", "page_separator=" + pageSeparator, "-c",
                 (config.isPreserveInterwordSpacing()) ? "preserve_interword_spaces=1" :
                         "preserve_interword_spaces=0",
-                config.getOutputType().name().toLowerCase(Locale.US)));
+                "txt"));
+        if (config.isLayout() || config.getOutputType() == TesseractOCRConfig.OUTPUT_TYPE.HOCR) {
+            cmd.add("hocr");
+        }
         return cmd;
     }
 
@@ -680,90 +859,87 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
      * @throws SAXException if the XHTML SAX events could not be handled
      * @throws IOException  if an input error occurred
      */
-    private void extractOutput(InputStream tis, ContentHandler xhtml, boolean formFeeds,
+    private void extractOutput(InputStream tis, ContentHandler xhtml, String pageSeparator,
                                boolean markPages)
             throws SAXException, IOException {
         //        <div class="ocr"
         AttributesImpl attrs = new AttributesImpl();
         attrs.addAttribute("", "class", "class", "CDATA", "ocr");
         xhtml.startElement(XHTML, "div", "div", attrs);
-        try (Reader reader = new InputStreamReader(tis, UTF_8)) {
-            char[] buffer = new char[1024];
-            boolean inPage = false;
-            for (int n = reader.read(buffer); n != -1; n = reader.read(buffer)) {
-                int start = 0;
-                for (int i = 0; i <= n; i++) {
-                    boolean pageEnd = i < n && formFeeds && buffer[i] == '\f';
-                    if (i < n && !pageEnd) {
-                        continue;
-                    }
-                    if (markPages && !inPage && (pageEnd || i > start)) {
-                        startPage(xhtml);
-                        inPage = true;
-                    }
-                    if (i > start) {
-                        xhtml.characters(buffer, start, i - start);
-                    }
-                    if (pageEnd && inPage) {
-                        xhtml.endElement(XHTML, "div", "div");
-                        inPage = false;
-                    }
-                    start = i + 1;
+        String text = new String(tis.readAllBytes(), UTF_8);
+        // with no separator configured, tesseract was given a form feed
+        char[] chars = text.toCharArray();
+        String separator = pageSeparator.isEmpty() ? FORM_FEED : pageSeparator;
+        int start = 0;
+        while (start <= text.length()) {
+            int end = text.indexOf(separator, start);
+            boolean last = end < 0;
+            if (last) {
+                end = text.length();
+                // older versions write the separator after the last page as well
+                if (start > 0 && text.substring(start).isBlank()) {
+                    break;
                 }
             }
-            if (inPage) {
+            if (start > 0 && !pageSeparator.isEmpty()) {
+                xhtml.characters(pageSeparator.toCharArray(), 0, pageSeparator.length());
+            }
+            if (markPages) {
+                startPage(xhtml);
+            }
+            paragraphs(text, chars, start, end, xhtml);
+            if (markPages) {
                 xhtml.endElement(XHTML, "div", "div");
             }
+            if (last) {
+                break;
+            }
+            start = end + separator.length();
         }
         xhtml.endElement(XHTML, "div", "div");
+    }
+
+    // tesseract's text has an empty line between paragraphs
+    private static void paragraphs(String text, char[] chars, int start, int end,
+                                   ContentHandler xhtml) throws SAXException {
+        boolean inParagraph = false;
+        boolean any = false;
+        int line = start;
+        while (line < end) {
+            int eol = text.indexOf('\n', line);
+            if (eol < 0 || eol > end) {
+                eol = end;
+            }
+            if (text.substring(line, eol).isBlank()) {
+                if (inParagraph) {
+                    xhtml.endElement(XHTML, "p", "p");
+                    inParagraph = false;
+                }
+            } else {
+                if (inParagraph) {
+                    xhtml.characters(NEW_LINE, 0, 1);
+                } else {
+                    // as plain text, the empty line is kept
+                    if (any) {
+                        xhtml.characters(NEW_LINE, 0, 1);
+                    }
+                    xhtml.startElement(XHTML, "p", "p", new AttributesImpl());
+                    inParagraph = true;
+                    any = true;
+                }
+                xhtml.characters(chars, line, eol - line);
+            }
+            line = eol + 1;
+        }
+        if (inParagraph) {
+            xhtml.endElement(XHTML, "p", "p");
+        }
     }
 
     private static void startPage(ContentHandler xhtml) throws SAXException {
         AttributesImpl attrs = new AttributesImpl();
         attrs.addAttribute("", "class", "class", "CDATA", "page");
         xhtml.startElement(XHTML, "div", "div", attrs);
-    }
-
-    void extractHOCROutput(InputStream is, ContentHandler xhtml, boolean markPages)
-            throws TikaException, IOException, SAXException {
-//        <div class="ocr"
-        AttributesImpl attrs = new AttributesImpl();
-        attrs.addAttribute("", "class", "class", "CDATA", "ocr");
-        xhtml.startElement(XHTML, "div", "div", attrs);
-        // its own context: the doctype of tesseract's output is not a reference in the image
-        XMLReaderUtils.parseSAX(new XmlCharFilter(new InputStreamReader(is, UTF_8)),
-                new HOCRPassThroughHandler(xhtml, markPages), new ParseContext());
-        xhtml.endElement(XHTML, "div", "div");
-
-    }
-
-    // tesseract writes recognized characters that XML does not allow
-    private static final class XmlCharFilter extends FilterReader {
-        XmlCharFilter(Reader in) {
-            super(in);
-        }
-
-        @Override
-        public int read() throws IOException {
-            int c = super.read();
-            return c < 0 ? c : clean((char) c);
-        }
-
-        @Override
-        public int read(char[] buffer, int off, int len) throws IOException {
-            int n = super.read(buffer, off, len);
-            for (int i = off; i < off + n; i++) {
-                buffer[i] = clean(buffer[i]);
-            }
-            return n;
-        }
-
-        private static char clean(char c) {
-            if (c < 0x20 && c != '\t' && c != '\n' && c != '\r' || c == 0xFFFE || c == 0xFFFF) {
-                return '\uFFFD';
-            }
-            return c;
-        }
     }
 
     /**
@@ -939,67 +1115,6 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
                 continue;
             }
             langs.add(line.trim());
-        }
-    }
-
-    private static class HOCRPassThroughHandler extends DefaultHandler {
-        public static final Set<String> IGNORE =
-                unmodifiableSet("html", "head", "title", "meta", "body");
-        private final ContentHandler xhtml;
-        private final boolean markPages;
-        private int depth;
-        private int pageDepth = -1;
-
-        public HOCRPassThroughHandler(ContentHandler xhtml, boolean markPages) {
-            this.xhtml = xhtml;
-            this.markPages = markPages;
-        }
-
-        private static Set<String> unmodifiableSet(String... elements) {
-            return Collections.unmodifiableSet(new HashSet<>(Arrays.asList(elements)));
-        }
-
-        /**
-         * Starts the given element. Table cells and list items are automatically
-         * indented by emitting a tab character as ignorable whitespace.
-         */
-        @Override
-        public void startElement(String uri, String local, String name, Attributes attributes)
-                throws SAXException {
-            if (!IGNORE.contains(name)) {
-                if (markPages && pageDepth < 0 && "ocr_page".equals(attributes.getValue("class"))) {
-                    startPage(xhtml);
-                    pageDepth = depth;
-                }
-                depth++;
-                xhtml.startElement(uri, local, name, attributes);
-            }
-        }
-
-        /**
-         * Ends the given element. Block elements are automatically followed
-         * by a newline character.
-         */
-        @Override
-        public void endElement(String uri, String local, String name) throws SAXException {
-            if (!IGNORE.contains(name)) {
-                xhtml.endElement(uri, local, name);
-                if (--depth == pageDepth) {
-                    xhtml.endElement(XHTML, "div", "div");
-                    pageDepth = -1;
-                }
-            }
-        }
-
-        /**
-         * @see <a href="https://issues.apache.org/jira/browse/TIKA-210">TIKA-210</a>
-         */
-        @Override
-        public void characters(char[] ch, int start, int length) throws SAXException {
-            // outside the page is the header and its indentation
-            if (depth > 0) {
-                xhtml.characters(ch, start, length);
-            }
         }
     }
 }

@@ -1,0 +1,106 @@
+Scalability of Controlling Heterogenous Stress-
+Engineered MEMS Microrobots (MicroStressBots)
+through Common Control Signal using Electrostatic
+
+Hysteresis
+
+Vahid Foroutan!’, Ratul Majumdar!
+‘Department of Electrical and Computer Engineering University of Illinois, Chicago, USA
+
+Abstract— In this paper we present control strategies for
+implementing reconfigurable planar microassmbly using multiple
+stress-engineered MEMS microrobots (MicroStressBots). A
+MicroStressBot is an electrostatic microrobot that consists of an
+untethered scratch drive actuator (USDA) that provides forward
+motion, and a steering-arm actuator that determines whether the
+robot moves in straight line or turns. The steering-arm is actuated
+through electrostatic pull-down to the substrate initiated by the
+applied global power delivery and control signal. Control of
+multiple MicroStressBots is achieved by varying the geometry of
+the steering-arm, and hence affecting its electrostatic pull-down
+and/or release voltages. Independent control of many
+MicroStressBots is achieved by fabricating the arms of the
+individual microrobots in such a way that the robots move
+differently from one another during portions of the global control
+signal. In this paper we analyze the scalability of control in an
+obstacle free configuration space. Based on robust control
+strategies, we derive the control signals that command some of the
+robots to make progress toward the goal, while the others stay in
+small orbits, for several classes of steering-arm geometries. We
+also present a comprehensive analysis and comparison between
+the numbers of required independent pull-down and release
+voltages, demonstrating significant improvement in terms of the
+efficiency as well as the size of the control signal presented in past
+work. Our analysis presents an important step for developing
+multi-microrobots control of MicroStressBots.
+
+Keywords: _multi-microrobot
+underactuated system.
+
+systems control, MEMS,
+
+I. INTRODUCTION
+
+Microscale robotic systems have many applications in
+areas such as biomedicine [1], surveillance [2], or
+microassembly [3]. In [4, 5, 6] a globally controllable 240 Um
+x 60 um x 10 wum_ mobile — stress-engineered
+microelectromechanical systems (MEMS) _ microrobot
+(MicroStressBot) is presented. A MicroStressBot contains an
+untethered scratch drive actuator (USDA) [7] which provides
+forward propulsion, and a steering-arm actuator which controls
+when the robot moves in straight line or turns.
+
+All these envisioned microrobotic applications rely on the
+combined actions of large number microrobots. The high level
+of underactuation presents in such systems (all robots are
+
+“Contact: Vahid Foroutan. Tel.: +1 312 509 0620. E-mail address:
+vforou2 @uic.edu
+
+ 
+
+controlled by a single global control signal), makes the
+simultaneous control of several microrobots significantly more
+challenging than control of single microrobot.
+
+Controlling a distributed system of many devices that differ
+in behavior falls under the concept of Ensemble Control (EC)
+[8, 9] and Global Control Selective Response (GCSR) [6]. In
+Ensemble Control (EC) the robots are modeled as
+nonholonomic unicycles with inhomogeneity in turning and
+linear velocity. By using state feedback control policy, globally
+asymptotically stable ensemble of unicycles controlled by
+uniform control inputs, is achieved. It has been shown in [9] that
+the ensemble of nonholonomic unicycles is asymptotically
+stable by using a suitable Lyapunov function. Although EC
+provides promising control policy to any number of robots in
+theory but in practice it is not successful for more than ten of
+robots due to the control error (system noise), which cancels the
+inhomogeneity effect. Also EC needs perfect state estimation
+and the controllers required at worst a matrix inversion and at
+best a summation over all robot states which is not practical for
+large number of robots. In [9], the control policy is based on the
+robots local coordinate and the trajectory of each robot is
+independent and disregards collision, which is impractical for
+any microrobotic system due to Stiction effects.
+
+However, in this paper, we present the theory and proof of
+a novel control voltage methods for multiple heterogeneous
+stress-engineered Microrobots (MicroStressBots) that provide
+highly underactuated, reconfigurable, time-efficient and multi-
+shapes microassembly system. Furthermore, this is the first
+technique relying on inhomogeneity that the control primitives
+can always be achieved with a constant number of control
+primitives and, unlike the previous techniques, do not increase
+with size of the system, enabling the implementation of the
+control strategy presented in [6].
+
+The paper is structured as follows: in Sec. II, we introduce
+the stress-engineered Microrobot (MicroStressBot). The
+general approach to controlling multiple MicroStressBots is
+discussed in Sec. III. Sec. IV describes the theory, proof, and
+scalability analysis for String-Cluster System and ESATC
+systems. Concluding discussion regarding the scalability of
+these different systems is described in Sec. V.
+

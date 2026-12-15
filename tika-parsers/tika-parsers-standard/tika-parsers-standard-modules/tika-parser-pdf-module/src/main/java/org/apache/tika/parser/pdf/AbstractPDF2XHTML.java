@@ -120,6 +120,7 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.enricher.CompositeContentEnricher;
 import org.apache.tika.parser.enricher.ContentEnrichers;
+import org.apache.tika.parser.enricher.OcrRegions;
 import org.apache.tika.parser.enricher.OcrWarnings;
 import org.apache.tika.parser.hook.ParseHooks;
 import org.apache.tika.parser.inference.InputKind;
@@ -775,6 +776,8 @@ class AbstractPDF2XHTML extends PDFTextStripper {
             } finally {
                 carryOcrWarnings(renderMetadata);
             }
+            // the render is handed to more than one engine
+            OcrRegions.carry(renderMetadata, metadata);
             // Propagate enrichment metadata added by the OCR parser (e.g. tk:chunks
             // from image embedding parsers) back to the parent document so it isn't
             // silently discarded when the renderMetadata goes out of scope.

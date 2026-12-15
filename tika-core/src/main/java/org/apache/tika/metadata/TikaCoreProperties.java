@@ -162,6 +162,27 @@ public interface TikaCoreProperties {
     Property OCR_WARNINGS = Property.reservedInternalTextBag(TIKA_META_PREFIX + "ocr-warnings");
 
     /**
+     * What a text recognizer made of each region it found words in: a JSON array with, per
+     * region, its {@code locators} as in {@link #TIKA_CHUNKS} (the page; for the image a
+     * region came from, its {@code tk:embedded-id-path}), the {@code words} the recognizer
+     * gave a confidence, its {@code mean_confidence} in them, 0 to 1 and weighted by word
+     * length, and the {@code low_confidence_ratio}, the share of them under 0.5. A
+     * recognizer's own certainty: not accuracy, and not comparable between recognizers.
+     */
+    Property OCR_REGIONS = Property.reservedInternalJson(TIKA_META_PREFIX + "ocr-regions");
+
+    /**
+     * The words of all of a document's {@link #OCR_REGIONS}.
+     */
+    Property OCR_WORD_COUNT = Property.reservedInternalInteger(TIKA_META_PREFIX + "ocr-word-count");
+
+    /**
+     * The mean confidence over a document's {@link #OCR_REGIONS}, weighted by their words.
+     */
+    Property OCR_MEAN_CONFIDENCE =
+            Property.reservedInternalReal(TIKA_META_PREFIX + "ocr-mean-confidence");
+
+    /**
      * The inference inputs a parser released for this document (TEXT, PAGES, ...), written
      * only when they differ from the default of its text. The TEXT stage skips a document
      * whose list lacks TEXT, so a PDF released as pages is not embedded twice.
