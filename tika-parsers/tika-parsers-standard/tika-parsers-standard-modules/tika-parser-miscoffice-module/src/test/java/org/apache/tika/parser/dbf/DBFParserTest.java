@@ -17,6 +17,7 @@
 package org.apache.tika.parser.dbf;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayOutputStream;
@@ -98,6 +99,36 @@ public class DBFParserTest extends TikaTest {
         assertContains("<td>short note</td>", xml);
         assertContains("<td>second</td>", xml);
         assertContains("<td>another note</td>", xml);
+    }
+
+    @Test
+    public void testStrayDecimalCountInCharacterColumn() throws Exception {
+        //TIKA-5118: the first column, of 10 bytes, has a 1 in the byte of the decimal count,
+        //which would make it a column of 266 bytes in a record of 310
+        String xml = getXML("testDBF_strayDecimalCount.dbf").xml.replaceAll("[\\t\\r\\n]", " ");
+        assertContains("<thead> <th>NAME</th> <th>NOTE</th> <th>CITY</th></thead>", xml);
+        assertContains("<td>first</td> <td>note in a 200 byte column</td> <td>city one</td>", xml);
+        assertContains("<td>second</td> <td>another note</td> <td>city two</td>", xml);
+    }
+
+    @Test
+    public void testFieldLengthsThatDoNotMatchRecordLength() throws Exception {
+        //TIKA-5118: a stray decimal count in the first column and a second column of
+        //300 bytes: neither the one byte lengths nor the two byte lengths fill the record
+        TikaException e = assertThrows(TikaException.class,
+                () -> getXML("testDBF_strayDecimalCountAndLongColumn.dbf"));
+        assertContains("do not match the record length", e.getMessage());
+    }
+
+    @Test
+    public void testZeroAfterLastRecord() throws Exception {
+        //TIKA-5118: the zeros after the two records of the header are not more records
+        String xml = getXML("testDBF_zeroPadding.dbf").xml;
+        assertContains("<td>first</td>", xml);
+        assertContains("<td>short note</td>", xml);
+        assertContains("<td>second</td>", xml);
+        assertContains("<td>another note</td>", xml);
+        assertEquals(2, xml.split("<tr>", -1).length - 1);
     }
 
     @Test
