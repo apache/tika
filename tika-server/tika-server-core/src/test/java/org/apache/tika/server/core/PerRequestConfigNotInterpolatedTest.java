@@ -74,7 +74,9 @@ public class PerRequestConfigNotInterpolatedTest extends CXFTestBase {
 
     @Test
     public void testRequestConfigKeepsEnvReferenceLiteral() throws Exception {
-        String var = System.getenv().containsKey("PATH") ? "PATH" : "HOME";
+        // spelled as the OS spells it: Windows has Path
+        String var = System.getenv().keySet().stream()
+                .filter(k -> k.equalsIgnoreCase("PATH")).findFirst().orElseThrow();
         // renames Content-Type to whatever the value resolves to: the literal, if not interpolated
         String config = "{\"metadata-filters\": [ { \"field-name-mapping-filter\": {"
                 + "\"mappings\": { \"Content-Type\": \"${env:" + var + "}\" },"
