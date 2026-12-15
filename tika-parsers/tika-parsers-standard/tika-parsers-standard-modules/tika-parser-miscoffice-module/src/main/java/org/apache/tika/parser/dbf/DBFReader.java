@@ -54,6 +54,7 @@ class DBFReader {
     private final DBFFileHeader header;
     private final InputStream is;
     private DBFRow currRow = null;
+    private int rowsRead = 0;
     private Charset charset = StandardCharsets.US_ASCII;
     private DBFReader(InputStream is) throws IOException, TikaException {
         header = DBFFileHeader.parse(is);
@@ -120,6 +121,12 @@ class DBFReader {
         boolean isDeleted = false;
         if (isDeletedByte == 32) {
             //all ok
+        } else if (isDeletedByte == 0) {
+            //some writers leave a zero where the space should be, and some
+            //fill the file with zeros after the last record
+            if (rowsRead >= header.getNumRecords()) {
+                return false;
+            }
         } else if (isDeletedByte == 42) { //asterisk
             isDeleted = true;
         } else if (isDeletedByte == 26) { //marker for end of dbf file
@@ -141,6 +148,7 @@ class DBFReader {
                 readSomeContent = true;
             }
         }
+        rowsRead++;
         return readSomeContent;
     }
 

@@ -99,7 +99,9 @@ public class EnvInterpolatorTest {
     /** The real entry point resolves against the process environment. */
     @Test
     public void testLoadResolvesFromTheProcessEnvironment() throws Exception {
-        String var = System.getenv().containsKey("PATH") ? "PATH" : "HOME";
+        // spelled as the OS spells it: Windows has Path
+        String var = System.getenv().keySet().stream()
+                .filter(k -> k.equalsIgnoreCase("PATH")).findFirst().orElseThrow();
         String json = "{ \"pipes\": { \"tempDirectory\": \"${env:" + var + "}\" } }";
         TikaJsonConfig config = TikaJsonConfig.load(
                 new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));

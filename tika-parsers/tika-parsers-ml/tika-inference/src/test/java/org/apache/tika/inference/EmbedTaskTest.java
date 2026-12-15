@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,7 @@ import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.http.TikaTestHttpServer;
+import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.TikaPagedText;
@@ -252,6 +254,88 @@ public class EmbedTaskTest {
         assertEquals("text-vectors", parentChunks.get(0).getProducer());
         assertEquals(2.0f, attachmentChunks.get(0).getVector()[0], "placed by index");
         assertEquals(0.0f, attachmentChunks.get(1).getVector()[0], "second request, index 0");
+    }
+
+    /** A text chunk names the pages its text is on, and the engine does not see the markers. */
+    @Test
+    public void testTextChunksCarryTheirPages() throws Exception {
+        engine.setMaxBatchSize(3);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0, 1, 2)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        String content = "<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\ntwo\n\n"
+                + "<!-- page 3 -->\n\nthree";
+        EmbedTask task = new EmbedTask();
+
+        // a chunk ends where a page does: a chunk a page
+        Metadata doc = new Metadata();
+        InferenceBinding text = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(new MarkdownChunker(1000, 0)).build();
+        task.validate(text, engine);
+        task.run(text, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, doc, null, content)),
+                engine, new ParseContext());
+        JsonNode input = MAPPER.readTree(server.takeRequest().body()).get("input");
+        assertEquals(List.of("one", "two", "three"),
+                List.of(input.get(0).asText(), input.get(1).asText(), input.get(2).asText()),
+                "the engine does not see the markers");
+        List<Chunk> chunks = ChunkSerializer.fromJson(doc.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(3, chunks.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals(1, chunks.get(i).getLocators().getPaginated().size());
+            assertEquals(i + 1, chunks.get(i).getLocators().getPaginated().get(0).getPage());
+        }
+        assertEquals("two", chunks.get(1).getText());
+        assertEquals("<!-- page 2 -->\n\ntwo", content.substring(
+                chunks.get(1).getStartOffset(), chunks.get(1).getEndOffset()),
+                "offsets are into the stored content");
+
+        // splitOnPages off: one chunk, which names every page it has text of
+        doc = new Metadata();
+        MarkdownChunker acrossPages = new MarkdownChunker(1000, 0);
+        acrossPages.setSplitOnPages(false);
+        text = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(acrossPages).build();
+        task.run(text, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, doc, null, content)),
+                engine, new ParseContext());
+        chunks = ChunkSerializer.fromJson(doc.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(1, chunks.size());
+        assertEquals("one\n\ntwo\n\nthree", chunks.get(0).getText());
+        List<Integer> pages = new ArrayList<>();
+        for (PaginatedLocator page : chunks.get(0).getLocators().getPaginated()) {
+            pages.add(page.getPage());
+        }
+        assertEquals(List.of(1, 2, 3), pages);
+    }
+
+    /** A code block cut across chunks on a page: fenced, the page named, no marker sent. */
+    @Test
+    public void testCutCodeBlockOnAPage() throws Exception {
+        String md = "<!-- page 4 -->\n\n```\n" + "line of code <b>\n".repeat(6) + "```";
+        MarkdownChunker chunker = new MarkdownChunker(60, 0);
+        int count = chunker.chunk(md).size();
+        assertTrue(count > 1, "chunks: " + count);
+        engine.setMaxBatchSize(count);
+        int[] indexes = new int[count];
+        Arrays.setAll(indexes, i -> i);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(indexes)));
+        Metadata metadata = new Metadata();
+        InferenceBinding text = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(chunker).build();
+        EmbedTask task = new EmbedTask();
+        task.validate(text, engine);
+        task.run(text, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, metadata, null, md)),
+                engine, new ParseContext());
+
+        JsonNode sent = MAPPER.readTree(server.takeRequest().body()).get("input");
+        List<Chunk> stored = ChunkSerializer.fromJson(metadata.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(count, sent.size());
+        assertEquals(count, stored.size());
+        for (int i = 0; i < count; i++) {
+            String chunkText = stored.get(i).getText();
+            assertEquals(sent.get(i).asText(), chunkText);
+            assertTrue(chunkText.startsWith("```\n") && chunkText.endsWith("\n```"), chunkText);
+            assertEquals(1, stored.get(i).getLocators().getPaginated().size(), chunkText);
+            assertEquals(4, stored.get(i).getLocators().getPaginated().get(0).getPage());
+        }
     }
 
     /** A code block cut across chunks is sent, and stored, closed and opened again. */

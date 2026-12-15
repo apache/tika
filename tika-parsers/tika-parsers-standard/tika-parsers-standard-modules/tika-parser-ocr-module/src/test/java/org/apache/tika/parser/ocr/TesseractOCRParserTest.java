@@ -39,6 +39,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import org.apache.tika.TikaTest;
@@ -55,6 +56,7 @@ import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.inference.EngineRegistry;
 import org.apache.tika.sax.BodyContentHandler;
 import org.apache.tika.sax.ToMarkdownContentHandler;
+import org.apache.tika.sax.ToXMLContentHandler;
 
 public class TesseractOCRParserTest extends TikaTest {
 
@@ -118,17 +120,20 @@ public class TesseractOCRParserTest extends TikaTest {
         return png;
     }
 
-    @Test
-    public void testUnreadableTiffWithPageNumberIsRefused() throws Exception {
+    @ParameterizedTest
+    @EnumSource(TesseractOCRConfig.OUTPUT_TYPE.class)
+    public void testUnreadableTiffWithPageNumberIsRefused(TesseractOCRConfig.OUTPUT_TYPE type)
+            throws Exception {
         assumeTrue(canRun(), "can run OCR");
         byte[] tiff = new byte[64];
         System.arraycopy(new byte[]{'I', 'I', 42, 0, 8, 0, 0, 0}, 0, tiff, 0, 8);
         TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setOutputType(type);
         config.addOtherTesseractConfig("tessedit_page_number", "1");
         ParseContext context = new ParseContext();
         context.set(TesseractOCRConfig.class, config);
         try (TikaInputStream tis = TikaInputStream.get(tiff)) {
-            // tesseract exits 0 with no output here
+            // tesseract exits 0 with no page in its output here
             TikaException e = assertThrows(TikaException.class,
                     () -> new TesseractOCRParser().parse(tis, new BodyContentHandler(),
                             new Metadata(), context));
@@ -160,6 +165,40 @@ public class TesseractOCRParserTest extends TikaTest {
         // the DTD tesseract's hOCR names is not a reference the image makes
         assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE_COUNT));
         assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE));
+    }
+
+    @Test
+    public void testHOCRRecordsNoExternalReference() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setOutputType(TesseractOCRConfig.OUTPUT_TYPE.HOCR);
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        XMLResult r = getXML("testOCR.jpg", new Metadata(), context);
+        assertContains("<div class=\"ocr\"><div class=\"ocr_page\"", r.xml);
+        // the doctype of tesseract's own output is not a reference in the image
+        assertNull(r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE));
+        assertNull(r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE_COUNT));
+    }
+
+    @Test
+    public void testHOCRWithCharactersXMLDoesNotAllow() throws Exception {
+        String hocr = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\"\n" +
+                "    \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n" +
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n <head>\n  <title></title>\n" +
+                " </head>\n <body>\n  <div class='ocr_page' id='page_1'>" +
+                "<span class='ocrx_word' id='word_1_1'>form\ffeed \u0001 \uFFFE \uD83D\uDE00" +
+                "</span></div>\n </body>\n</html>\n";
+        ToXMLContentHandler xml = new ToXMLContentHandler();
+        xml.startPrefixMapping("", "http://www.w3.org/1999/xhtml");
+        try (TikaInputStream tis = TikaInputStream.get(hocr.getBytes(StandardCharsets.UTF_8))) {
+            new TesseractOCRParser().extractHOCROutput(tis, xml, false);
+        }
+        assertContains("form\uFFFDfeed \uFFFD \uFFFD \uD83D\uDE00</span>", xml.toString());
+        // nothing from outside the page
+        assertTrue(xml.toString().startsWith("<div class=\"ocr\" xmlns=\"http://www.w3.org/1999/xhtml\"><div"), xml.toString());
+        assertTrue(xml.toString().endsWith("</div></div>"), xml.toString());
     }
 
     @Test
