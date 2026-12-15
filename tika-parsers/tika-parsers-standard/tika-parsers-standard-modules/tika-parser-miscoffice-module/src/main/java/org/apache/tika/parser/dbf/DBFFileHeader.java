@@ -16,13 +16,14 @@
  */
 package org.apache.tika.parser.dbf;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.GregorianCalendar;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -70,25 +71,24 @@ class DBFFileHeader {
         header.numBytesInRecord = EndianUtils.readShortLE(is);
         IOUtils.skipFully(is, 20);//TODO: can get useful info out of here
 
-        int numCols = 0;//(header.numBytesInHeader - 32) / 32;
-        List<DBFColumnHeader> headers = new LinkedList<>();
-        int bytesAccountedFor = 0;
-        while (true) {
-            DBFColumnHeader colHeader = readCol(is);
-            bytesAccountedFor += colHeader.fieldLength;
-            numCols++;
-            headers.add(colHeader);
-            if (bytesAccountedFor >= header.numBytesInRecord - 1) {
-                break;
+        //the field descriptors go up to the 0x0D that ends the header
+        int maxCols = header.numBytesInHeader / 32;
+        List<DBFColumnHeader> headers = new ArrayList<>();
+        int nextByte = is.read();
+        while (nextByte != 13) {
+            if (nextByte < 0) {
+                throw new EOFException("File truncated in header");
+            } else if (headers.size() >= maxCols) {
+                throw new TikaException("Expected new line at end of header");
             }
+            headers.add(readCol(nextByte, is));
+            nextByte = is.read();
         }
+        setFieldLengths(headers, header.numBytesInRecord - 1);
 
+        int numCols = headers.size();
         header.cols = headers.toArray(new DBFColumnHeader[0]);
 
-        int endOfHeader = is.read();
-        if (endOfHeader != 13) {
-            throw new TikaException("Expected new line at end of header");
-        }
         long totalReadSoFar = 32 + (numCols * 32) + 1;
         //there can be extra bytes in the header
         long extraHeaderBytes = header.numBytesInHeader - totalReadSoFar;
@@ -96,9 +96,66 @@ class DBFFileHeader {
         return header;
     }
 
-    private static DBFColumnHeader readCol(InputStream is) throws IOException, TikaException {
+    /**
+     * Sets the lengths of the columns, which must add up to the length of the record.
+     * <p>
+     * The length of a column is in byte 16 of its field descriptor. FoxPro and Clipper
+     * store the length of a character column longer than 255 bytes in two bytes, 16 and 17:
+     * a character column has no decimal count, which is what byte 17 holds for the other
+     * types. The two bytes are used only if the one byte lengths do not fill the record,
+     * so that a file with a stray value in byte 17 is read with its one byte lengths.
+     *
+     * @param cols         columns with the lengths taken from byte 16
+     * @param recordLength length of the record without the byte of the deletion mark
+     */
+    private static void setFieldLengths(List<DBFColumnHeader> cols, int recordLength)
+            throws TikaException {
+        int total = 0;
+        int longTotal = 0;
+        int totalBeforeLastCol = 0;
+        for (DBFColumnHeader col : cols) {
+            totalBeforeLastCol = total;
+            total += col.fieldLength;
+            longTotal += getLongFieldLength(col);
+        }
+        if (total >= recordLength) {
+            if (cols.size() > 1 && totalBeforeLastCol >= recordLength) {
+                throw new TikaException(
+                        "Field lengths (" + total + ") are greater than the record length (" +
+                                recordLength + ")");
+            }
+            return;
+        }
+        if (longTotal != recordLength) {
+            throw new TikaException(
+                    "Field lengths (" + total + ") do not match the record length (" +
+                            recordLength + ")");
+        }
+        for (DBFColumnHeader col : cols) {
+            int longFieldLength = getLongFieldLength(col);
+            if (longFieldLength != col.fieldLength) {
+                //at most 65535, under DBFReader.MAX_FIELD_LENGTH
+                col.fieldLength = longFieldLength;
+                col.decimalCount = 0;
+            }
+        }
+    }
+
+    private static int getLongFieldLength(DBFColumnHeader col) {
+        if (col.getColType() == DBFColumnHeader.ColType.C) {
+            return col.fieldLength | (col.decimalCount << 8);
+        }
+        return col.fieldLength;
+    }
+
+    /**
+     * @param firstByte first byte of the field descriptor, already read
+     */
+    private static DBFColumnHeader readCol(int firstByte, InputStream is)
+            throws IOException, TikaException {
         byte[] fieldRecord = new byte[32];
-        IOUtils.readFully(is, fieldRecord);
+        fieldRecord[0] = (byte) firstByte;
+        IOUtils.readFully(is, fieldRecord, 1, fieldRecord.length - 1);
 
         DBFColumnHeader col = new DBFColumnHeader();
         col.name = new byte[11];
