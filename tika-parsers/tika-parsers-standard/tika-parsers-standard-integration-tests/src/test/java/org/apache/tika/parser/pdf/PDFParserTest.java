@@ -421,11 +421,20 @@ public class PDFParserTest extends TikaTest {
         XMLResult xmlResult = getXML("testOCR.pdf", context);
         assertContains("Happy New Year", xmlResult.xml);
         assertContains("<div class=\"ocr\"><p>", xmlResult.xml);
-        // a value for the one page
+        assertNull(xmlResult.metadata.get(TikaCoreProperties.OCR_REGIONS));
+
+        TesseractOCRConfig layout = new TesseractOCRConfig();
+        layout.setLayout(true);
+        context.set(TesseractOCRConfig.class, layout);
+        xmlResult = getXML("testOCR.pdf", context);
+        assertContains("<div class=\"ocr\"><p>", xmlResult.xml);
+        // one region, on the one page
+        String regions = xmlResult.metadata.get(TikaCoreProperties.OCR_REGIONS);
+        assertTrue(regions.startsWith("[{\"locators\":{\"paginated\":[{\"page\":1}]},\"words\":"),
+                regions);
+        assertEquals(1, regions.split("\"words\"", -1).length - 1, regions);
         assertEquals(1, xmlResult.metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT).length);
         assertEquals(1, xmlResult.metadata.getValues(TikaCoreProperties.OCR_MEAN_CONFIDENCE).length);
-        assertEquals(1,
-                xmlResult.metadata.getValues(TikaCoreProperties.OCR_LOW_CONFIDENCE_RATIO).length);
 
         config.pages().setText(TextPolicy.EXTRACT);
         String txt = getText("testOCR.pdf", new Metadata(), context);

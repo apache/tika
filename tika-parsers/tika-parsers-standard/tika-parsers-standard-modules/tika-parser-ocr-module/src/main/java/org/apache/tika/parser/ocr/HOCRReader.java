@@ -400,7 +400,7 @@ final class HOCRReader {
     }
 
     /** Tesseract writes recognized control characters as they are; XML admits few of them. */
-    private static final class XmlCharFilter extends FilterReader {
+    static final class XmlCharFilter extends FilterReader {
         XmlCharFilter(Reader in) {
             super(in);
         }

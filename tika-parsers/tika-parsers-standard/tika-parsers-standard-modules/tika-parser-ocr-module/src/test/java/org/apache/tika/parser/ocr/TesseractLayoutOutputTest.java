@@ -20,6 +20,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.StringReader;
@@ -30,8 +31,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.extractor.ParentMetadata;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.metadata.TikaPagedText;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.ToXMLContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
@@ -48,6 +51,11 @@ public class TesseractLayoutOutputTest extends TikaTest {
 
     private String xml(String txt, String hocr, TesseractOCRConfig config, Metadata metadata)
             throws Exception {
+        return xml(txt, hocr, config, metadata, new ParseContext());
+    }
+
+    private String xml(String txt, String hocr, TesseractOCRConfig config, Metadata metadata,
+                       ParseContext context) throws Exception {
         File txtFile = tmp.resolve("out.txt").toFile();
         File hocrFile = tmp.resolve("out.hocr").toFile();
         Files.deleteIfExists(txtFile.toPath());
@@ -58,7 +66,6 @@ public class TesseractLayoutOutputTest extends TikaTest {
         if (hocr != null) {
             Files.write(hocrFile.toPath(), hocr.getBytes(UTF_8));
         }
-        ParseContext context = new ParseContext();
         ToXMLContentHandler handler = new ToXMLContentHandler();
         XHTMLContentHandler xhtml = new XHTMLContentHandler(handler, metadata, context);
         xhtml.startDocument();
@@ -85,26 +92,29 @@ public class TesseractLayoutOutputTest extends TikaTest {
         assertNotContained("title=", xml);
         assertNotContained("<span", xml);
         assertNotContained("class=\"page\"", xml);
+        String regions = metadata.get(TikaCoreProperties.OCR_REGIONS);
+        assertTrue(regions.matches("\\[\\{\"locators\":\\{\"paginated\":\\[\\{\"page\":1}]}," +
+                "\"words\":4,\"mean_confidence\":0\\.9\\d\\d,\"low_confidence_ratio\":0\\.000}]"),
+                regions);
         assertArrayEquals(new String[]{"4"}, metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT));
         assertEquals(0.96, Double.parseDouble(metadata.get(TikaCoreProperties.OCR_MEAN_CONFIDENCE)),
                 0.02);
-        assertEquals(0d,
-                Double.parseDouble(metadata.get(TikaCoreProperties.OCR_LOW_CONFIDENCE_RATIO)), 0d);
         assertContains("tesseract 5.4.1", metadata.get(TesseractOCRParser.OCR_SYSTEM));
         assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
     }
 
+    // asked for hOCR, a caller gets tesseract's own
     @Test
-    public void testWordDetail() throws Exception {
-        String xml = xml(TXT, HOCRReaderTest.fixture("testOCR.hocr"), hocrOutput(), new Metadata());
-        assertContains("<div class=\"ocr_page\" title=\"bbox 0 0 136 66\">", xml);
-        assertContains("<p class=\"ocr_par\" title=\"bbox 10 6 117 57\" lang=\"eng\">", xml);
-        assertContains("<span class=\"ocr_line\" title=\"bbox 10 6 116 24; x_size 18\">", xml);
-        assertContains("<span class=\"ocrx_word\" title=\"bbox 10 6 76 24; x_wconf 96\">Apache</span> " +
-                "<span class=\"ocrx_word\" title=\"bbox 82 6 116 20; x_wconf 96\">Tika</span></span>\n",
-                xml);
-        // ids repeat across the images of a container
-        assertNotContained(" id=", xml);
+    public void testHOCROutputIsTesseracts() throws Exception {
+        Metadata metadata = new Metadata();
+        String xml = xml(TXT, HOCRReaderTest.fixture("testOCR.hocr"), hocrOutput(), metadata);
+        assertContains("<div class=\"ocr\"><div class=\"ocr_page\" id=\"page_1\"", xml);
+        assertContains("ppageno 0", xml);
+        assertContains("baseline ", xml);
+        assertContains(" id=\"word_1_1\"", xml);
+        assertContains("x_wconf 96", xml);
+        assertNotContained("ocr-capabilities", xml);
+        assertArrayEquals(new String[]{"4"}, metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT));
     }
 
     // the words of the layout as tesseract's text output has them
@@ -124,10 +134,10 @@ public class TesseractLayoutOutputTest extends TikaTest {
     public void testHeadings() throws Exception {
         String hocr = HOCRReaderTest.fixture("testJournalParser_p1.hocr");
         String xml = xml(textOf(hocr, "\f"), hocr, new TesseractOCRConfig(), new Metadata());
-        assertContains("<h1>Scalability of Controlling Heterogenous Stress-\nEngineered MEMS", xml);
+        assertContains("<p class=\"heading\">Scalability of Controlling Heterogenous Stress-\nEngineered MEMS", xml);
         assertContains("<p>", xml);
         xml = xml(textOf(hocr, "\f"), hocr, hocrOutput(), new Metadata());
-        assertNotContained("<h1", xml);
+        assertNotContained("class=\"heading\"", xml);
         assertContains("<span class=\"ocr_header\"", xml);
     }
 
@@ -137,7 +147,11 @@ public class TesseractLayoutOutputTest extends TikaTest {
         Metadata metadata = new Metadata();
         String xml = xml(textOf(hocr, "\f"), hocr, new TesseractOCRConfig(), metadata);
         assertEquals(2, xml.split("<div class=\"page\">", -1).length - 1, xml);
-        assertEquals(2, metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT).length);
+        String regions = metadata.get(TikaCoreProperties.OCR_REGIONS);
+        assertEquals(2, regions.split("\"page\":", -1).length - 1, regions);
+        assertContains("{\"page\":1}", regions);
+        assertContains("{\"page\":2}", regions);
+        assertEquals(1, metadata.getValues(TikaCoreProperties.OCR_WORD_COUNT).length);
         assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
 
         xml = xml(textOf(hocr, "\f"), hocr, hocrOutput(), new Metadata());
@@ -193,6 +207,58 @@ public class TesseractLayoutOutputTest extends TikaTest {
         assertContains("class=\"ocr\"", xml);
         assertNotContained("Apache", xml);
         assertNull(metadata.get(TikaCoreProperties.OCR_WARNINGS));
+        assertNull(metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
+        assertNull(metadata.get(TikaCoreProperties.OCR_REGIONS));
+    }
+
+    // a page render knows its page; the text of an inline image lands in its parent's content
+    @Test
+    public void testRegionsOfAPageAndOfAnInlineImage() throws Exception {
+        String hocr = HOCRReaderTest.fixture("testOCR.hocr");
+        for (boolean inline : new boolean[]{true, false}) {
+            Metadata parent = new Metadata();
+            ParseContext context = new ParseContext();
+            context.set(ParentMetadata.class, new ParentMetadata(parent));
+            for (int page = 3; page <= 4; page++) {
+                Metadata metadata = new Metadata();
+                metadata.set(TikaPagedText.PAGE_NUMBER, page);
+                metadata.set(TikaCoreProperties.EMBEDDED_ID_PATH, "/" + page);
+                metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                        (inline ? TikaCoreProperties.EmbeddedResourceType.INLINE :
+                                TikaCoreProperties.EmbeddedResourceType.ATTACHMENT).name());
+                xml(TXT, hocr, new TesseractOCRConfig(), metadata, context);
+                assertContains("{\"paginated\":[{\"page\":" + page + "}]}",
+                        metadata.get(TikaCoreProperties.OCR_REGIONS));
+                assertEquals("4", metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
+            }
+            if (!inline) {
+                assertNull(parent.get(TikaCoreProperties.OCR_REGIONS));
+                continue;
+            }
+            String regions = parent.get(TikaCoreProperties.OCR_REGIONS);
+            assertContains("[{\"locators\":{\"paginated\":[{\"page\":3}],\"embedded\":" +
+                    "[{\"id_path\":\"/3\"}]},\"words\":4,", regions);
+            assertContains("},{\"locators\":{\"paginated\":[{\"page\":4}]," +
+                    "\"embedded\":[{\"id_path\":\"/4\"}]},\"words\":4,", regions);
+            assertEquals("8", parent.get(TikaCoreProperties.OCR_WORD_COUNT));
+            assertEquals(0.96, Double.parseDouble(parent.get(TikaCoreProperties.OCR_MEAN_CONFIDENCE)),
+                    0.02);
+        }
+    }
+
+    @Test
+    public void testInlineImageTheContainerGaveNoPage() throws Exception {
+        Metadata parent = new Metadata();
+        ParseContext context = new ParseContext();
+        context.set(ParentMetadata.class, new ParentMetadata(parent));
+        Metadata metadata = new Metadata();
+        metadata.set(TikaCoreProperties.EMBEDDED_ID_PATH, "/1");
+        metadata.set(TikaCoreProperties.EMBEDDED_RESOURCE_TYPE,
+                TikaCoreProperties.EmbeddedResourceType.INLINE.name());
+        xml(TXT, HOCRReaderTest.fixture("testOCR.hocr"), new TesseractOCRConfig(), metadata, context);
+        assertContains("{\"paginated\":[{\"page\":1}]}", metadata.get(TikaCoreProperties.OCR_REGIONS));
+        assertContains("[{\"locators\":{\"embedded\":[{\"id_path\":\"/1\"}]},\"words\":4,",
+                parent.get(TikaCoreProperties.OCR_REGIONS));
     }
 
     @Test

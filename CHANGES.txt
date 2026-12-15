@@ -34,9 +34,12 @@ Release 4.4.0 - ???
      turns any of them back on. Single-file tika-app, the GUI, and -z/-Z unpacking of
      a single file without a config keep them (TIKA-5114).
 
-   * Tesseract OCR: the default timeoutMillis for one tesseract call is 180000 (was
-     120000). Tesseract now also writes the layout of each page, which takes longer on
-     pages with very many words (TIKA-5120).
+   * Tesseract OCR: the output has a paragraph for each paragraph of tesseract's text
+     and, for an image of more than one page, a div for each page. It was one run of
+     text. With "layout": true tesseract also writes the layout of each page (hOCR),
+     and its confidence in the words is in tk:ocr-regions, tk:ocr-word-count and
+     tk:ocr-mean-confidence; that takes longer on pages with very many words
+     (TIKA-5120).
 
   EXTRACTION AND FORMATS
 

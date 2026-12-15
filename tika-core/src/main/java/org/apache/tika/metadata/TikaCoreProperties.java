@@ -162,25 +162,25 @@ public interface TikaCoreProperties {
     Property OCR_WARNINGS = Property.reservedInternalTextBag(TIKA_META_PREFIX + "ocr-warnings");
 
     /**
-     * Words a text recognizer returned with a confidence, one value per recognized page.
+     * What a text recognizer made of each region it found words in: a JSON array with, per
+     * region, its {@code locators} as in {@link #TIKA_CHUNKS} (the page; for the image a
+     * region came from, its {@code tk:embedded-id-path}), the {@code words} the recognizer
+     * gave a confidence, its {@code mean_confidence} in them, 0 to 1 and weighted by word
+     * length, and the {@code low_confidence_ratio}, the share of them under 0.5. A
+     * recognizer's own certainty: not accuracy, and not comparable between recognizers.
      */
-    Property OCR_WORD_COUNT =
-            Property.reservedInternalIntegerSequence(TIKA_META_PREFIX + "ocr-word-count");
+    Property OCR_REGIONS = Property.reservedInternalJson(TIKA_META_PREFIX + "ocr-regions");
 
     /**
-     * A text recognizer's own certainty in its words, 0 to 1, weighted by word length; one
-     * value per recognized page that has such words. Not accuracy, and not comparable
-     * between recognizers.
+     * The words of all of a document's {@link #OCR_REGIONS}.
+     */
+    Property OCR_WORD_COUNT = Property.reservedInternalInteger(TIKA_META_PREFIX + "ocr-word-count");
+
+    /**
+     * The mean confidence over a document's {@link #OCR_REGIONS}, weighted by their words.
      */
     Property OCR_MEAN_CONFIDENCE =
-            Property.reservedInternalRealSequence(TIKA_META_PREFIX + "ocr-mean-confidence");
-
-    /**
-     * The share of a page's words whose confidence is under 0.5, per recognized page that
-     * has words with a confidence.
-     */
-    Property OCR_LOW_CONFIDENCE_RATIO =
-            Property.reservedInternalRealSequence(TIKA_META_PREFIX + "ocr-low-confidence-ratio");
+            Property.reservedInternalReal(TIKA_META_PREFIX + "ocr-mean-confidence");
 
     /**
      * The inference inputs a parser released for this document (TEXT, PAGES, ...), written

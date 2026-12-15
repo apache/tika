@@ -71,6 +71,8 @@ public class TesseractOCRConfig implements Serializable {
     private long minFileSizeToOcr = 0;
     // The format of the ocr'ed output to be returned, txt or hocr.
     private OUTPUT_TYPE outputType = OUTPUT_TYPE.TXT;
+    // See setLayout.
+    private boolean layout = false;
     // Tesseract page segmentation mode.
     private String pageSegMode = "1";
     // See setPageSeparator.
@@ -84,7 +86,7 @@ public class TesseractOCRConfig implements Serializable {
     // runtime switch to turn off OCR
     private boolean skipOcr = false;
     // Maximum time (seconds) to wait for the ocring process termination
-    private long timeoutMillis = 180_000;
+    private long timeoutMillis = 120_000;
     // See addOtherTesseractConfig.
     private HashMap<String, String> otherTesseractConfig = new HashMap<>();
     private InlineImageText inlineImageText = InlineImageText.PARENT;
@@ -280,10 +282,28 @@ public class TesseractOCRConfig implements Serializable {
 
     /**
      * Set maximum time (millis) to wait for the ocring process to terminate.
-     * Default value is 180000ms.
+     * Default value is 120000ms.
      */
     public void setTimeoutMillis(long timeoutMillis) {
         this.timeoutMillis = timeoutMillis;
+    }
+
+    /**
+     * @see #setLayout(boolean)
+     */
+    public boolean isLayout() {
+        return layout;
+    }
+
+    /**
+     * Whether tesseract also writes the layout of each page (hOCR), from which comes the
+     * confidence in the metadata. It takes tesseract longer on pages with very many words.
+     * Without it the output is from tesseract's text alone, and there is no confidence.
+     * {@link OUTPUT_TYPE#HOCR} asks for the layout whatever is set here.
+     * Default value is false.
+     */
+    public void setLayout(boolean layout) {
+        this.layout = layout;
     }
 
     /**

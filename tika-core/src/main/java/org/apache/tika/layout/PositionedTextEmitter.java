@@ -19,7 +19,6 @@ package org.apache.tika.layout;
 import static org.apache.tika.sax.XHTMLContentHandler.XHTML;
 
 import java.util.List;
-import java.util.Locale;
 
 import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
@@ -29,16 +28,14 @@ import org.apache.tika.layout.PositionedLine.Role;
 
 /**
  * Writes pages as XHTML, one page per call. Words are separated by a space and lines by a
- * newline. Without word detail, a paragraph is a {@code p}, or an {@code h1} for the lines the
- * source called a heading. With it, every level is an element that carries its box, in the
- * class names and {@code title} properties of hOCR.
+ * newline. A paragraph is a {@code p}, with the class {@code heading}, {@code caption} or
+ * {@code pullout} for the lines the source called one.
  */
 public final class PositionedTextEmitter {
 
     private final ContentHandler xhtml;
     private final boolean markPages;
     private final String pageSeparator;
-    private final boolean wordDetail;
     private int pages;
     private int elements;
 
@@ -46,12 +43,10 @@ public final class PositionedTextEmitter {
      * @param markPages     whether each page gets a {@code div class="page"}
      * @param pageSeparator written between pages; null or empty for none
      */
-    public PositionedTextEmitter(ContentHandler xhtml, boolean markPages, String pageSeparator,
-                                 boolean wordDetail) {
+    public PositionedTextEmitter(ContentHandler xhtml, boolean markPages, String pageSeparator) {
         this.xhtml = xhtml;
         this.markPages = markPages;
         this.pageSeparator = pageSeparator == null ? "" : pageSeparator;
-        this.wordDetail = wordDetail;
     }
 
     public void page(PositionedPage page) throws SAXException {
@@ -59,31 +54,13 @@ public final class PositionedTextEmitter {
             characters(pageSeparator);
         }
         if (markPages) {
-            start("div", "page", null);
+            start("div", "page");
         }
         elements = 0;
-        if (wordDetail) {
-            BoundingBox box = Float.isNaN(page.width()) || Float.isNaN(page.height()) ? null :
-                    new BoundingBox(0, 0, page.width(), page.height());
-            start("div", "ocr_page", title(box, null));
-        }
         for (PositionedBlock block : page.blocks()) {
-            if (wordDetail) {
-                start("div", "ocr_carea", title(block.bbox(), null));
-            }
             for (PositionedParagraph paragraph : block.paragraphs()) {
-                if (wordDetail) {
-                    detailed(paragraph);
-                } else {
-                    plain(paragraph);
-                }
+                plain(paragraph);
             }
-            if (wordDetail) {
-                end("div");
-            }
-        }
-        if (wordDetail) {
-            end("div");
         }
         if (markPages) {
             end("div");
@@ -96,13 +73,12 @@ public final class PositionedTextEmitter {
         int i = 0;
         while (i < lines.size()) {
             Role role = lines.get(i).role();
-            String element = role == Role.HEADING ? "h1" : "p";
-            String clazz = role == Role.CAPTION ? "caption" : role == Role.PULLOUT ? "pullout" : null;
+            String clazz = clazz(role);
             // as plain text, a blank line between blocks sets them apart from their own lines
             if (elements++ > 0) {
                 characters("\n");
             }
-            start(element, clazz, null);
+            start("p", clazz);
             boolean first = true;
             for (; i < lines.size() && lines.get(i).role() == role; i++) {
                 if (!first) {
@@ -111,31 +87,18 @@ public final class PositionedTextEmitter {
                 first = false;
                 words(lines.get(i));
             }
-            end(element);
+            end("p");
         }
     }
 
-    private void detailed(PositionedParagraph paragraph) throws SAXException {
-        AttributesImpl attrs = attributes("ocr_par", title(paragraph.bbox(), null));
-        if (paragraph.lang() != null) {
-            attrs.addAttribute("", "lang", "lang", "CDATA", paragraph.lang());
-        }
-        if (paragraph.rightToLeft()) {
-            attrs.addAttribute("", "dir", "dir", "CDATA", "rtl");
-        }
-        xhtml.startElement(XHTML, "p", "p", attrs);
-        boolean first = true;
-        for (PositionedLine line : paragraph.lines()) {
-            if (!first) {
-                characters("\n");
-            }
-            first = false;
-            String size = Float.isNaN(line.fontSize()) ? null : "x_size " + number(line.fontSize());
-            start("span", lineClass(line.role()), title(line.bbox(), size));
-            words(line);
-            end("span");
-        }
-        end("p");
+    // the source's label is a class, not an element: it is too often wrong to be an h1
+    private static String clazz(Role role) {
+        return switch (role) {
+            case HEADING -> "heading";
+            case CAPTION -> "caption";
+            case PULLOUT -> "pullout";
+            default -> null;
+        };
     }
 
     private void words(PositionedLine line) throws SAXException {
@@ -145,61 +108,16 @@ public final class PositionedTextEmitter {
                 characters(" ");
             }
             first = false;
-            if (wordDetail) {
-                String confidence = Float.isNaN(word.confidence()) ? null :
-                        "x_wconf " + Math.round(word.confidence() * 100);
-                start("span", "ocrx_word", title(word.bbox(), confidence));
-            }
             characters(word.text());
-            if (wordDetail) {
-                end("span");
-            }
         }
     }
 
-    private static String lineClass(Role role) {
-        switch (role) {
-            case HEADING:
-                return "ocr_header";
-            case CAPTION:
-                return "ocr_caption";
-            case PULLOUT:
-                return "ocr_textfloat";
-            default:
-                return "ocr_line";
-        }
-    }
-
-    private static String title(BoundingBox box, String property) {
-        String bbox = box == null ? null :
-                "bbox " + number(box.x0()) + " " + number(box.y0()) + " " + number(box.x1()) +
-                        " " + number(box.y1());
-        if (bbox == null) {
-            return property;
-        }
-        return property == null ? bbox : bbox + "; " + property;
-    }
-
-    private static String number(float f) {
-        if (f == Math.rint(f)) {
-            return Long.toString((long) f);
-        }
-        return String.format(Locale.ROOT, "%.2f", f);
-    }
-
-    private static AttributesImpl attributes(String clazz, String title) {
+    private void start(String element, String clazz) throws SAXException {
         AttributesImpl attrs = new AttributesImpl();
         if (clazz != null) {
             attrs.addAttribute("", "class", "class", "CDATA", clazz);
         }
-        if (title != null) {
-            attrs.addAttribute("", "title", "title", "CDATA", title);
-        }
-        return attrs;
-    }
-
-    private void start(String element, String clazz, String title) throws SAXException {
-        xhtml.startElement(XHTML, element, element, attributes(clazz, title));
+        xhtml.startElement(XHTML, element, element, attrs);
     }
 
     private void end(String element) throws SAXException {

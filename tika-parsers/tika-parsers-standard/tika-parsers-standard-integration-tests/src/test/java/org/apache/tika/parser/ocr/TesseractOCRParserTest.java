@@ -135,8 +135,7 @@ public class TesseractOCRParserTest extends TikaTest {
                 runOCR(resource, nonOCRContains, 2, BasicContentHandlerFactory.HANDLER_TYPE.XML,
                         TesseractOCRConfig.OUTPUT_TYPE.HOCR);
 
-        assertContains("<span class=\"ocrx_word\" title=\"bbox ", contents);
-        assertNotContained(" id=\"word_1_1\"", contents);
+        assertContains("<span class=\"ocrx_word\" id=\"word_1_1\"", contents);
         assertContains("Happy</span>", contents);
 
     }

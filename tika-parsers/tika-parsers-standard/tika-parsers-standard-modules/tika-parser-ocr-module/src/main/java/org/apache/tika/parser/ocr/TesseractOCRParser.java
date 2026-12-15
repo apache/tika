@@ -39,7 +39,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -51,9 +50,11 @@ import javax.imageio.ImageIO;
 import org.apache.commons.io.IOUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xml.sax.Attributes;
 import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
+import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.annotation.TikaComponent;
 import org.apache.tika.config.ConfigDeserializer;
@@ -77,15 +78,17 @@ import org.apache.tika.layout.PositionedTextEmitter;
 import org.apache.tika.layout.PositionedWord;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
-import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.metadata.TikaPagedText;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.AbstractExternalProcessParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.enricher.OcrRegions;
 import org.apache.tika.parser.enricher.OcrWarnings;
 import org.apache.tika.parser.enricher.TextRecognizer;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.ProcessUtils;
 import org.apache.tika.utils.StringUtils;
+import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * TesseractOCRParser powered by tesseract-ocr engine. To enable this parser,
@@ -422,9 +425,15 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             }
             return;
         }
-        boolean markPages = layout.pages > 1 && (detail || config.getPageSeparator().isEmpty());
-        PositionedTextEmitter emitter = new PositionedTextEmitter(xhtml, markPages,
-                detail ? null : config.getPageSeparator(), detail);
+        if (detail) {
+            try (InputStream is = new FileInputStream(hocr)) {
+                extractHOCROutput(is, xhtml, layout.pages > 1);
+            }
+            return;
+        }
+        boolean markPages = layout.pages > 1 && config.getPageSeparator().isEmpty();
+        PositionedTextEmitter emitter =
+                new PositionedTextEmitter(xhtml, markPages, config.getPageSeparator());
         AttributesImpl attrs = new AttributesImpl();
         attrs.addAttribute("", "class", "class", "CDATA", "ocr");
         xhtml.startElement(XHTML, "div", "div", attrs);
@@ -433,6 +442,63 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             HOCRReader.read(reader, emitter::page);
         }
         xhtml.endElement(XHTML, "div", "div");
+    }
+
+    // tesseract's own hOCR, without its header
+    void extractHOCROutput(InputStream is, ContentHandler xhtml, boolean markPages)
+            throws TikaException, IOException, SAXException {
+        AttributesImpl attrs = new AttributesImpl();
+        attrs.addAttribute("", "class", "class", "CDATA", "ocr");
+        xhtml.startElement(XHTML, "div", "div", attrs);
+        // its own context: the doctype of tesseract's output is not a reference in the image
+        XMLReaderUtils.parseSAX(new HOCRReader.XmlCharFilter(new InputStreamReader(is, UTF_8)),
+                new HOCRPassThroughHandler(xhtml, markPages), new ParseContext());
+        xhtml.endElement(XHTML, "div", "div");
+    }
+
+    private static final class HOCRPassThroughHandler extends DefaultHandler {
+        private static final Set<String> IGNORE = Set.of("html", "head", "title", "meta", "body");
+        private final ContentHandler xhtml;
+        private final boolean markPages;
+        private int depth;
+        private int pageDepth = -1;
+
+        HOCRPassThroughHandler(ContentHandler xhtml, boolean markPages) {
+            this.xhtml = xhtml;
+            this.markPages = markPages;
+        }
+
+        @Override
+        public void startElement(String uri, String local, String name, Attributes attributes)
+                throws SAXException {
+            if (!IGNORE.contains(name)) {
+                if (markPages && pageDepth < 0 && "ocr_page".equals(attributes.getValue("class"))) {
+                    startPage(xhtml);
+                    pageDepth = depth;
+                }
+                depth++;
+                xhtml.startElement(uri, local, name, attributes);
+            }
+        }
+
+        @Override
+        public void endElement(String uri, String local, String name) throws SAXException {
+            if (!IGNORE.contains(name)) {
+                xhtml.endElement(uri, local, name);
+                if (--depth == pageDepth) {
+                    xhtml.endElement(XHTML, "div", "div");
+                    pageDepth = -1;
+                }
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            // outside the page is the header and its indentation
+            if (depth > 0) {
+                xhtml.characters(ch, start, length);
+            }
+        }
     }
 
     /**
@@ -480,13 +546,12 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         if (ocrSystem != null) {
             metadata.set(OCR_SYSTEM, ocrSystem);
         }
-        for (ConfidenceRollup rollup : rollups) {
-            if (rollup.wordCount() == 0) {
-                continue;
-            }
-            metadata.add(TikaCoreProperties.OCR_WORD_COUNT, rollup.wordCount());
-            metadata.add(TikaCoreProperties.OCR_MEAN_CONFIDENCE, round(rollup.mean()));
-            metadata.add(TikaCoreProperties.OCR_LOW_CONFIDENCE_RATIO, round(rollup.lowRatio()));
+        // one page is the image itself, which its container may have placed on a page
+        Integer page = rollups.size() == 1 ? metadata.getInt(TikaPagedText.PAGE_NUMBER) : null;
+        for (int i = 0; i < rollups.size(); i++) {
+            ConfidenceRollup rollup = rollups.get(i);
+            OcrRegions.add(parseContext, metadata, page == null ? i + 1 : page,
+                    page != null, rollup.wordCount(), rollup.mean(), rollup.lowRatio());
         }
         return new Layout(rollups.size(), complete);
     }
@@ -519,10 +584,6 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
             }
         }
         return words;
-    }
-
-    private static String round(float f) {
-        return String.format(Locale.ROOT, "%.3f", f);
     }
 
     // anything after a form feed, which tesseract writes between pages or, in older
@@ -706,7 +767,10 @@ public class TesseractOCRParser extends AbstractExternalProcessParser
         cmd.addAll(Arrays.asList("-c", "page_separator=" + pageSeparator, "-c",
                 (config.isPreserveInterwordSpacing()) ? "preserve_interword_spaces=1" :
                         "preserve_interword_spaces=0",
-                "txt", "hocr"));
+                "txt"));
+        if (config.isLayout() || config.getOutputType() == TesseractOCRConfig.OUTPUT_TYPE.HOCR) {
+            cmd.add("hocr");
+        }
         return cmd;
     }
 

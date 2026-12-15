@@ -28,6 +28,9 @@
         "inputNameOnStdin": true,
         // Tesseract language(s); join multiple with '+', e.g. "eng+fra".
         "language": "eng",
+        // Also read the layout of each page, for confidence in the metadata. Takes longer
+        // on pages with very many words. HOCR output implies it.
+        "layout": false,
         // Skip OCR for files larger than this many bytes.
         "maxFileSizeToOcr": 2147483647,
         // Skip OCR for files smaller than this many bytes.
@@ -58,7 +61,7 @@
         // Directory with the tesseract binary (empty = on PATH).
         "tesseractPath": "",
         // Max seconds to wait for the OCR process.
-        "timeoutMillis": 180000
+        "timeoutMillis": 120000
       }
     }
   ]
