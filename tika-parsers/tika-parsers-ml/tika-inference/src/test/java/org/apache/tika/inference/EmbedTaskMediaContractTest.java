@@ -68,7 +68,7 @@ public class EmbedTaskMediaContractTest {
         int timeoutOnCut = -1;
         int ioOnCut = -1;
         long durationMs = 65_000;
-        final Set<Boolean> oneThread = ConcurrentHashMap.newKeySet();
+        final Set<Integer> threads = ConcurrentHashMap.newKeySet();
 
         FakeSegmenter(boolean available) {
             this.available = available;
@@ -90,9 +90,9 @@ public class EmbedTaskMediaContractTest {
 
         @Override
         public Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
-                        boolean oneThread, ParseContext context)
+                        int threads, ParseContext context)
                 throws IOException, TikaException {
-            this.oneThread.add(oneThread);
+            this.threads.add(threads);
             if (!cutDirs.contains(dir)) {
                 cutDirs.add(dir);
             }
@@ -189,7 +189,19 @@ public class EmbedTaskMediaContractTest {
         new EmbedTask().run(binding(), List.of(unit), engine, cuts(1));
         assertEquals(3, chunks(unit).size());
         assertEquals(3, fake.cuts);
-        assertEquals(Set.of(false), fake.oneThread, "a cut running alone keeps ffmpeg's threads");
+        assertEquals(Set.of(1), fake.threads);
+        assertReleased();
+    }
+
+    /** Three cells on eight cores: three ffmpeg at once, two threads each. */
+    @Test
+    public void testFewCellsShareTheCores() throws Exception {
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
+        InferenceUnit unit = unit("a.mp4");
+        new EmbedTask().run(binding(), List.of(unit), engine, cuts(8));
+        assertEquals(3, chunks(unit).size());
+        assertEquals(Set.of(2), fake.threads);
         assertReleased();
     }
 
@@ -315,7 +327,7 @@ public class EmbedTaskMediaContractTest {
         Map<Integer, Thread> cutBy = new ConcurrentHashMap<>();
         AtomicInteger fewestCutAtASend = new AtomicInteger(Integer.MAX_VALUE);
         List<Path> dirs = new ArrayList<>();
-        Set<Boolean> held = ConcurrentHashMap.newKeySet();
+        Set<Integer> held = ConcurrentHashMap.newKeySet();
         EmbedTask.segmenter = new MediaSegmenter() {
             @Override
             public boolean available() {
@@ -329,9 +341,9 @@ public class EmbedTaskMediaContractTest {
 
             @Override
             public Path cut(Path media, Cell cell, Modality modality, Path dir,
-                            MediaFormats formats, boolean oneThread, ParseContext context)
+                            MediaFormats formats, int threads, ParseContext context)
                     throws IOException {
-                held.add(oneThread);
+                held.add(threads);
                 most.accumulateAndGet(cutting.incrementAndGet(), Math::max);
                 try {
                     synchronized (dirs) {
@@ -384,7 +396,7 @@ public class EmbedTaskMediaContractTest {
         InferenceUnit unit = unit("a.mp4");
         new EmbedTask().run(binding(), List.of(unit), threeAtOnce, cuts(3));
         assertEquals(3, most.get(), "never more cuts at once than segmentThreads");
-        assertEquals(Set.of(true), held, "cuts running side by side get one core each");
+        assertEquals(Set.of(1), held, "more cells than cores: one thread each");
         assertEquals(10, fewestCutAtASend.get(), "every cell is cut before the first request");
         List<Chunk> chunks = chunks(unit);
         assertEquals(10, chunks.size());

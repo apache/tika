@@ -145,9 +145,10 @@ Release 4.4.0 - ???
 
    * Embedding requests for one document go out up to maxConcurrentRequests at once (an
      openai-embedding-engine option, 4 unless set; 1 sends them in turn, as before). An
-     audio or video file is cut into all its segments before the first request, up to
-     media-formats.segmentThreads ffmpeg processes at once (4 unless set; 1 cuts in turn,
-     as before), each on one core. A server sees up to numClients times those numbers.
+     audio or video file is cut into all its segments before the first request, by
+     several ffmpeg processes at once that share media-formats.segmentThreads cores (the
+     machine's cores unless set; before, one ffmpeg at a time with its own thread count).
+     A server sees up to numClients times those numbers.
      When the time budget runs out while a file is being cut, nothing is sent for that
      file (TIKA-5122).
 

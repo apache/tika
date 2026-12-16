@@ -438,17 +438,19 @@ A file in any other format fails with an error that names the format. The defaul
 WebM). Setting `allowedFormats` replaces that list, so restate the defaults you want to
 keep. Only the operator's configuration can set `media-formats`, not a request.
 
-The same block sets how many ffmpeg processes cut one file at once:
+The same block sets how many cores cut one file:
 
 [source,json]
 ----
-{ "parse-context": { "media-formats": { "segmentThreads": 4 } } }
+{ "parse-context": { "media-formats": { "segmentThreads": 8 } } }
 ----
 
-4 is the default. Above 1, each ffmpeg is held to one core, so a server that parses many
-videos at once has up to `numClients` x `segmentThreads` cores cutting. At 1 the cuts run in
-turn and ffmpeg picks its own thread count, which for video is several cores: 1 is not the
-lightest setting, and 2 or 3 cut video slower than 1 on an idle machine. Use 1, or 4 and up.
+The default is the machine's cores as the JVM counts them, which honours a container's
+limit. The cores are shared out between the ffmpeg processes running at once: a file of two
+segments gets two ffmpeg with half the cores each as threads, a long file gets one ffmpeg
+per core with one thread each. A server that parses many videos at once has up to
+`numClients` x `segmentThreads` cores cutting, so lower it there; one thread per ffmpeg is
+the cheapest way to cut, and at 1 the cuts run in turn on one core.
 
 ffmpeg picks a format from a file's content, not its name, and some formats are scripts
 that tell it to open other files or URLs. Leave those out of `allowedFormats`: `concat`,
@@ -491,8 +493,8 @@ warning in its metadata rather than failed, the way OCR behaves without tesserac
 
 ffmpeg runs under the parse's time budget: each probe and cut asks for its own cap (60 s and
 5 min) and gets the smaller of that and what remains of the request's total timeout, with
-the wait counted as progress. A file is cut whole before its first request, up to
-`segmentThreads` cuts at once; the cuts stay on
+the wait counted as progress. A file is cut whole before its first request, sharing
+`segmentThreads` cores; the cuts stay on
 disk until the file's last request (about 20 MB an hour of audio, 100 MB an hour of video).
 When the budget runs out while cutting, the task stops with nothing sent for that file; when
 it runs out while sending, the task writes the segments it has embedded and stops. Either

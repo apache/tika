@@ -140,7 +140,7 @@ public class FfmpegSegmenterTest {
         Path dir = Files.createDirectory(tmp.resolve("cuts"));
         assertThrows(TikaException.class, () -> segmenter.cut(script,
                 new MediaSegmenter.Cell(0, 0, 3000), Modality.AUDIO, dir, new MediaFormats(),
-                false, new ParseContext()));
+                1, new ParseContext()));
     }
 
     @Test

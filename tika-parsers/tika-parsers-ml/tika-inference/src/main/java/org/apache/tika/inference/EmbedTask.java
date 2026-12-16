@@ -403,8 +403,8 @@ public class EmbedTask implements InferenceTask {
      * a chunk that groups with this one.
      * <p>
      * Contract, per unit: a unit without the channel is skipped; a unit whose probe fails is
-     * reported once and the next unit runs. Every cell is cut first, up to
-     * {@code media-formats.segmentThreads} ffmpeg at once, so a short file's cuts run side by side
+     * reported once and the next unit runs. Every cell is cut first, sharing
+     * {@code media-formats.segmentThreads} cores between the ffmpeg running at once, so a short file's cuts run side by side
      * as a long one's do; a cell whose cut fails or is over {@code maxBytes} is skipped and
      * reported. The cuts are then sent like any other batches (see {@link #send}): a request
      * the engine rejects is retried one cell at a time from the same cut files. The unit's
@@ -464,14 +464,15 @@ public class EmbedTask implements InferenceTask {
             List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
             Path dir = Files.createTempDirectory("tika-media-");
             try {
-                // ffmpeg is held to one core only when cuts run side by side
-                boolean oneThread = Math.min(cells.size(), formats.getSegmentThreads()) > 1;
+                // the cores are shared out: few cells get several threads each, many get one
+                int atOnce = Math.max(1, Math.min(cells.size(), formats.getSegmentThreads()));
+                int threads = formats.getSegmentThreads() / atOnce;
                 List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
                 for (MediaSegmenter.Cell cell : cells) {
-                    jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, oneThread, ctx));
+                    jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
                 }
                 List<Cut> cuts = new ArrayList<>();
-                for (Cut cut : each(jobs, formats.getSegmentThreads(),
+                for (Cut cut : each(jobs, atOnce,
                         c -> c.fatal() != null, context)) {
                     if (cut.fatal() != null) {
                         rethrow(cut.fatal());
@@ -531,9 +532,9 @@ public class EmbedTask implements InferenceTask {
     /** One ffmpeg; a cut over maxBytes is deleted at once. Never throws. */
     private static Cut cut(InferenceBinding binding, InferenceUnit unit, MediaSegmenter.Cell cell,
                            Modality modality, Path dir, MediaFormats formats,
-                           boolean oneThread, ParseContext context) {
+                           int threads, ParseContext context) {
         try {
-            Path path = segmenter.cut(unit.getPath(), cell, modality, dir, formats, oneThread,
+            Path path = segmenter.cut(unit.getPath(), cell, modality, dir, formats, threads,
                     context);
             if (binding.getMaxBytes() >= 0 && Files.size(path) > binding.getMaxBytes()) {
                 Files.deleteIfExists(path);
