@@ -450,7 +450,9 @@ limit. The cores are shared out between the ffmpeg processes running at once: a 
 segments gets two ffmpeg with half the cores each as threads, a long file gets one ffmpeg
 per core with one thread each. A server that parses many videos at once has up to
 `numClients` x `segmentThreads` cores cutting, so lower it there; one thread per ffmpeg is
-the cheapest way to cut, and at 1 the cuts run in turn on one core.
+the cheapest way to cut, and at 1 the cuts run in turn on one core. Each ffmpeg also holds
+memory outside the JVM's heap, about 80 MB for a 480p source and more for larger video, so
+size a container for `numClients` x `segmentThreads` of them.
 
 ffmpeg picks a format from a file's content, not its name, and some formats are scripts
 that tell it to open other files or URLs. Leave those out of `allowedFormats`: `concat`,
