@@ -58,9 +58,10 @@ interface MediaSegmenter {
     /**
      * Writes one cell's audio or picture into {@code dir} and returns the file. Idempotent
      * per cell: an existing cut is returned, not redone, so a retried request re-reads it.
+     * {@code oneThread} holds the cut to one core, for when others run beside it.
      */
     Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
-             ParseContext context)
+             boolean oneThread, ParseContext context)
             throws IOException, TikaException;
 
     /**

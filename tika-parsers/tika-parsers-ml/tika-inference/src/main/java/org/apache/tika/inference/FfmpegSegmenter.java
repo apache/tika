@@ -127,22 +127,31 @@ final class FfmpegSegmenter implements MediaSegmenter {
 
     @Override
     public Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
-                    ParseContext context)
+                    boolean oneThread, ParseContext context)
             throws IOException, TikaException {
         boolean audio = modality == Modality.AUDIO;
         Path out = dir.resolve(cell.index() + (audio ? ".ogg" : ".mp4"));
         if (Files.exists(out)) {
             return out;
         }
+        // beside other cuts, one core each: x264 would spread a 25 s clip over six and burn
+        // twice the cpu. Alone, the JVM's count: ffmpeg's own is the host's cores, not the
+        // container's.
+        String n = oneThread ? "1" : Integer.toString(Runtime.getRuntime().availableProcessors());
+        List<String> threads = List.of("-threads", n);
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-hide_banner", "-loglevel", "error",
-                "-y", "-ss", ms(cell.startMs()), "-t", ms(cell.endMs() - cell.startMs()),
+                "-nostdin", "-y", "-filter_threads", n));
+        cmd.addAll(threads);
+        cmd.addAll(List.of("-ss", ms(cell.startMs()), "-t", ms(cell.endMs() - cell.startMs()),
                 "-format_whitelist", String.join(",", formats.getAllowedFormats()),
                 "-i", media.toAbsolutePath().toString()));
         if (audio) {
             cmd.addAll(List.of("-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k"));
         } else {
-            cmd.addAll(List.of("-an", "-vf", "scale=-2:360", "-c:v", "libx264", "-preset",
-                    "veryfast", "-crf", "28", "-movflags", "+faststart"));
+            cmd.addAll(List.of("-an", "-vf", "scale=-2:360"));
+            cmd.addAll(threads);
+            cmd.addAll(List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                    "-movflags", "+faststart"));
         }
         cmd.add(out.toAbsolutePath().toString());
         FileProcessResult r = ProcessUtils.execute(new ProcessBuilder(cmd), context,

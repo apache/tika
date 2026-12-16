@@ -28,6 +28,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.http.TikaTestHttpServer;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -61,6 +68,7 @@ public class EmbedTaskMediaContractTest {
         int timeoutOnCut = -1;
         int ioOnCut = -1;
         long durationMs = 65_000;
+        final Set<Boolean> oneThread = ConcurrentHashMap.newKeySet();
 
         FakeSegmenter(boolean available) {
             this.available = available;
@@ -82,8 +90,9 @@ public class EmbedTaskMediaContractTest {
 
         @Override
         public Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
-                        ParseContext context)
+                        boolean oneThread, ParseContext context)
                 throws IOException, TikaException {
+            this.oneThread.add(oneThread);
             if (!cutDirs.contains(dir)) {
                 cutDirs.add(dir);
             }
@@ -118,6 +127,8 @@ public class EmbedTaskMediaContractTest {
         engine.setModel("m");
         engine.setMediaInput(OpenAIEmbeddingEngine.MEDIA_INPUT_OBJECT);
         engine.setMaxBatchSize(2);
+        // the queued responses are answered in request order
+        engine.setMaxConcurrentRequests(1);
         engine.initialize();
         fake = new FakeSegmenter(true);
         real = EmbedTask.segmenter;
@@ -161,15 +172,24 @@ public class EmbedTaskMediaContractTest {
         }
     }
 
+    private static ParseContext cuts(int segmentThreads) {
+        MediaFormats formats = new MediaFormats();
+        formats.setSegmentThreads(segmentThreads);
+        ParseContext context = new ParseContext();
+        context.set(MediaFormats.class, formats);
+        return context;
+    }
+
     /** 65 s at 25/5 is three cells: [0,25] [20,45] [40,65]; batch 2 means requests of 2 and 1. */
     @Test
     public void testHappyPathReleasesTheDir() throws Exception {
         server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
         server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
         InferenceUnit unit = unit("a.mp4");
-        new EmbedTask().run(binding(), List.of(unit), engine, new ParseContext());
+        new EmbedTask().run(binding(), List.of(unit), engine, cuts(1));
         assertEquals(3, chunks(unit).size());
         assertEquals(3, fake.cuts);
+        assertEquals(Set.of(false), fake.oneThread, "a cut running alone keeps ffmpeg's threads");
         assertReleased();
     }
 
@@ -182,7 +202,7 @@ public class EmbedTaskMediaContractTest {
         server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
         InferenceUnit unit = unit("a.mp4");
         TikaException e = assertThrows(TikaException.class,
-                () -> new EmbedTask().run(binding(), List.of(unit), engine, new ParseContext()));
+                () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(1)));
         assertTrue(e.getMessage().contains("bad cell"), e.getMessage());
         List<Chunk> chunks = chunks(unit);
         assertEquals(2, chunks.size(), "the good cells keep their vectors");
@@ -193,19 +213,34 @@ public class EmbedTaskMediaContractTest {
         assertReleased();
     }
 
-    /** The budget runs out under the tool on cell 2: cells 0-1 are written, nothing more is tried. */
+    /** The budget runs out under the tool on cell 2: cutting comes first, so nothing is sent. */
     @Test
-    public void testTimeoutKeepsWhatWasEmbedded() throws Exception {
-        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
+    public void testTimeoutWhileCuttingStopsTheTask() throws Exception {
         fake.timeoutOnCut = 2;
         InferenceUnit first = unit("a.mp4");
         InferenceUnit second = unit("b.mp4");
         MediaSegmenter.Timeout t = assertThrows(MediaSegmenter.Timeout.class,
-                () -> new EmbedTask().run(binding(), List.of(first, second), engine, new ParseContext()));
+                () -> new EmbedTask().run(binding(), List.of(first, second), engine, cuts(1)));
         assertTrue(t.getMessage().contains("budget"), t.getMessage());
+        assertNull(first.getTarget().get(TikaCoreProperties.TIKA_CHUNKS));
+        assertNull(second.getTarget().get(TikaCoreProperties.TIKA_CHUNKS), "no later unit runs");
+        assertEquals(2, fake.cuts, "no cell is cut after the timeout");
+        assertEquals(0, server.getRequestCount());
+        assertReleased();
+    }
+
+    /** The engine stops answering on the second request: the first batch is written, then it propagates. */
+    @Test
+    public void testTimeoutWhileSendingKeepsWhatWasEmbedded() throws Exception {
+        engine.setTimeoutMillis(200);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1), 1500));
+        InferenceUnit first = unit("a.mp4");
+        InferenceUnit second = unit("b.mp4");
+        assertThrows(TikaTimeoutException.class,
+                () -> new EmbedTask().run(binding(), List.of(first, second), engine, cuts(1)));
         assertEquals(2, chunks(first).size(), "paid for, so written");
         assertNull(second.getTarget().get(TikaCoreProperties.TIKA_CHUNKS), "no later unit runs");
-        assertEquals(1, server.getRequestCount(), "no single retries after a timeout");
         assertReleased();
     }
 
@@ -221,7 +256,7 @@ public class EmbedTaskMediaContractTest {
         InferenceUnit alsoGood = unit("c.mp4");
         fake.failProbe = bad.getPath();
         TikaException e = assertThrows(TikaException.class, () -> new EmbedTask().run(binding(),
-                List.of(good, bad, alsoGood), engine, new ParseContext()));
+                List.of(good, bad, alsoGood), engine, cuts(1)));
         assertTrue(e.getMessage().contains("ffprobe failed"), e.getMessage());
         assertEquals(3, chunks(good).size());
         assertEquals(3, chunks(alsoGood).size());
@@ -229,16 +264,16 @@ public class EmbedTaskMediaContractTest {
         assertReleased();
     }
 
-    /** Infrastructure failure mid-unit: the batch already embedded is written, then it propagates. */
+    /** Infrastructure failure while cutting: nothing is sent, and it propagates. */
     @Test
-    public void testIOExceptionWritesWhatWasEmbedded() throws Exception {
-        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
+    public void testIOExceptionWhileCuttingPropagates() throws Exception {
         fake.ioOnCut = 2;
         InferenceUnit unit = unit("a.mp4");
         IOException e = assertThrows(IOException.class,
-                () -> new EmbedTask().run(binding(), List.of(unit), engine, new ParseContext()));
+                () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(1)));
         assertTrue(e.getMessage().contains("disk gone"));
-        assertEquals(2, chunks(unit).size());
+        assertNull(unit.getTarget().get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(0, server.getRequestCount());
         assertReleased();
     }
 
@@ -250,7 +285,7 @@ public class EmbedTaskMediaContractTest {
                 .modality(Modality.VISUAL).maxBytes(0).maxChunks(1).build();
         InferenceUnit unit = unit("a.mp4");
         TikaException e = assertThrows(TikaException.class,
-                () -> new EmbedTask().run(tiny, List.of(unit), engine, new ParseContext()));
+                () -> new EmbedTask().run(tiny, List.of(unit), engine, cuts(1)));
         assertTrue(e.getMessage().contains("over maxBytes"), e.getMessage());
         assertEquals(0, server.getRequestCount());
         assertNull(unit.getTarget().get(TikaCoreProperties.TIKA_CHUNKS));
@@ -265,9 +300,98 @@ public class EmbedTaskMediaContractTest {
         InferenceBinding two = InferenceBinding.builder("v", "jina", InputKind.MEDIA)
                 .modality(Modality.VISUAL).maxChunks(2).build();
         InferenceUnit unit = unit("a.mp4");
-        new EmbedTask().run(two, List.of(unit), engine, new ParseContext());
+        new EmbedTask().run(two, List.of(unit), engine, cuts(1));
         assertEquals(2, chunks(unit).size());
         assertEquals(2, fake.cuts);
         assertSame(fake, EmbedTask.segmenter);
+    }
+
+    /** 205 s is ten cells; three cuts at once, every cut before the first request. */
+    @Test
+    public void testCutsRunSideBySideBeforeSending() throws Exception {
+        CountDownLatch three = new CountDownLatch(3);
+        AtomicInteger cutting = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+        Map<Integer, Thread> cutBy = new ConcurrentHashMap<>();
+        AtomicInteger fewestCutAtASend = new AtomicInteger(Integer.MAX_VALUE);
+        List<Path> dirs = new ArrayList<>();
+        Set<Boolean> held = ConcurrentHashMap.newKeySet();
+        EmbedTask.segmenter = new MediaSegmenter() {
+            @Override
+            public boolean available() {
+                return true;
+            }
+
+            @Override
+            public Probe probe(Path media, MediaFormats formats, ParseContext context) {
+                return new Probe(205_000, true, true);
+            }
+
+            @Override
+            public Path cut(Path media, Cell cell, Modality modality, Path dir,
+                            MediaFormats formats, boolean oneThread, ParseContext context)
+                    throws IOException {
+                held.add(oneThread);
+                most.accumulateAndGet(cutting.incrementAndGet(), Math::max);
+                try {
+                    synchronized (dirs) {
+                        dirs.add(dir);
+                    }
+                    three.countDown();
+                    // passes only with three cuts running at once
+                    if (!three.await(10, TimeUnit.SECONDS)) {
+                        throw new IOException("never three cuts at once");
+                    }
+                    cutBy.put(cell.index(), Thread.currentThread());
+                    return Files.write(dir.resolve(cell.index() + ".bin"),
+                            new byte[]{(byte) cell.index()});
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                } finally {
+                    cutting.decrementAndGet();
+                }
+            }
+        };
+        EmbeddingEngine threeAtOnce = new EmbeddingEngine() {
+            @Override
+            public List<float[]> embedImages(List<byte[]> images, List<String> mimeTypes,
+                                             ParseContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<float[]> embedTexts(List<String> texts, ParseContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean supportsMedia() {
+                return true;
+            }
+
+            @Override
+            public List<float[]> embedMedia(List<MediaInput> inputs, ParseContext context) {
+                fewestCutAtASend.accumulateAndGet(cutBy.size(), Math::min);
+                return List.of(new float[]{inputs.get(0).bytes()[0]});
+            }
+
+            @Override
+            public int getMaxBatchSize() {
+                return 1;
+            }
+
+        };
+        InferenceUnit unit = unit("a.mp4");
+        new EmbedTask().run(binding(), List.of(unit), threeAtOnce, cuts(3));
+        assertEquals(3, most.get(), "never more cuts at once than segmentThreads");
+        assertEquals(Set.of(true), held, "cuts running side by side get one core each");
+        assertEquals(10, fewestCutAtASend.get(), "every cell is cut before the first request");
+        List<Chunk> chunks = chunks(unit);
+        assertEquals(10, chunks.size());
+        for (int i = 0; i < chunks.size(); i++) {
+            assertEquals(i * 20_000L, chunks.get(i).getLocators().getTemporal().get(0).getStartMs(),
+                    "chunks are written in segment order");
+        }
+        assertFalse(Files.exists(dirs.get(0)), "temp dir released");
     }
 }

@@ -36,6 +36,11 @@ public interface EmbeddingEngine extends Engine {
 
     int getMaxBatchSize();
 
+    /** Requests one document may have in flight at once; above 1 the engine is called from several threads. */
+    default int getMaxConcurrentRequests() {
+        return 1;
+    }
+
     /** Whether {@link #embedMedia} is implemented; a MEDIA binding on an engine without it fails at load. */
     default boolean supportsMedia() {
         return false;
