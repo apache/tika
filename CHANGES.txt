@@ -143,6 +143,15 @@ Release 4.4.0 - ???
      and media. Vectors already received are kept. Before, every remaining request was
      still sent and waited out (TIKA-5104).
 
+   * Embedding requests for one document go out up to maxConcurrentRequests at once (an
+     openai-embedding-engine option, 4 unless set; 1 sends them in turn, as before). An
+     audio or video file is cut into all its segments before the first request, by
+     several ffmpeg processes at once that share media-formats.segmentThreads cores (the
+     machine's cores unless set; before, one ffmpeg at a time with its own thread count).
+     A server sees up to numClients times those numbers.
+     When the time budget runs out while a file is being cut, nothing is sent for that
+     file (TIKA-5122).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

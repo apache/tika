@@ -69,6 +69,8 @@ public class EmbedTaskMediaTest {
         engine.setMediaInput(OpenAIEmbeddingEngine.MEDIA_INPUT_OBJECT);
         engine.setRequestParameters(Map.of("task", "retrieval.passage"));
         engine.setMaxBatchSize(2);
+        // the queued responses are answered in request order
+        engine.setMaxConcurrentRequests(1);
         engine.initialize();
     }
 

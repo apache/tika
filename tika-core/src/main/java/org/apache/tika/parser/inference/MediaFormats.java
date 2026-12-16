@@ -28,7 +28,7 @@ import org.apache.tika.parser.ParseContext;
 
 /**
  * The {@code "media-formats"} parse-context block: the ffmpeg demuxers audio and video may be
- * read with before a MEDIA binding sees them. A file in any other format is refused.
+ * read with before a MEDIA binding sees them, and how many cores cut one file. A file in any other format is refused.
  * <p>
  * Loaded from the {@code parse-context} section of the config and not settable per request.
  */
@@ -46,6 +46,7 @@ public class MediaFormats implements Serializable, Initializable {
     private static final Pattern FORMAT_NAME = Pattern.compile("[A-Za-z0-9_]+");
 
     private List<String> allowedFormats = DEFAULT_ALLOWED_FORMATS;
+    private int segmentThreads = Runtime.getRuntime().availableProcessors();
 
     public List<String> getAllowedFormats() {
         return allowedFormats;
@@ -59,8 +60,25 @@ public class MediaFormats implements Serializable, Initializable {
                 allowedFormats == null ? DEFAULT_ALLOWED_FORMATS : List.copyOf(allowedFormats);
     }
 
+    /**
+     * Cores for cutting one file, shared out: as many ffmpeg at once as there are segments,
+     * up to this number, each with an equal share of it as threads. The machine's cores
+     * unless set.
+     */
+    public int getSegmentThreads() {
+        return segmentThreads;
+    }
+
+    public void setSegmentThreads(int segmentThreads) {
+        this.segmentThreads = segmentThreads;
+    }
+
     @Override
     public void initialize() throws TikaConfigException {
+        if (segmentThreads < 1) {
+            throw new TikaConfigException(
+                    "media-formats.segmentThreads must be at least 1, not " + segmentThreads);
+        }
         if (allowedFormats.isEmpty()) {
             throw new TikaConfigException(
                     "media-formats.allowedFormats must name at least one format");

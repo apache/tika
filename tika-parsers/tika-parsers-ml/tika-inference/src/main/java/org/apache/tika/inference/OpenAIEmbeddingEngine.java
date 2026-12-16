@@ -61,6 +61,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
     private String apiKey = "";
     private long timeoutMillis = 120_000;
     private int maxBatchSize = 32;
+    private int maxConcurrentRequests = 4;
     private String embeddingsPath = "/v1/embeddings";
     private String apiKeyHeaderName = "Authorization";
     private String apiKeyPrefix = "Bearer ";
@@ -79,7 +80,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
     private static final Set<String> RESPONSE_SHAPING = Set.of("encoding_format",
             "embedding_type", "output_type", "output_dtype", "return_multivector");
 
-    private TikaHttpClient httpClient;
+    private volatile TikaHttpClient httpClient;
 
     @Override
     public void initialize() throws TikaConfigException {
@@ -91,6 +92,9 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
         }
         if (maxBatchSize < 1) {
             throw new TikaConfigException("maxBatchSize must be at least 1");
+        }
+        if (maxConcurrentRequests < 1) {
+            throw new TikaConfigException("maxConcurrentRequests must be at least 1");
         }
         if (!IMAGE_INPUT_OBJECT.equals(imageInput) && !IMAGE_INPUT_DATA_URI.equals(imageInput)) {
             throw new TikaConfigException("imageInput must be \"" + IMAGE_INPUT_OBJECT + "\" or \""
@@ -178,17 +182,27 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
 
     private List<float[]> post(ObjectNode root, int expected, ParseContext context)
             throws IOException, TikaException {
-        if (httpClient == null) {
-            httpClient = TikaHttpClient.build(30, maxRetries);
-        }
         Map<String, String> headers = new HashMap<>();
         if (!StringUtils.isBlank(apiKey)) {
             headers.put(apiKeyHeaderName, apiKeyPrefix + apiKey);
         }
         String url = baseUrl.replaceAll("/+$", "") + embeddingsPath;
-        String body = httpClient.postJson(url, root.toString(), headers, timeoutMillis, context);
+        String body = client().postJson(url, root.toString(), headers, timeoutMillis, context);
         ParseTimeout.checkpoint(context);
         return parseResponse(body, expected);
+    }
+
+    private TikaHttpClient client() {
+        TikaHttpClient client = httpClient;
+        if (client == null) {
+            synchronized (this) {
+                if (httpClient == null) {
+                    httpClient = TikaHttpClient.build(30, maxRetries);
+                }
+                client = httpClient;
+            }
+        }
+        return client;
     }
 
     static List<float[]> parseResponse(String body, int expected) throws TikaException {
@@ -287,6 +301,16 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
 
     public void setMaxBatchSize(int maxBatchSize) {
         this.maxBatchSize = maxBatchSize;
+    }
+
+    @Override
+    public int getMaxConcurrentRequests() {
+        return maxConcurrentRequests;
+    }
+
+    /** Requests one document's images, pages or text chunks may have in flight at once; 1 sends them in turn. */
+    public void setMaxConcurrentRequests(int maxConcurrentRequests) {
+        this.maxConcurrentRequests = maxConcurrentRequests;
     }
 
     public String getEmbeddingsPath() {
