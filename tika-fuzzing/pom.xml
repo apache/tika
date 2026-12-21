@@ -37,6 +37,9 @@
     <!-- OSS-Fuzz runs Tika at -Xmx3000m -->
     <tika.fuzz.xmx>3g</tika.fuzz.xmx>
     <tika.fuzz.timeout>60</tika.fuzz.timeout>
+    <tika.fuzz.maxAllocMb>0</tika.fuzz.maxAllocMb>
+    <!-- e.g. -XX:+ExitOnOutOfMemoryError, so an OOM a library catches still ends the run -->
+    <tika.fuzz.jvmArgs></tika.fuzz.jvmArgs>
   </properties>
 
   <dependencies>
@@ -83,9 +86,10 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <argLine>-Xmx${tika.fuzz.xmx} -Djava.awt.headless=true "-Djava.io.tmpdir=${tika.test.tmpdir}" @{surefireArgLine}</argLine>
+          <argLine>-Xmx${tika.fuzz.xmx} ${tika.fuzz.jvmArgs} -Djava.awt.headless=true "-Djava.io.tmpdir=${tika.test.tmpdir}" @{surefireArgLine}</argLine>
           <systemPropertyVariables>
             <tika.fuzz.timeout>${tika.fuzz.timeout}</tika.fuzz.timeout>
+            <tika.fuzz.maxAllocMb>${tika.fuzz.maxAllocMb}</tika.fuzz.maxAllocMb>
           </systemPropertyVariables>
           <!-- report the file and mode of a failing corpus replay, not its index -->
           <statelessTestsetReporter implementation="org.apache.maven.plugin.surefire.extensions.junit5.JUnit5Xml30StatelessReporter">

@@ -28,6 +28,7 @@ import java.io.InputStream;
 import java.io.SequenceInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -36,7 +37,6 @@ import java.util.List;
 import java.util.Set;
 
 import com.drew.lang.SequentialByteArrayReader;
-import com.drew.metadata.mp4.Mp4Context;
 import com.drew.metadata.mp4.Mp4Directory;
 import com.drew.metadata.mp4.media.Mp4MetaDirectory;
 import com.drew.metadata.mp4.media.Mp4SoundDirectory;
@@ -286,7 +286,8 @@ public class MP4ParserTest extends TikaTest {
         String[] warnings = getXML("testMP4_truncated.m4a", new ParseContext()).metadata
                 .getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
         assertTrue(Arrays.stream(warnings)
-                        .anyMatch(w -> w.startsWith("java.io.") && w.contains("\tat ")),
+                        .anyMatch(w -> w.startsWith("com.drew.imaging.isobmff.TruncatedInputException")
+                                && w.contains("\tat ")),
                 Arrays.toString(warnings));
 
         ParseContext redacted = new ParseContext();
@@ -294,7 +295,8 @@ public class MP4ParserTest extends TikaTest {
                 ExceptionReporting.Level.REDACTED, ExceptionReporting.UNLIMITED));
         String[] redactedWarnings = getXML("testMP4_truncated.m4a", redacted).metadata
                 .getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
-        assertTrue(Arrays.stream(redactedWarnings).anyMatch(w -> w.startsWith("java.io.")),
+        assertTrue(Arrays.stream(redactedWarnings)
+                        .anyMatch(w -> w.startsWith("com.drew.imaging.isobmff.")),
                 Arrays.toString(redactedWarnings));
         for (String w : redactedWarnings) {
             assertFalse(w.contains("\tat "), w);
@@ -564,10 +566,10 @@ public class MP4ParserTest extends TikaTest {
         bos.write("mebx".getBytes(StandardCharsets.ISO_8859_1));
 
         Metadata tikaMetadata = new Metadata();
-        TikaMp4MetaHandler handler = new TikaMp4MetaHandler(new com.drew.metadata.Metadata(),
-                new Mp4Context(), tikaMetadata, 740, 600);
-        handler.processSampleDescription(new SequentialByteArrayReader(bos.toByteArray()));
-        assertNull(tikaMetadata.get(QuickTime.STILL_IMAGE_TIME));
+        List<String> keyNames = new ArrayList<>();
+        TikaMp4Readers.readMebxKeyNames(new SequentialByteArrayReader(bos.toByteArray()),
+                keyNames);
+        assertTrue(keyNames.isEmpty());
     }
 
     @Test
@@ -590,29 +592,46 @@ public class MP4ParserTest extends TikaTest {
         }
 
         Metadata tikaMetadata = new Metadata();
-        TikaMp4SoundHandler handler = new TikaMp4SoundHandler(new com.drew.metadata.Metadata(),
-                new Mp4Context(), tikaMetadata);
         //must return without a StackOverflowError, and find no bitrate
-        handler.processBox("stsd", buf.array(), buf.array().length, new Mp4Context());
+        Mp4SampleEntries.walk(buf.array(), (fourCC, b, start, end) ->
+                TikaMp4Readers.soundEntry(fourCC, b, start, end, tikaMetadata));
         assertNull(tikaMetadata.get(Audio.BITRATE));
     }
 
     @Test
     public void testOversizedBoxIsSkippedNotAllocated() throws Exception {
-        //an accepted box whose declared payload exceeds the cap must be skipped (a
-        //lazy stream advance, no allocation) rather than read into a byte[]; the
-        //metadata-extractor reader would instead do new byte[(int) boxSize - 8].
-        //Use ftyp, an accepted top-level box with an observable side effect (the
-        //major brand). Payload is 16 bytes. TIKA-4812
-        byte[] ftyp = ftypBox();
-        assertNull(majorBrand(ftyp, 8L));            //cap below the payload -> skipped
-        assertEquals("isom", majorBrand(ftyp, 1000L)); //cap above it -> read and processed
+        //a box Tika reads into memory whose declared payload exceeds the cap must be
+        //skipped (a lazy stream advance, no allocation) and reported, and the walk must
+        //go on to the boxes after it. TIKA-4812
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        bos.write(new byte[]{0, 0, 0, 16});
+        bos.write("udta".getBytes(StandardCharsets.ISO_8859_1));
+        bos.write(new byte[]{0, 0, 0, 8});
+        bos.write("free".getBytes(StandardCharsets.ISO_8859_1));
+        bos.write(ftypBox());
+        byte[] boxes = bos.toByteArray();
+
+        assertEquals(List.of("MP4 box 'udta' payload (8 bytes) exceeds the maximum of 4 bytes;"
+                + " skipping."), errors(boxes, 4L));
+        assertEquals("isom", majorBrand(boxes, 4L));
+        assertEquals(List.of(), errors(boxes, 1000L));
+    }
+
+    private static List<String> errors(byte[] boxes, long maxBoxSize) throws Exception {
+        com.drew.metadata.Metadata mp4Metadata = new com.drew.metadata.Metadata();
+        Metadata tikaMetadata = new Metadata();
+        TikaMp4Readers.extract(new ByteArrayInputStream(boxes), mp4Metadata, tikaMetadata,
+                new XHTMLContentHandler(new DefaultHandler(), tikaMetadata), new ParseContext(),
+                maxBoxSize, boxes.length);
+        List<String> errors = new ArrayList<>();
+        mp4Metadata.getFirstDirectoryOfType(Mp4Directory.class).getErrors().forEach(errors::add);
+        return errors;
     }
 
     @Test
     public void testNestedContainerRecursionIsBounded() throws Exception {
         //a crafted chain of nested container boxes (moov is accepted as a container)
-        //used to recurse in TikaMp4Reader.processBoxes until the stack overflowed (an
+        //used to recurse in Tika's own box walk until the stack overflowed (an
         //uncaught Error); the reader must bound the nesting depth. TIKA-4812
         int depth = 100_000;
         ByteBuffer buf = ByteBuffer.allocate(depth * 8); //big-endian by default
@@ -621,13 +640,13 @@ public class MP4ParserTest extends TikaTest {
             buf.put("moov".getBytes(StandardCharsets.ISO_8859_1));
         }
         byte[] boxes = buf.array();
-        TikaMp4BoxHandler handler = new TikaMp4BoxHandler(new com.drew.metadata.Metadata(),
-                new Metadata(), new XHTMLContentHandler(new DefaultHandler(), new Metadata()),
-                new ParseContext());
+        Metadata tikaMetadata = new Metadata();
         //must return without a StackOverflowError
         assertDoesNotThrow(() ->
-                TikaMp4Reader.extract(new ByteArrayInputStream(boxes), handler, 1000L,
-                        boxes.length, new Metadata(), new ParseContext()));
+                TikaMp4Readers.extract(new ByteArrayInputStream(boxes),
+                        new com.drew.metadata.Metadata(), tikaMetadata,
+                        new XHTMLContentHandler(new DefaultHandler(), tikaMetadata),
+                        new ParseContext(), 1000L, boxes.length));
     }
 
     @Test
@@ -664,9 +683,9 @@ public class MP4ParserTest extends TikaTest {
                 new ByteArrayInputStream(ftyp))));
         com.drew.metadata.Metadata mp4Metadata = new com.drew.metadata.Metadata();
         Metadata tikaMetadata = new Metadata();
-        TikaMp4BoxHandler handler = new TikaMp4BoxHandler(mp4Metadata, tikaMetadata,
-                new XHTMLContentHandler(new DefaultHandler(), tikaMetadata), new ParseContext());
-        TikaMp4Reader.extract(stream, handler, 1000L, length, tikaMetadata, new ParseContext());
+        TikaMp4Readers.extract(stream, mp4Metadata, tikaMetadata,
+                new XHTMLContentHandler(new DefaultHandler(), tikaMetadata), new ParseContext(),
+                1000L, length);
         Mp4Directory dir = mp4Metadata.getFirstDirectoryOfType(Mp4Directory.class);
         assertEquals("isom", dir == null ? null : dir.getString(Mp4Directory.TAG_MAJOR_BRAND));
     }
@@ -699,10 +718,8 @@ public class MP4ParserTest extends TikaTest {
         com.drew.metadata.Metadata mp4Metadata = new com.drew.metadata.Metadata();
         Metadata tikaMetadata = new Metadata();
         XHTMLContentHandler xhtml = new XHTMLContentHandler(new DefaultHandler(), tikaMetadata);
-        TikaMp4BoxHandler handler =
-                new TikaMp4BoxHandler(mp4Metadata, tikaMetadata, xhtml, new ParseContext());
-        TikaMp4Reader.extract(new ByteArrayInputStream(boxes), handler, maxBoxSize, boxes.length,
-                tikaMetadata, new ParseContext());
+        TikaMp4Readers.extract(new ByteArrayInputStream(boxes), mp4Metadata, tikaMetadata, xhtml,
+                new ParseContext(), maxBoxSize, boxes.length);
         Mp4Directory dir = mp4Metadata.getFirstDirectoryOfType(Mp4Directory.class);
         return dir == null ? null : dir.getString(Mp4Directory.TAG_MAJOR_BRAND);
     }
