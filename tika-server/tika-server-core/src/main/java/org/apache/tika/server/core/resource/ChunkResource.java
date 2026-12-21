@@ -194,28 +194,33 @@ public class ChunkResource {
         }
         PipesParsingHelper.ChunkWindowResult window = null;
         List<String> warnings = new ArrayList<>();
+        // a document that failed to parse: what was salvaged is returned, as /rmeta returns it
+        boolean[] broken = new boolean[1];
         try {
             int parses = 0;
             // the first input that has anything from the cursor on
             while (window == null && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
                 PipesParsingHelper.ChunkWindowResult result =
-                        parse(upload, cursor, request.maxBytes, false, warnings);
+                        parse(upload, cursor, request.maxBytes, false, warnings, broken);
                 if (result.count() > 0) {
                     window = result;
-                } else {
-                    discard(result);
-                    if (result.failed() != null) {
-                        throw PipesParsingHelper.parseExceptionResponse(scrub(result.failed(), upload));
-                    }
+                    cursor.advance(result.next());
+                    continue;
                 }
-                cursor.advance(result.next());
+                discard(result);
+                if (result.failed() != null && !broken[0]) {
+                    throw PipesParsingHelper.parseExceptionResponse(scrub(result.failed(), upload));
+                }
+                // a broken document's input that gave nothing will give nothing again
+                cursor.advance(broken[0] ? -1 : result.next());
             }
             // and no pointer to an input that has nothing: the walk does not end on an empty window
             while (cursor.index == 0 && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
                 PipesParsingHelper.ChunkWindowResult probe =
-                        parse(upload, cursor, request.maxBytes, true, new ArrayList<>());
+                        parse(upload, cursor, request.maxBytes, true, new ArrayList<>(), broken);
                 discard(probe);
-                if (probe.candidates() > 0) {
+                // only the text of a broken document survives its parse
+                if (probe.candidates() > 0 && !(broken[0] && !"text".equals(cursor.inputs.get(0)))) {
                     break;
                 }
                 cursor.advance(-1);
@@ -241,7 +246,8 @@ public class ChunkResource {
 
     /** One parse: a window of the cursor's input, or a count of what it has. */
     private PipesParsingHelper.ChunkWindowResult parse(ChunkUploadStore.Upload upload,
-            Cursor cursor, long maxBytes, boolean probe, List<String> warnings) throws IOException {
+            Cursor cursor, long maxBytes, boolean probe, List<String> warnings, boolean[] broken)
+            throws IOException {
         Metadata metadata = tikaResource.newRequestMetadata();
         if (upload.fileName() != null) {
             metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, upload.fileName());
@@ -258,8 +264,9 @@ public class ChunkResource {
                 Metadata document = result.metadataList().get(i);
                 String stack = i == 0 ? document.get(TikaCoreProperties.CONTAINER_EXCEPTION) : null;
                 if (stack != null) {
-                    // as /rmeta: a document that did not parse is an error, not a short answer
-                    throw PipesParsingHelper.parseExceptionResponse(scrub(stack, upload));
+                    broken[0] = true;
+                    warnings.add("parse exception: "
+                            + scrub(stack.lines().findFirst().orElse(""), upload));
                 }
                 for (String w : document.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING)) {
                     warnings.add(scrub(w, upload));

@@ -627,8 +627,9 @@ one stretch of time.
 |A page, image or segment: its type, its length in bytes, and the file as base64.
 |===
 
-`warnings`, when present, is a list of what was skipped or went wrong short of failing: a
-segment that could not be cut, `ffmpeg` missing, a file longer than 480 segments.
+`warnings`, when present, is a list of what was skipped or went wrong: a segment that could
+not be cut, `ffmpeg` missing, a file longer than 480 segments, and a document that failed to
+parse (`parse exception: ...`). Read it: a document that failed still answers `200`.
 
 [cols="1,3"]
 |===
@@ -636,7 +637,9 @@ segment that could not be cut, `ffmpeg` missing, a file longer than 480 segments
 
 |`200`
 |Chunks, or none if the document has none of what was asked for. A zip or other container has
-no chunks of its own; see below.
+no chunks of its own; see below. A document that did not parse (corrupt, encrypted) is also a
+`200`, as from `/rmeta`: the exception is in `warnings`, and the chunks are whatever text was
+read before it failed, often none.
 
 |`400`
 |A parameter out of range or unknown, settings that do not go together, a `next` this server
@@ -646,8 +649,8 @@ did not issue or that belongs to a file of another length. The body says which.
 |No upload is kept under the key: send the file, with `next`.
 
 |`422`
-|The document did not parse (corrupt, encrypted), as from `/rmeta`, or a window failed before
-it had a chunk. JSON, `{"status": ..., "message": ...}`.
+|A window failed before it had a chunk, in a document that otherwise parses: `ffmpeg` timed
+out or could not write, for instance. JSON, `{"status": ..., "message": ...}`.
 
 |`413`, `429`, `503`
 |As for every endpoint: see <<_error_responses,Error Responses>>.

@@ -265,18 +265,27 @@ public class ChunkResourceTest extends CXFTestBase {
         }
     }
 
-    /** A document that does not parse is an error, as it is to /rmeta, whatever was asked for. */
+    /**
+     * A document that does not parse is answered as /rmeta answers it: 200, with the exception
+     * said and whatever was salvaged, and nothing more to fetch when nothing was.
+     */
     @Test
-    public void testDocumentThatDoesNotParseIs422() throws Exception {
+    public void testDocumentThatDoesNotParseSaysSoIn200() throws Exception {
         byte[] encrypted = resource("testPassword4Spaces.pdf");
-        for (String inputs : new String[]{"", "?inputs=pages", "?inputs=audio,text"}) {
-            Response response = WebClient.create(endPoint + CHUNK + inputs).put(encrypted);
-            String body = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
-            assertEquals(422, response.getStatus(), inputs + " " + body);
-            assertTrue(body.contains("\"status\""), body);
-            assertFalse(body.contains("tika-chunk-"), "the spool file's name: " + body);
+        Response rmeta = WebClient.create(endPoint + "/rmeta").accept("application/json").put(encrypted);
+        assertEquals(200, rmeta.getStatus());
+        ((InputStream) rmeta.getEntity()).readAllBytes();
+        for (String query : new String[]{"maxBytes=1000", "inputs=pages", "inputs=pages,audio,text"}) {
+            JsonNode page = put(query, encrypted);
+            assertTrue(page.get("chunks").isEmpty(), query);
+            assertFalse(page.has("next"), query + ": a pointer into a document that gave nothing");
+            assertFalse(page.has("key"), query);
+            String warnings = page.get("warnings").toString();
+            assertTrue(warnings.contains("parse exception") && warnings.contains("EncryptedDocumentException"),
+                    warnings);
+            assertFalse(warnings.contains("tika-chunk-"), "the spool file's name: " + warnings);
+            assertFalse(warnings.contains("\\tat "), "a stack trace: " + warnings);
         }
-        assertEquals(200, WebClient.create(endPoint + CHUNK + "?inputs=text").put(text(1, 5)).getStatus());
     }
 
     /**
