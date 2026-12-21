@@ -699,7 +699,7 @@ relative to the part you sent.
 With the same settings, `/chunk` returns the chunks a binding's embed run sends, through
 `/rmeta`, `/unpack` or `/pipes`. Where the two differ:
 
-* Text: a text binding sends a whole document as one chunk unless it names a chunker;
+* Text: a text binding may say `"chunker": "none"` to send a whole document as one chunk;
 `/chunk` always runs the Markdown chunker.
 * A PDF's text is always available to `/chunk`. Under `inference` a PDF whose pages are sent
 is not also sent as text unless `pages.inference` lists both.
