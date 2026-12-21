@@ -803,16 +803,20 @@ public class PipesParsingHelper {
             List<Metadata> metadataList = processResult(pipesParser.parse(tuple));
             int next = -1;
             int count = 0;
-            boolean oversized = false;
+            int candidates = 0;
+            String refused = null;
+            String failed = null;
             if (Files.exists(summary)) {
                 JsonNode node = new ObjectMapper().readTree(Files.readAllBytes(summary));
                 next = node.path("next").asInt(-1);
                 count = node.path("count").asInt(0);
-                oversized = node.path("oversized").asBoolean(false);
+                candidates = node.path("candidates").asInt(0);
+                refused = node.hasNonNull("refused") ? node.get("refused").asText() : null;
+                failed = node.hasNonNull("failed") ? node.get("failed").asText() : null;
             }
             handedOff = Files.exists(chunks);
-            return new ChunkWindowResult(handedOff ? chunks : null, count, next, oversized,
-                    metadataList);
+            return new ChunkWindowResult(handedOff ? chunks : null, count, next, candidates,
+                    refused, failed, metadataList);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new TikaServerParseException("Parsing interrupted");
@@ -830,9 +834,17 @@ public class PipesParsingHelper {
      * @param chunksFile a JSON array of the window's chunks, null when the parse emitted none;
      *                   the caller deletes it
      * @param next       where the next window starts, -1 after the last chunk
+     * @param candidates how many chunks the input was seen to have; all of them for a probe
+     * @param refused    why the worker would not run the window's settings, else null
+     * @param failed     why the window stopped early, else null
      */
-    public record ChunkWindowResult(Path chunksFile, int count, int next, boolean oversized,
-                                    List<Metadata> metadataList) {
+    public record ChunkWindowResult(Path chunksFile, int count, int next, int candidates,
+                                    String refused, String failed, List<Metadata> metadataList) {
+    }
+
+    /** The 422 the JSON endpoints give for a document that failed to parse. */
+    public static WebApplicationException parseExceptionResponse(String message) {
+        return unpackParseExceptionResponse(message);
     }
 
     public Path getInputTempDirectory() {

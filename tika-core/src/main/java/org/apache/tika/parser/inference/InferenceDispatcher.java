@@ -201,6 +201,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
             if (capture != null && kind != InputKind.MEDIA) {
                 // maxChunks counts candidates here: an unrendered page's size is not known
                 int index = page >= 0 ? state.page : capture.claim();
+                state.page = -1;
                 if (!capture.wants(index) || !underMaxChunks(binding, index)) {
                     continue;
                 }
@@ -208,14 +209,21 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                     state.dropped.merge(binding.getId() + " over maxBytes", 1, Integer::sum);
                     continue;
                 }
-                if (!capture.admit(index, ChunkCapture.encodedLength(size))) {
+                long payload = ChunkCapture.encodedLength(size);
+                if (capture.remaining() < payload && !capture.admitted().isEmpty()) {
+                    // closes the window without a copy
+                    capture.admit(index, payload);
                     continue;
                 }
+                // the unit first: an admitted candidate always has one
                 ParseHooks.Run run = context.get(ParseHooks.Run.class);
-                state.byBinding.computeIfAbsent(binding.getId(), k -> new ArrayList<>())
-                        .add(new InferenceUnit(kind, type, target, parent, idPath(target, run),
-                                parent == null ? null : idPath(parent, run),
-                                held(source, parent, page, state), page));
+                InferenceUnit captured = new InferenceUnit(kind, type, target, parent,
+                        idPath(target, run), parent == null ? null : idPath(parent, run),
+                        held(source, parent, page, state), page);
+                if (capture.admit(index, payload)) {
+                    state.byBinding.computeIfAbsent(binding.getId(), k -> new ArrayList<>())
+                            .add(captured);
+                }
                 continue;
             }
             // a media unit is the whole file; maxBytes and maxChunks bound its segments, in the task

@@ -449,6 +449,18 @@ public class TikaServerConfig {
         if (host == null) {
             throw new TikaConfigException("Must specify 'host'");
         }
+        if (chunkStoreMaxBytes < 0) {
+            throw new TikaConfigException("chunkStoreMaxBytes must be 0 (keep no uploads) or "
+                    + "positive, not " + chunkStoreMaxBytes);
+        }
+        if (chunkStoreTtlMillis <= 0) {
+            throw new TikaConfigException("chunkStoreTtlMillis must be positive, not "
+                    + chunkStoreTtlMillis);
+        }
+        if (maxChunkResponseBytes <= 0) {
+            throw new TikaConfigException("maxChunkResponseBytes must be positive, not "
+                    + maxChunkResponseBytes);
+        }
         if (!allowPipes) {
             List<String> requirePipes = new ArrayList<>();
             for (String endpoint : endpoints) {

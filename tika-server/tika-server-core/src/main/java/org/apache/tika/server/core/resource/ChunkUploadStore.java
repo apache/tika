@@ -22,9 +22,12 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -33,28 +36,32 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The uploads /chunk holds: every request's file while it is parsed, and, within
- * {@code maxBytes}, the ones kept under a key for the caller's next window. A kept upload is
- * dropped {@code ttlMillis} after its last use. Keys are random: one names a file only to
- * whoever was handed it.
+ * The uploads /chunk holds. Every request's file is spooled here while it is parsed and is
+ * deleted with the request unless the request {@link #keep keeps} it under a key for the
+ * caller's next window. Kept uploads total at most {@code maxBytes}; one is dropped
+ * {@code ttlMillis} after its last use, or sooner, the longest idle first, to make room for
+ * another. Keys are random: one names a file only to whoever was handed it, and no key a
+ * caller sends is ever part of a path.
  */
 public class ChunkUploadStore implements Closeable {
 
     private static final Logger LOG = LoggerFactory.getLogger(ChunkUploadStore.class);
     private static final String PREFIX = "tika-chunk-";
 
-    /** An upload in use by a request; {@code key} is null when it is not kept. */
+    /** An upload in use by one request. */
     public final class Upload implements Closeable {
         private final Entry entry;
-        private final boolean kept;
+        private boolean closed;
 
-        private Upload(Entry entry, boolean kept) {
+        private Upload(Entry entry) {
             this.entry = entry;
-            this.kept = kept;
         }
 
+        /** The key it is kept under, null when it is not kept. */
         public String key() {
-            return kept ? entry.key : null;
+            synchronized (ChunkUploadStore.this) {
+                return entry.kept ? entry.key : null;
+            }
         }
 
         /** The file's name in the input temp directory, as the fetcher takes it. */
@@ -70,16 +77,22 @@ public class ChunkUploadStore implements Closeable {
             return entry.fileName;
         }
 
+        /** The request it served did something for its caller: the time to live starts over. */
+        public void touch() {
+            synchronized (ChunkUploadStore.this) {
+                entry.lastUsedNanos = System.nanoTime();
+            }
+        }
+
         @Override
         public void close() {
-            if (!kept) {
-                delete(entry.path);
-                return;
-            }
             synchronized (ChunkUploadStore.this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
                 entry.inUse--;
-                entry.lastUsedNanos = System.nanoTime();
-                if (entry.removed && entry.inUse == 0) {
+                if (!entry.kept && entry.inUse == 0) {
                     delete(entry.path);
                 }
             }
@@ -92,8 +105,8 @@ public class ChunkUploadStore implements Closeable {
         private final long size;
         private final String fileName;
         private int inUse;
-        private long lastUsedNanos;
-        private boolean removed;
+        private long lastUsedNanos = System.nanoTime();
+        private boolean kept;
 
         private Entry(String key, Path path, long size, String fileName) {
             this.key = key;
@@ -106,7 +119,7 @@ public class ChunkUploadStore implements Closeable {
     private final Path directory;
     private final long maxBytes;
     private final long ttlNanos;
-    private final Map<String, Entry> entries = new ConcurrentHashMap<>();
+    private final Map<String, Entry> entries = new HashMap<>();
     private final ScheduledExecutorService sweeper;
     private long used;
 
@@ -127,8 +140,8 @@ public class ChunkUploadStore implements Closeable {
         }
     }
 
-    /** Spools the body, and keeps it under a key if the store has room. */
-    public Upload add(InputStream body, String fileName) throws IOException {
+    /** Spools the body for this request; it is gone with the request unless {@link #keep kept}. */
+    public Upload spool(InputStream body, String fileName) throws IOException {
         String key = UUID.randomUUID().toString();
         Path path = directory.resolve(PREFIX + key);
         long size;
@@ -139,28 +152,61 @@ public class ChunkUploadStore implements Closeable {
             throw e;
         }
         Entry entry = new Entry(key, path, size, fileName);
-        synchronized (this) {
-            if (maxBytes <= 0 || used + size > maxBytes) {
-                return new Upload(entry, false);
-            }
-            used += size;
-            entry.inUse = 1;
-            entries.put(key, entry);
-        }
-        return new Upload(entry, true);
+        entry.inUse = 1;
+        return new Upload(entry);
     }
 
-    /** The upload kept under the key, or null when there is none: unknown, expired or deleted. */
+    /**
+     * Keeps the upload past its request, if it fits once the idle uploads that have waited
+     * longest are dropped. False when it does not, or when nothing is kept.
+     */
+    public synchronized boolean keep(Upload upload) {
+        Entry entry = upload.entry;
+        if (entry.kept) {
+            return true;
+        }
+        if (upload.closed || maxBytes <= 0 || entry.size > maxBytes) {
+            return false;
+        }
+        if (used + entry.size > maxBytes) {
+            List<Entry> idle = new ArrayList<>();
+            long idleBytes = 0;
+            for (Entry e : entries.values()) {
+                if (e.inUse == 0) {
+                    idle.add(e);
+                    idleBytes += e.size;
+                }
+            }
+            if (used - idleBytes + entry.size > maxBytes) {
+                return false;
+            }
+            idle.sort(Comparator.comparingLong(e -> e.lastUsedNanos));
+            for (Entry e : idle) {
+                if (used + entry.size <= maxBytes) {
+                    break;
+                }
+                entries.remove(e.key);
+                drop(e);
+            }
+        }
+        used += entry.size;
+        entry.kept = true;
+        entry.lastUsedNanos = System.nanoTime();
+        entries.put(entry.key, entry);
+        return true;
+    }
+
+    /** The upload kept under the key, or null when there is none: unknown, expired or removed. */
     public synchronized Upload get(String key) {
         Entry entry = key == null ? null : entries.get(key);
         if (entry == null || expired(entry)) {
             return null;
         }
         entry.inUse++;
-        return new Upload(entry, true);
+        return new Upload(entry);
     }
 
-    /** Whether the key named a kept upload. */
+    /** Whether the key named a kept upload. A request still reading it keeps its file until it ends. */
     public synchronized boolean remove(String key) {
         Entry entry = key == null ? null : entries.remove(key);
         if (entry == null) {
@@ -168,6 +214,11 @@ public class ChunkUploadStore implements Closeable {
         }
         drop(entry);
         return true;
+    }
+
+    /** Bytes of kept uploads. */
+    public synchronized long keptBytes() {
+        return used;
     }
 
     private boolean expired(Entry entry) {
@@ -187,7 +238,7 @@ public class ChunkUploadStore implements Closeable {
     // holds the lock; the caller has taken the entry out of the map
     private void drop(Entry entry) {
         used -= entry.size;
-        entry.removed = true;
+        entry.kept = false;
         if (entry.inUse == 0) {
             delete(entry.path);
         }

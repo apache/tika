@@ -27,6 +27,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -36,11 +37,11 @@ import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
-import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.QueryParam;
+import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MultivaluedMap;
@@ -74,10 +75,10 @@ import org.apache.tika.server.core.TikaServerConfig;
  * {@code "inference"} binding.
  * <p>
  * A request names the largest payload it wants ({@code maxBytes}); the response holds whole
- * chunks up to that, at least one, and {@code _next} when there are more. The next request
- * sends {@code next} with either the file again or the {@code _key} the server returned
- * for it. What to chunk and how ({@code inputs}, the chunker's words, the segment length,
- * the render) is set on the first request and rides in {@code _next}.
+ * chunks of one input up to that, at least one, and {@code next} when there are more. The
+ * next request sends {@code next} with either the file again or the {@code key} the server
+ * returned for it. What to chunk and how ({@code inputs}, the chunker's words, the segment
+ * length, the render) is set on the first request and rides in {@code next}.
  * <p>
  * Only the document and its inline images are chunked; a container's attachments are not
  * parsed. Unpack them with {@code /unpack} and send each here.
@@ -89,12 +90,22 @@ public class ChunkResource {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     static final long DEFAULT_MAX_BYTES = 1024L * 1024L;
     private static final List<String> ALL_INPUTS = List.of("text", "pages", "images", "audio", "video");
+    private static final Set<String> SETTINGS = Set.of("inputs", "maxChunkWords", "overlapWords",
+            "segmentSeconds", "segmentOverlap", "dpi", "imageFormat", "imageType");
+    private static final Set<String> PARAMETERS = Set.of("maxBytes", "next", "key", "keep",
+            "inputs", "maxChunkWords", "overlapWords", "segmentSeconds", "segmentOverlap", "dpi",
+            "imageFormat", "imageType");
+    private static final int MAX_WORDS = 100_000;
+    // the markdown chunker's own, for a request that sets only the overlap
+    private static final int DEFAULT_CHUNK_WORDS = 500;
+    private static final int MAX_SEGMENT_SECONDS = 300;
+    private static final int MAX_DPI = 1200;
     private static final Set<String> RETURNED = Set.of(
             TikaCoreProperties.TIKA_META_EXCEPTION_WARNING.getName(),
             TikaCoreProperties.CONTAINER_EXCEPTION.getName(),
             org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE.getName());
-    // an input that yields nothing is skipped within the request, this many times at most
-    private static final int MAX_PARSES = ALL_INPUTS.size() + 1;
+    // a window and a probe for each input, at most
+    private static final int MAX_PARSES = 2 * ALL_INPUTS.size();
 
     private final TikaResource tikaResource;
     private final ChunkUploadStore store;
@@ -112,7 +123,7 @@ public class ChunkResource {
     @Produces("application/json")
     public Response put(InputStream is, @Context HttpHeaders httpHeaders, @Context UriInfo info)
             throws IOException {
-        return upload(is, httpHeaders.getRequestHeaders(), info);
+        return upload(is, TikaResource.detectFilename(httpHeaders.getRequestHeaders()), info);
     }
 
     @POST
@@ -120,79 +131,157 @@ public class ChunkResource {
     @Produces("application/json")
     @jakarta.ws.rs.Path("form")
     public Response form(Attachment att, @Context UriInfo info) throws IOException {
-        return upload(att.getObject(InputStream.class), att.getHeaders(), info);
+        String fileName = att.getContentDisposition() == null ? null
+                : att.getContentDisposition().getParameter("filename");
+        return upload(att.getObject(InputStream.class), fileName, info);
     }
 
     @GET
     @Produces("application/json")
     public Response next(@QueryParam("key") String key, @Context UriInfo info) throws IOException {
+        // the settings are refused before the key is looked at, and never refresh it
+        Request request = new Request(info.getQueryParameters(), maxResponseBytes);
         if (key == null) {
-            throw new BadRequestException("GET /chunk needs key and next; PUT the file to start");
+            throw bad("GET /chunk needs key; PUT the file to start");
         }
         ChunkUploadStore.Upload upload = store.get(key);
         if (upload == null) {
-            throw new NotFoundException("no upload is kept under that key; send the file again with next");
+            throw refusal(Response.Status.NOT_FOUND,
+                    "no upload is kept under that key; send the file again, with next if you have one");
         }
-        return respond(upload, info.getQueryParameters());
+        try (upload) {
+            return respond(upload, request);
+        }
     }
 
     @DELETE
     public Response delete(@QueryParam("key") String key) {
         if (!store.remove(key)) {
-            throw new NotFoundException("no upload is kept under that key");
+            throw refusal(Response.Status.NOT_FOUND, "no upload is kept under that key");
         }
         return Response.noContent().build();
     }
 
-    private Response upload(InputStream is, MultivaluedMap<String, String> headers, UriInfo info)
-            throws IOException {
-        return respond(store.add(is, TikaResource.detectFilename(headers)), info.getQueryParameters());
+    private Response upload(InputStream is, String fileName, UriInfo info) throws IOException {
+        // before the body is read: a request that will be refused does not get to spool
+        Request request = new Request(info.getQueryParameters(), maxResponseBytes);
+        if (request.params.getFirst("key") != null) {
+            throw bad("key goes with GET; a PUT sends the file");
+        }
+        try (ChunkUploadStore.Upload upload = store.spool(is, fileName)) {
+            return respond(upload, request);
+        }
     }
 
-    private Response respond(ChunkUploadStore.Upload upload, MultivaluedMap<String, String> params)
-            throws IOException {
-        PipesParsingHelper.ChunkWindowResult result = null;
-        Cursor cursor;
+    /** A 400 that carries its message whatever exception mappers are installed. */
+    private static BadRequestException bad(String message) {
+        return new BadRequestException(Response.status(Response.Status.BAD_REQUEST).entity(message)
+                .type(jakarta.ws.rs.core.MediaType.TEXT_PLAIN).build());
+    }
+
+    private static WebApplicationException refusal(Response.Status status, String message) {
+        return new WebApplicationException(Response.status(status).entity(message)
+                .type(jakarta.ws.rs.core.MediaType.TEXT_PLAIN).build());
+    }
+
+    private Response respond(ChunkUploadStore.Upload upload, Request request) throws IOException {
+        Cursor cursor = request.cursor;
+        if (cursor.length < 0) {
+            cursor.length = upload.size();
+        } else if (cursor.length != upload.size()) {
+            throw bad("next belongs to a file of " + cursor.length
+                    + " bytes; this one has " + upload.size());
+        }
+        PipesParsingHelper.ChunkWindowResult window = null;
         List<String> warnings = new ArrayList<>();
-        try (upload) {
-            long maxBytes = number(params, "maxBytes", DEFAULT_MAX_BYTES, 1, maxResponseBytes);
-            String next = params.getFirst("next");
-            cursor = next == null ? Cursor.start(params, upload.size()) : Cursor.decode(next);
-            if (cursor.length != upload.size()) {
-                throw new BadRequestException("next belongs to a file of " + cursor.length
-                        + " bytes; this one has " + upload.size());
-            }
-            for (int parses = 0; parses < MAX_PARSES && !cursor.inputs.isEmpty(); parses++) {
-                Metadata metadata = tikaResource.newRequestMetadata();
-                if (upload.fileName() != null) {
-                    metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, upload.fileName());
-                }
-                TikaResource.logRequest(LOG, "/chunk", metadata);
-                result = tikaResource.parseChunkWindow(upload.relativeName(), metadata,
-                        context(cursor, maxBytes));
-                Metadata root = result.metadataList().isEmpty() ? null : result.metadataList().get(0);
-                if (root != null) {
-                    cursor.prune(MediaType.parse(root.get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE)));
-                    for (String w : root.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING)) {
-                        warnings.add(w);
-                    }
-                    String stack = root.get(TikaCoreProperties.CONTAINER_EXCEPTION);
-                    if (stack != null) {
-                        warnings.add("parse exception: " + stack.lines().findFirst().orElse(""));
+        try {
+            int parses = 0;
+            // the first input that has anything from the cursor on
+            while (window == null && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
+                PipesParsingHelper.ChunkWindowResult result =
+                        parse(upload, cursor, request.maxBytes, false, warnings);
+                if (result.count() > 0) {
+                    window = result;
+                } else {
+                    discard(result);
+                    if (result.failed() != null) {
+                        throw PipesParsingHelper.parseExceptionResponse(scrub(result.failed(), upload));
                     }
                 }
                 cursor.advance(result.next());
-                if (result.count() > 0) {
+            }
+            // and no pointer to an input that has nothing: the walk does not end on an empty window
+            while (cursor.index == 0 && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
+                PipesParsingHelper.ChunkWindowResult probe =
+                        parse(upload, cursor, request.maxBytes, true, new ArrayList<>());
+                discard(probe);
+                if (probe.candidates() > 0) {
                     break;
                 }
-                discard(result);
-                result = null;
+                cursor.advance(-1);
             }
         } catch (IOException | RuntimeException e) {
-            discard(result);
+            discard(window);
             throw e;
         }
-        return Response.ok(body(result, warnings, upload.key(), cursor)).build();
+        boolean more = !cursor.inputs.isEmpty();
+        String key = upload.key();
+        if (more) {
+            if (key == null && request.keep && store.keep(upload)) {
+                key = upload.key();
+            }
+            upload.touch();
+        } else if (key != null) {
+            // nothing left to ask for
+            store.remove(key);
+            key = null;
+        }
+        return Response.ok(body(window, warnings, key, more ? cursor.encode() : null)).build();
+    }
+
+    /** One parse: a window of the cursor's input, or a count of what it has. */
+    private PipesParsingHelper.ChunkWindowResult parse(ChunkUploadStore.Upload upload,
+            Cursor cursor, long maxBytes, boolean probe, List<String> warnings) throws IOException {
+        Metadata metadata = tikaResource.newRequestMetadata();
+        if (upload.fileName() != null) {
+            metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, upload.fileName());
+        }
+        TikaResource.logRequest(LOG, "/chunk", metadata);
+        PipesParsingHelper.ChunkWindowResult result = tikaResource.parseChunkWindow(
+                upload.relativeName(), metadata, context(cursor, maxBytes, probe));
+        boolean handled = false;
+        try {
+            if (result.refused() != null) {
+                throw bad(result.refused());
+            }
+            for (int i = 0; i < result.metadataList().size(); i++) {
+                Metadata document = result.metadataList().get(i);
+                String stack = i == 0 ? document.get(TikaCoreProperties.CONTAINER_EXCEPTION) : null;
+                if (stack != null) {
+                    // as /rmeta: a document that did not parse is an error, not a short answer
+                    throw PipesParsingHelper.parseExceptionResponse(scrub(stack, upload));
+                }
+                for (String w : document.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING)) {
+                    warnings.add(scrub(w, upload));
+                }
+            }
+            if (!result.metadataList().isEmpty()) {
+                cursor.prune(MediaType.parse(result.metadataList().get(0)
+                        .get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE)));
+            }
+            handled = true;
+            return result;
+        } finally {
+            if (!handled) {
+                discard(result);
+            }
+        }
+    }
+
+    /** The spool file is the server's business: its path and name do not go back to a caller. */
+    private static String scrub(String message, ChunkUploadStore.Upload upload) {
+        return message.replaceAll("\\S*" + Pattern.quote(upload.relativeName()),
+                upload.fileName() == null ? "the upload" : upload.fileName());
     }
 
     private static void discard(PipesParsingHelper.ChunkWindowResult result) {
@@ -206,18 +295,17 @@ public class ChunkResource {
     }
 
     private static StreamingOutput body(PipesParsingHelper.ChunkWindowResult result,
-                                        List<String> warnings, String key, Cursor cursor) {
+                                        List<String> warnings, String key, String next) {
         ObjectNode tail = MAPPER.createObjectNode();
-        tail.put("oversized", result != null && result.oversized());
         if (!warnings.isEmpty()) {
             ArrayNode array = tail.putArray("warnings");
             new LinkedHashSet<>(warnings).forEach(array::add);
         }
         if (key != null) {
-            tail.put("_key", key);
+            tail.put("key", key);
         }
-        if (!cursor.inputs.isEmpty()) {
-            tail.put("_next", cursor.encode());
+        if (next != null) {
+            tail.put("next", next);
         }
         Path chunks = result == null ? null : result.chunksFile();
         return out -> {
@@ -228,21 +316,23 @@ public class ChunkResource {
                 } else {
                     Files.copy(chunks, out);
                 }
-                out.write(',');
-                // the tail object without its opening brace
-                out.write(MAPPER.writeValueAsString(tail).substring(1).getBytes(StandardCharsets.UTF_8));
+                String rest = MAPPER.writeValueAsString(tail);
+                // the tail object's fields after the array, or just its closing brace
+                out.write((tail.isEmpty() ? "}" : "," + rest.substring(1))
+                        .getBytes(StandardCharsets.UTF_8));
             } finally {
                 discard(result);
             }
         };
     }
 
-    private ParseContext context(Cursor cursor, long maxBytes) {
+    private ParseContext context(Cursor cursor, long maxBytes, boolean probe) {
         ParseContext context = tikaResource.createRequestContext();
         String input = cursor.inputs.get(0);
         ChunkWindow window = new ChunkWindow();
         window.setIndex(cursor.index);
         window.setMaxBytes(maxBytes);
+        window.setProbe(probe);
         switch (input) {
             case "text" -> {
                 window.setInput(InputKind.TEXT);
@@ -279,6 +369,44 @@ public class ChunkResource {
         return context;
     }
 
+    /** A request's query, checked whole before any of it is acted on. */
+    static final class Request {
+        final MultivaluedMap<String, String> params;
+        final long maxBytes;
+        final boolean keep;
+        final Cursor cursor;
+
+        Request(MultivaluedMap<String, String> params, long maxResponseBytes) {
+            this.params = params;
+            for (String name : params.keySet()) {
+                if (!PARAMETERS.contains(name)) {
+                    throw bad("unknown parameter '" + name + "'; /chunk takes "
+                            + new java.util.TreeSet<>(PARAMETERS));
+                }
+            }
+            maxBytes = number(params, "maxBytes", Math.min(DEFAULT_MAX_BYTES, maxResponseBytes),
+                    1, maxResponseBytes);
+            String keepValue = params.getFirst("keep");
+            if (keepValue != null && !"true".equals(keepValue) && !"false".equals(keepValue)) {
+                throw bad("keep must be true or false, not '" + keepValue + "'");
+            }
+            String next = params.getFirst("next");
+            // a caller that sends the file again with next is not walking by key: keep only if asked
+            keep = keepValue == null ? next == null : "true".equals(keepValue);
+            if (next == null) {
+                cursor = Cursor.start(params);
+            } else {
+                for (String name : params.keySet()) {
+                    if (SETTINGS.contains(name)) {
+                        throw bad("'" + name + "' was set by the first request "
+                                + "and rides in next; with next send only maxBytes, key and keep");
+                    }
+                }
+                cursor = Cursor.decode(next);
+            }
+        }
+    }
+
     private static long number(MultivaluedMap<String, String> params, String name, long dflt,
                                long min, long max) {
         String value = params.getFirst(name);
@@ -289,10 +417,10 @@ public class ChunkResource {
         try {
             n = Long.parseLong(value.trim());
         } catch (NumberFormatException e) {
-            throw new BadRequestException(name + " must be a number, not '" + value + "'");
+            throw bad(name + " must be a number, not '" + value + "'");
         }
         if (n < min || n > max) {
-            throw new BadRequestException(name + " must be between " + min + " and " + max
+            throw bad(name + " must be between " + min + " and " + max
                     + ", not " + n);
         }
         return n;
@@ -300,33 +428,31 @@ public class ChunkResource {
 
     /**
      * Where a document's chunking stands, and how it was asked for: the inputs still to go,
-     * first one current, and the next chunk of that one. Travels as {@code _next}; it names
-     * nothing on the server, so it is only bounds-checked.
+     * first one current, and the next chunk of that one. Travels as {@code next}; it names
+     * nothing on the server, so it is checked as a first request's settings are and no further.
      */
     static final class Cursor {
-        private List<String> inputs = new ArrayList<>();
-        private int index;
-        private long length;
-        private boolean pruned;
-        private int maxChunkWords = -1;
-        private int overlapWords = -1;
-        private int segmentSeconds = -1;
-        private int segmentOverlap = -1;
-        private int dpi = -1;
-        private String imageFormat;
-        private String imageType;
+        final List<String> inputs = new ArrayList<>();
+        int index;
+        long length = -1;
+        int maxChunkWords = -1;
+        int overlapWords = -1;
+        int segmentSeconds = -1;
+        int segmentOverlap = -1;
+        int dpi = -1;
+        String imageFormat;
+        String imageType;
 
-        static Cursor start(MultivaluedMap<String, String> params, long length) {
+        static Cursor start(MultivaluedMap<String, String> params) {
             Cursor c = new Cursor();
-            c.length = length;
             String inputs = params.getFirst("inputs");
-            if (inputs == null || inputs.isBlank()) {
+            if (inputs == null) {
                 c.inputs.addAll(ALL_INPUTS);
             } else {
-                for (String input : inputs.split(",")) {
+                for (String input : inputs.split(",", -1)) {
                     String name = input.trim().toLowerCase(Locale.ROOT);
                     if (!ALL_INPUTS.contains(name)) {
-                        throw new BadRequestException("inputs may hold " + ALL_INPUTS + ", not '"
+                        throw bad("inputs may hold " + ALL_INPUTS + ", not '"
                                 + input.trim() + "'");
                     }
                     if (!c.inputs.contains(name)) {
@@ -334,41 +460,63 @@ public class ChunkResource {
                     }
                 }
             }
-            c.maxChunkWords = (int) number(params, "maxChunkWords", -1, 1, 100_000);
-            c.overlapWords = (int) number(params, "overlapWords", -1, 0, 100_000);
-            c.segmentSeconds = (int) number(params, "segmentSeconds", -1, 1, 3600);
-            c.segmentOverlap = (int) number(params, "segmentOverlap", -1, 0, 3600);
-            c.dpi = (int) number(params, "dpi", -1, 1, 1200);
-            c.imageFormat = name(params, "imageFormat", ImageFormat.class);
-            c.imageType = name(params, "imageType", ImageType.class);
+            c.maxChunkWords = (int) number(params, "maxChunkWords", -1, 1, MAX_WORDS);
+            c.overlapWords = (int) number(params, "overlapWords", -1, 0, MAX_WORDS);
+            c.segmentSeconds = (int) number(params, "segmentSeconds", -1, 1, MAX_SEGMENT_SECONDS);
+            c.segmentOverlap = (int) number(params, "segmentOverlap", -1, 0, MAX_SEGMENT_SECONDS);
+            c.dpi = (int) number(params, "dpi", -1, 1, MAX_DPI);
+            c.imageFormat = name(params.getFirst("imageFormat"), "imageFormat", ImageFormat.class);
+            c.imageType = name(params.getFirst("imageType"), "imageType", ImageType.class);
+            String problem = c.problem();
+            if (problem != null) {
+                throw bad(problem);
+            }
             return c;
         }
 
-        private static <E extends Enum<E>> String name(MultivaluedMap<String, String> params,
-                                                       String param, Class<E> type) {
-            String value = params.getFirst(param);
+        private static <E extends Enum<E>> String name(String value, String param, Class<E> type) {
             if (value == null) {
                 return null;
             }
             try {
                 return Enum.valueOf(type, value.trim().toUpperCase(Locale.ROOT)).name();
             } catch (IllegalArgumentException e) {
-                throw new BadRequestException(param + " may not be '" + value + "'");
+                throw bad(param + " may not be '" + value + "'");
             }
         }
 
-        /** Drops the inputs a document of this type cannot yield, once its type is known. */
+        /**
+         * What is wrong with the settings as a set, or null. A chunk must be at least twice
+         * its overlap: closer than that and a document becomes nearly a chunk per word.
+         * An overlap given alone is held to the size it will meet in the worker, which
+         * refuses the rest (a segment against the configured overlap).
+         */
+        private String problem() {
+            int words = maxChunkWords < 0 ? DEFAULT_CHUNK_WORDS : maxChunkWords;
+            if (overlapWords >= 0 && overlapWords * 2L > words) {
+                return "overlapWords may be at most half of maxChunkWords (" + words + "), not "
+                        + overlapWords;
+            }
+            if (segmentSeconds >= 0 && segmentOverlap >= segmentSeconds) {
+                return "segmentOverlap must be less than segmentSeconds (" + segmentSeconds
+                        + "), not " + segmentOverlap;
+            }
+            return null;
+        }
+
+        /** Drops the inputs a document of this type cannot yield; the current one stays. */
         void prune(MediaType type) {
-            if (pruned || type == null) {
+            if (type == null || inputs.isEmpty()) {
                 return;
             }
-            pruned = true;
             boolean media = InputKind.of(type) == InputKind.MEDIA;
+            // pages come from a parser that renders; these have none. A type is not proof
+            // that one does (a PDF may be relabelled by its parser), so the rest are asked
+            boolean flat = media || "image".equals(type.getType()) || "text".equals(type.getType());
             String current = inputs.get(0);
             inputs.removeIf(input -> !input.equals(current) && switch (input) {
                 case "audio", "video" -> !media;
-                // only the PDF parser renders pages for inference
-                case "pages" -> !"application/pdf".equals(type.getBaseType().toString());
+                case "pages" -> flat;
                 default -> false;
             });
         }
@@ -390,7 +538,6 @@ public class ChunkResource {
             inputs.forEach(in::add);
             node.put("i", index);
             node.put("len", length);
-            node.put("p", pruned);
             node.put("w", maxChunkWords);
             node.put("o", overlapWords);
             node.put("s", segmentSeconds);
@@ -420,27 +567,34 @@ public class ChunkResource {
                     }
                     c.inputs.add(input.asText());
                 }
-                c.index = bounded(node, "i", 0, Integer.MAX_VALUE);
+                c.index = setting(node, "i", 0, Integer.MAX_VALUE, false);
                 c.length = node.path("len").asLong(-1);
-                c.pruned = node.path("p").asBoolean();
-                c.maxChunkWords = bounded(node, "w", -1, 100_000);
-                c.overlapWords = bounded(node, "o", -1, 100_000);
-                c.segmentSeconds = bounded(node, "s", -1, 3600);
-                c.segmentOverlap = bounded(node, "so", -1, 3600);
-                c.dpi = bounded(node, "dpi", -1, 1200);
+                c.maxChunkWords = setting(node, "w", 1, MAX_WORDS, true);
+                c.overlapWords = setting(node, "o", 0, MAX_WORDS, true);
+                c.segmentSeconds = setting(node, "s", 1, MAX_SEGMENT_SECONDS, true);
+                c.segmentOverlap = setting(node, "so", 0, MAX_SEGMENT_SECONDS, true);
+                c.dpi = setting(node, "dpi", 1, MAX_DPI, true);
                 c.imageFormat = node.hasNonNull("fmt")
                         ? ImageFormat.valueOf(node.get("fmt").asText()).name() : null;
                 c.imageType = node.hasNonNull("type")
                         ? ImageType.valueOf(node.get("type").asText()).name() : null;
+                if (c.length < 0 || c.problem() != null) {
+                    throw new IllegalArgumentException();
+                }
                 return c;
             } catch (IOException | RuntimeException e) {
-                throw new BadRequestException("next is not a pointer this server returned");
+                throw bad("next is not a pointer this server returned");
             }
         }
 
-        private static int bounded(JsonNode node, String field, int min, int max) {
-            int n = node.path(field).asInt(min - 1);
-            if (n < min || n > max) {
+        /** An integer in the range a first request allows, or -1 where unset is allowed. */
+        private static int setting(JsonNode node, String field, int min, int max, boolean unset) {
+            JsonNode value = node.get(field);
+            if (value == null || !value.isIntegralNumber() || !value.canConvertToInt()) {
+                throw new IllegalArgumentException();
+            }
+            int n = value.intValue();
+            if ((n < min || n > max) && !(unset && n == -1)) {
                 throw new IllegalArgumentException();
             }
             return n;

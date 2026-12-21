@@ -45,49 +45,87 @@ public class ChunkUploadStoreTest {
         }
     }
 
+    /** Spools, keeps, and lets go of the request's hold; the key of what was kept. */
+    private static String kept(ChunkUploadStore store, int size) throws Exception {
+        try (ChunkUploadStore.Upload upload = store.spool(bytes(size), null)) {
+            assertTrue(store.keep(upload));
+            return upload.key();
+        }
+    }
+
+    @Test
+    public void testAnUploadNobodyKeepsGoesWithItsRequest() throws Exception {
+        try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 60_000)) {
+            try (ChunkUploadStore.Upload upload = store.spool(bytes(10), "a.pdf")) {
+                assertNull(upload.key());
+                assertEquals(1, files());
+            }
+            assertEquals(0, files());
+            assertEquals(0, store.keptBytes());
+        }
+    }
+
     @Test
     public void testKeptUploadIsReadByKeyUntilRemoved() throws Exception {
         try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 60_000)) {
             String key;
-            try (ChunkUploadStore.Upload upload = store.add(bytes(10), "a.pdf")) {
+            try (ChunkUploadStore.Upload upload = store.spool(bytes(10), "a.pdf")) {
+                assertTrue(store.keep(upload));
                 key = upload.key();
                 assertNotNull(key);
                 assertTrue(Files.exists(dir.resolve(upload.relativeName())));
             }
+            assertEquals(10, store.keptBytes());
             try (ChunkUploadStore.Upload again = store.get(key)) {
                 assertEquals(10, again.size());
                 assertEquals("a.pdf", again.fileName());
                 // removed while a request reads it: the file outlives that request, not the key
                 assertTrue(store.remove(key));
                 assertNull(store.get(key));
+                assertNull(again.key());
                 assertEquals(1, files());
             }
             assertEquals(0, files());
+            assertEquals(0, store.keptBytes());
             assertFalse(store.remove(key));
         }
     }
 
     @Test
-    public void testUploadPastTheQuotaIsNotKept() throws Exception {
-        try (ChunkUploadStore store = new ChunkUploadStore(dir, 15, 60_000)) {
-            ChunkUploadStore.Upload first = store.add(bytes(10), null);
-            first.close();
-            try (ChunkUploadStore.Upload second = store.add(bytes(10), null)) {
-                assertNull(second.key());
-                assertEquals(2, files());
+    public void testRoomIsMadeFromTheLongestIdleNeverFromOneInUse() throws Exception {
+        try (ChunkUploadStore store = new ChunkUploadStore(dir, 25, 60_000)) {
+            String oldest = kept(store, 10);
+            Thread.sleep(5);
+            String newer = kept(store, 10);
+            // 10 more does not fit: the oldest idle one goes
+            String third = kept(store, 10);
+            assertNull(store.get(oldest));
+            assertEquals(20, store.keptBytes());
+            assertEquals(2, files());
+
+            // both in use: nothing can be dropped for a fourth, which then is not kept
+            try (ChunkUploadStore.Upload a = store.get(newer); ChunkUploadStore.Upload b = store.get(third);
+                    ChunkUploadStore.Upload fourth = store.spool(bytes(10), null)) {
+                assertFalse(store.keep(fourth));
+                assertNull(fourth.key());
+                assertNotNull(a.key());
+                assertNotNull(b.key());
             }
-            assertEquals(1, files(), "an upload that is not kept goes with its request");
-            assertTrue(store.remove(first.key()));
-            try (ChunkUploadStore.Upload third = store.add(bytes(10), null)) {
-                assertNotNull(third.key(), "the removed upload gave its bytes back");
+            assertEquals(20, store.keptBytes());
+            assertEquals(2, files());
+
+            try (ChunkUploadStore.Upload tooBig = store.spool(bytes(26), null)) {
+                assertFalse(store.keep(tooBig), "larger than the whole store");
             }
+            assertEquals(20, store.keptBytes(), "nothing dropped for what could never fit");
         }
     }
 
     @Test
     public void testNothingIsKeptWhenTheStoreIsOff() throws Exception {
         try (ChunkUploadStore store = new ChunkUploadStore(dir, 0, 60_000)) {
-            try (ChunkUploadStore.Upload upload = store.add(bytes(10), null)) {
+            try (ChunkUploadStore.Upload upload = store.spool(bytes(10), null)) {
+                assertFalse(store.keep(upload));
                 assertNull(upload.key());
             }
             assertEquals(0, files());
@@ -95,17 +133,27 @@ public class ChunkUploadStoreTest {
     }
 
     @Test
-    public void testIdleUploadExpiresButOneInUseDoesNot() throws Exception {
-        try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 1)) {
-            ChunkUploadStore.Upload upload = store.add(bytes(10), null);
-            String key = upload.key();
-            Thread.sleep(50);
-            try (ChunkUploadStore.Upload inUse = store.get(key)) {
-                assertNotNull(inUse, "held by the request that added it");
+    public void testOnlyAUseThatServedTheCallerRenewsTheLease() throws Exception {
+        try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 200)) {
+            String key = kept(store, 10);
+            // looked up again and again by requests that got nothing: not renewed
+            for (int i = 0; i < 6; i++) {
+                Thread.sleep(50);
+                ChunkUploadStore.Upload looked = store.get(key);
+                if (looked != null) {
+                    looked.close();
+                }
             }
-            upload.close();
-            Thread.sleep(50);
-            assertNull(store.get(key));
+            assertNull(store.get(key), "expired despite the lookups");
+
+            String renewed = kept(store, 10);
+            for (int i = 0; i < 6; i++) {
+                Thread.sleep(50);
+                try (ChunkUploadStore.Upload served = store.get(renewed)) {
+                    assertNotNull(served, "round " + i);
+                    served.touch();
+                }
+            }
         }
     }
 }

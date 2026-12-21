@@ -54,6 +54,7 @@ public final class ChunkCapture implements TransientParseState, Closeable {
     private int claimed;
     private int stoppedAt = -1;
     private long used;
+    private String failure;
 
     public ChunkCapture(ChunkWindow window, InferenceDispatcher dispatcher) {
         this.window = window;
@@ -94,7 +95,7 @@ public final class ChunkCapture implements TransientParseState, Closeable {
 
     /** Whether the candidate is worth producing: in the window, and the window still open. */
     public boolean wants(int index) {
-        return stoppedAt < 0 && index >= window.getIndex();
+        return !window.isProbe() && stoppedAt < 0 && index >= window.getIndex();
     }
 
     /** Whether the window is closed: a candidate did not fit. */
@@ -171,9 +172,22 @@ public final class ChunkCapture implements TransientParseState, Closeable {
         return stoppedAt;
     }
 
-    /** Whether the window holds one chunk that alone is over the limit. */
-    public boolean isOversized() {
-        return used > window.getMaxBytes();
+    /**
+     * The producer stopped on a failure, not at the end: the window closes after what it
+     * holds, so the candidates it did not reach are still to come, and the failure is kept
+     * for whoever reads the window.
+     */
+    public void fail(String message) {
+        failure = message == null ? "failed" : message;
+        if (stoppedAt < 0) {
+            stoppedAt = admitted.isEmpty() ? window.getIndex()
+                    : admitted.get(admitted.size() - 1) + 1;
+        }
+    }
+
+    /** Why the producer stopped early; null when it did not. */
+    public String failure() {
+        return failure;
     }
 
     /** The payload size of a file as a window counts it: its base64 length. */

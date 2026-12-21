@@ -490,22 +490,18 @@ xref:migration-to-4x/migrating-tika-server-4x.adoc#_detect_stream_is_now_detect[
 instead: text chunks, rendered PDF pages, a document's inline images, and audio and video
 segments cut by `ffmpeg`. It is the same code that fills an engine's requests under
 xref:configuration/inference.adoc[`inference`], but it needs no engine and no `inference`
-binding. Pages, audio and video have the defaults they have there. Text does not: a text
-binding sends a whole document as one chunk unless it names a chunker, and `/chunk` always
-runs the Markdown chunker, so its text matches a binding's only when that binding names
-`markdown-chunker` with the same sizes. How to chunk for the service you embed with is yours to choose,
-per request.
+binding. How to chunk for the service you embed with is yours to choose, per request.
 
-A response never holds more payload than the `maxBytes` you ask for (1 MiB unless set), except
-that it always holds at least one chunk. When there is more, it carries `_next`:
+A response holds whole chunks of one input, up to the `maxBytes` of payload you ask for and
+never fewer than one, and a `next` pointer when there are more. `PUT` the file to start:
 
 [source,bash]
 ----
 curl -T talk.mp4 'http://localhost:9998/chunk?maxBytes=1048576&inputs=audio'
-# {"chunks":[{"producer":"audio","modality":"audio","correlator":"t:0-25000",
+# {"chunks":[{"index":0,"producer":"audio","modality":"audio","correlator":"t:0-25000",
 #             "locators":{"temporal":[{"start_ms":0,"end_ms":25000}]},
 #             "mime_type":"audio/ogg","size":101234,"bytes":"T2dnUwAC..."}, ...],
-#  "oversized":false,"_key":"3f6c...","_next":"eyJ2Ijox..."}
+#  "key":"3f6c...","next":"eyJ2Ijox..."}
 
 # the next window, by the key the server kept the upload under ...
 curl 'http://localhost:9998/chunk?maxBytes=1048576&key=3f6c...&next=eyJ2Ijox...'
@@ -513,7 +509,32 @@ curl 'http://localhost:9998/chunk?maxBytes=1048576&key=3f6c...&next=eyJ2Ijox...'
 curl -T talk.mp4 'http://localhost:9998/chunk?maxBytes=1048576&next=eyJ2Ijox...'
 ----
 
-Repeat until a response has no `_next`. That last response may hold no chunks.
+Repeat until a response has no `next`. A complete client:
+
+[source,python]
+----
+def chunks(path, max_bytes=1048576, **settings):
+    data = open(path, "rb").read()
+    params, key, nxt = dict(maxBytes=max_bytes, **settings), None, None
+    while True:
+        if key:
+            status, page = call("GET", dict(maxBytes=max_bytes, key=key, next=nxt))
+            if status == 404:            # the server no longer has the upload: send it again
+                key = None
+                continue
+        else:                            # settings go on the first request only; next carries them
+            status, page = call("PUT", dict(maxBytes=max_bytes, next=nxt) if nxt else params, data)
+        if status != 200:
+            raise RuntimeError(page)
+        yield from page["chunks"]
+        key, nxt = page.get("key"), page.get("next")
+        if not nxt:
+            return
+----
+
+==== Parameters
+
+All are query parameters; `/chunk` takes no other, and an unknown one is a `400`.
 
 [cols="1,1,3"]
 |===
@@ -521,61 +542,168 @@ Repeat until a response has no `_next`. That last response may hold no chunks.
 
 |`maxBytes`
 |`1048576`
-|Payload bytes per response: text as UTF-8, files as the base64 the response carries them in.
-A single chunk larger than this is returned alone, with `"oversized": true`. May differ from
-one request to the next; at most `maxChunkResponseBytes`.
+|Payload bytes per response: text as UTF-8, files as the base64 the response carries them in
+(so a file's `size`, which is its raw length, is about three quarters of what it counts for).
+A single chunk larger than this is returned alone. May differ from one request to the next; at
+most `maxChunkResponseBytes`, which is also the default where that is lower.
 
 |`inputs`
 |everything the file has
 |Comma-separated, in the order you want them: `text`, `pages`, `images`, `audio`, `video`.
-`pages` are a PDF's page renders; `images` are the file itself if it is an image, and a
-document's inline images.
+The default order is that one. `pages` are a PDF's page renders; `images` are the file itself
+if it is an image, and a document's inline images. A PDF gives both its text and its pages,
+and a video both its sound and its picture, unless you say which.
 
 |`maxChunkWords`, `overlapWords`
 |`500`, an eighth of that
-|The xref:configuration/inference.adoc#_the_markdown_chunker[Markdown chunker]'s size and overlap.
+|The xref:configuration/inference.adoc#markdown-chunker[Markdown chunker]'s size and overlap.
+The overlap may be at most half the size.
 
 |`segmentSeconds`, `segmentOverlap`
 |the server's `media` block (`25`, `5`)
-|The audio and video grid; see xref:configuration/inference.adoc#_media[Media].
+|The audio and video grid, in seconds; see xref:configuration/inference.adoc#_media[Media]. At
+most 300 seconds, and the overlap less than the segment. At most 480 segments of one file are
+cut (`media.maxSegments`); a longer file gets a warning on the first response saying where
+it was left.
 
 |`dpi`, `imageFormat`, `imageType`
 |the server's `pages.render` (`300`, `png`, `gray`)
-|How a page is rendered. A request may ask for less than the server's render limits, not more.
+|How a page is rendered: `png`, `jpeg` or `tiff`; `gray` or `rgb`. A request may ask for
+less than the server's render limits; more is brought down to them without an error.
 
 |`next`
 |
-|The `_next` of the previous response. It carries the settings above, so only `maxBytes` and
-the file or `key` go with it.
+|The `next` of the previous response. It carries every setting above, so only `maxBytes`,
+`key` and `keep` go with it; a setting beside it is a `400`.
 
 |`key`
 |
-|With `GET`: the `_key` of an earlier response, in place of the file.
+|With `GET`: the `key` of an earlier response, in place of the file. `GET` with a key and no
+`next` starts over, with whatever settings you give.
+
+|`keep`
+|`true` on a first request, `false` when the file comes with `next`
+|Whether the server may keep the upload for the next window. `false` if you will send the
+file each time.
 |===
 
-`POST /chunk/form` takes the file as a multipart part instead. `DELETE /chunk?key=...` drops a
-kept upload early.
+`POST /chunk/form` takes the file as a multipart part instead, with the same query parameters.
+A `Content-Disposition` filename is used as on the other endpoints.
 
-*The kept upload.* The server keeps each upload for `chunkStoreTtlMillis` after its last use,
-up to `chunkStoreMaxBytes` in all, so the next window does not need the file again. A response
-without `_key` means it was not kept (the store was full, or is off); a `404` for a key means
-it is gone. In both cases send the file with `next`. A key is random and is the only way to
-reach the upload: treat it as you would the file. It is known to one server only, so behind a
-load balancer without session affinity, send the file.
+==== What comes back
 
-*What a window costs.* Each request parses the file again and does only the work of its window:
-`ffmpeg` cuts the segments returned and, now and then, one that turns out not to fit; only the
-returned pages are rendered, and the one after them. Chunks are numbered the same way every time, so the
-windows of a file, end to end, are the chunks one large request returns: the same text, pages
-and time ranges. The bytes of a render or a segment are another matter. They depend on the
-renderer and `ffmpeg` builds, and a video segment's also on how many encoder threads its cut
-was given, which varies with `maxBytes`.
+Each chunk is the object `inference` writes into `tk:chunks`, with the same keys and
+locators, without a `vector`, and with `index` and, where the chunk is a file, the file:
 
-*Attachments are not chunked.* `/chunk` reads the document you send and its inline images. For
-a container (a zip, an email with attachments, a document with embedded files), get the parts
-with `/unpack` and send each one to `/chunk`. `/unpack` also returns inline images, which
-`/chunk` on the parent already covers; an `images` chunk names its image under
-`locators.embedded`.
+[cols="1,3"]
+|===
+|Field |Notes
+
+|`index`
+|The chunk's number within its input, from 0. The same on every request, whatever the window.
+
+|`producer`
+|The input it belongs to: `text`, `pages`, `images`, `audio` or `video`. (In `tk:chunks` this
+is the binding's id.)
+
+|`modality`
+|`text`, `visual` (pages, images and video) or `audio`.
+
+|`text`
+|Text chunks only.
+
+|`locators`
+|`text`: `start_offset` and `end_offset` into the document's content as this server's `/rmeta`
+returns it (Markdown, page markers included, in UTF-16 units), not into your file.
+`paginated`: the page, on a page render and on a text chunk of a paged document.
+`temporal`: `start_ms` and `end_ms` of a segment. `embedded`: the name and id path of the
+inline part a chunk came from. An image sent on its own has none.
+
+|`correlator`
+|Audio and video only: the segment's time range, the same for the sound and the picture of
+one stretch of time.
+
+|`mime_type`, `size`, `bytes`
+|A page, image or segment: its type, its length in bytes, and the file as base64.
+|===
+
+`warnings`, when present, is a list of what was skipped or went wrong short of failing: a
+segment that could not be cut, `ffmpeg` missing, a file longer than 480 segments.
+
+[cols="1,3"]
+|===
+|Status |When
+
+|`200`
+|Chunks, or none if the document has none of what was asked for. A zip or other container has
+no chunks of its own; see below.
+
+|`400`
+|A parameter out of range or unknown, settings that do not go together, a `next` this server
+did not issue or that belongs to a file of another length. The body says which.
+
+|`404`
+|No upload is kept under the key: send the file, with `next`.
+
+|`422`
+|The document did not parse (corrupt, encrypted), as from `/rmeta`, or a window failed before
+it had a chunk. JSON, `{"status": ..., "message": ...}`.
+
+|`413`, `429`, `503`
+|As for every endpoint: see <<_error_responses,Error Responses>>.
+|===
+
+==== The kept upload
+
+The server keeps a first request's upload while there are windows left to fetch, for
+`chunkStoreTtlMillis` after its last use and up to `chunkStoreMaxBytes` in all; the longest
+idle is dropped first when room is needed. It is dropped when the last window has been
+returned; `DELETE /chunk?key=...` drops it sooner. A response without `key` means the upload
+was not kept, and a `404` for a key means it is gone: in both cases send the file with `next`.
+A key is random and is the only way to reach the upload: treat it as you would the file. It is
+known to one server only, so behind a load balancer without session affinity, send the file.
+
+==== What a window costs
+
+Each request parses the file again and does only the work of its window: `ffmpeg` cuts the
+segments returned and, now and then, one that turns out not to fit; a pages window renders
+only the returned pages and the one after them, and reads no text and runs no OCR. A text or
+images window is a full parse each time, OCR included where the server is configured for it.
+Where one input ends, the server looks, at the cost of a parse without rendering or cutting,
+for the next input that has anything, so that `next` never leads to an empty response.
+
+Chunks are numbered the same way every time, so the windows of a file, end to end, are the
+chunks one large request returns: the same text, pages and time ranges. The bytes of a
+segment are another matter: audio comes out different on every cut, and video differs with
+the number of encoder threads a cut was given, which varies with `maxBytes`. Use `index` or
+the locators to name a chunk, not a hash of its bytes.
+
+==== Containers and `/unpack`
+
+`/chunk` reads the document you send and its inline images. It does not read attachments, and
+a container's content, as `/chunk` sees it, does not list them: a zip returns no chunks. To
+chunk what a container holds:
+
+. `PUT` it to `/unpack/all`. The package holds every part under `unpacked/`, at any depth, and
+`rmeta.json` with one entry per part.
+. Skip the parts whose entry has `tk:embedded-resource-type` `INLINE`: `/chunk` returns those
+with the document they belong to.
+. Send each remaining part to `/chunk`. Locators and correlators in what comes back are
+relative to the part you sent.
+
+==== Against `inference`
+
+With the same settings, `/chunk` returns the chunks a binding's embed run sends, through
+`/rmeta`, `/unpack` or `/pipes`. Where the two differ:
+
+* Text: a text binding sends a whole document as one chunk unless it names a chunker;
+`/chunk` always runs the Markdown chunker.
+* A PDF's text is always available to `/chunk`. Under `inference` a PDF whose pages are sent
+is not also sent as text unless `pages.inference` lists both.
+* `inference` runs over a container's attachments; `/chunk` does not.
+* A text over the 20 MB a binding takes by default gets no text chunks from either.
+* Order: `inference` sends pages, images and media before text; `/chunk` returns the inputs
+in the order asked for.
 
 === Other endpoints
 

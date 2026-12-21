@@ -47,6 +47,7 @@ public class ChunkWindow implements Serializable {
     private long maxBytes = 1024 * 1024;
     private int maxChunkWords = -1;
     private int overlapWords = -1;
+    private boolean probe;
     private int segmentSeconds = -1;
     private int segmentOverlap = -1;
     private RenderSettings render;
@@ -87,6 +88,18 @@ public class ChunkWindow implements Serializable {
 
     public void setMaxBytes(long maxBytes) {
         this.maxBytes = maxBytes;
+    }
+
+    /**
+     * Counts the candidates and produces none of them: nothing is rendered, cut or copied.
+     * How a caller learns whether an input has anything at {@code index} or after.
+     */
+    public boolean isProbe() {
+        return probe;
+    }
+
+    public void setProbe(boolean probe) {
+        this.probe = probe;
     }
 
     /** TEXT only; -1 for the chunker's default. */

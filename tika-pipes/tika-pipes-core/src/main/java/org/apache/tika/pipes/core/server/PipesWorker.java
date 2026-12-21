@@ -44,7 +44,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.apache.tika.config.JsonConfig;
 import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.TempLimits;
 import org.apache.tika.config.loader.ChunkBindings;
@@ -67,9 +66,6 @@ import org.apache.tika.parser.hook.ParseHooks;
 import org.apache.tika.parser.inference.ChunkCapture;
 import org.apache.tika.parser.inference.ChunkWindow;
 import org.apache.tika.parser.inference.InferenceDispatcher;
-import org.apache.tika.parser.inference.InputKind;
-import org.apache.tika.parser.inference.MediaConfig;
-import org.apache.tika.parser.pages.PagesConfig;
 import org.apache.tika.pipes.api.FetchEmitTuple;
 import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.api.PipesResult;
@@ -302,13 +298,13 @@ class PipesWorker implements Callable<PipesResult> {
         String emitKey = fetchEmitTuple.getEmitKey().getEmitKey();
         ObjectMapper mapper = new ObjectMapper();
         try {
-            capture.applyTempLimits(parseContext);
             Path array = capture.createTempFile();
             try (JsonGenerator gen = mapper.getFactory()
                     .createGenerator(capture.newOutputStream(array))) {
                 gen.writeStartArray();
                 for (ChunkCapture.Entry entry : capture.entries()) {
                     gen.writeStartObject();
+                    gen.writeNumberField("index", entry.index());
                     Iterator<Map.Entry<String, JsonNode>> fields = mapper.readTree(entry.json()).fields();
                     while (fields.hasNext()) {
                         Map.Entry<String, JsonNode> field = fields.next();
@@ -333,7 +329,11 @@ class PipesWorker implements Callable<PipesResult> {
             ObjectNode summary = mapper.createObjectNode();
             summary.put("count", capture.entries().size());
             summary.put("next", capture.next());
-            summary.put("oversized", capture.isOversized());
+            summary.put("candidates", capture.claimed());
+            if (capture.failure() != null) {
+                summary.put("failed", capture.failure());
+            }
+            unpackedOutputEmitted = true;
             try (InputStream in = new ByteArrayInputStream(mapper.writeValueAsBytes(summary))) {
                 streamEmitter.emit(emitKey + ChunkWindow.SUMMARY_SUFFIX, in, new Metadata(), parseContext);
             }
@@ -343,38 +343,44 @@ class PipesWorker implements Callable<PipesResult> {
         } catch (TempLimitReachedException e) {
             return tempLimitReached(e);
         } catch (IOException | RuntimeException e) {
+            if (TempLimits.isReached(parseContext)) {
+                // Jackson wraps a refused write
+                return tempLimitReached(e);
+            }
             LOG.warn("Failed to emit the chunk window", e);
             return new PipesResult(PipesResult.RESULT_STATUS.EMIT_EXCEPTION,
                     "Failed to emit the chunk window: " + ExceptionUtils.format(e, parseContext));
         }
     }
 
-    /** The window's own pages and media settings, over the configured ones. */
-    private void applyWindowSettings(ChunkWindow window) throws TikaException, IOException {
-        if (window.getInput() == InputKind.PAGES) {
-            PagesConfig configured = PagesConfig.defaults().over(ParseContextConfig.getConfig(
-                    parseContext, PagesConfig.KEY, PagesConfig.class, null));
-            PagesConfig pages = new PagesConfig();
-            pages.setInference(List.of(InputKind.PAGES));
-            // a window may ask for less than the operator's render, never more
-            pages.setRender(configured.getRender().over(window.getRender())
-                    .tightenedTo(configured.getRender()));
-            parseContext.setJsonConfig(PagesConfig.KEY, (JsonConfig) null);
-            parseContext.set(PagesConfig.class, configured.over(pages));
-        } else if (window.getInput() == InputKind.MEDIA
-                && (window.getSegmentSeconds() >= 0 || window.getSegmentOverlap() >= 0)) {
-            MediaConfig configured = ParseContextConfig.getConfig(parseContext, "media",
-                    MediaConfig.class, new MediaConfig());
-            MediaConfig media = new MediaConfig();
-            media.setMaxSegments(configured.getMaxSegments());
-            media.getSegment().setSeconds(window.getSegmentSeconds() >= 0
-                    ? window.getSegmentSeconds() : configured.getSegment().getSeconds());
-            media.getSegment().setOverlap(window.getSegmentOverlap() >= 0
-                    ? window.getSegmentOverlap() : configured.getSegment().getOverlap());
-            media.initialize();
-            parseContext.setJsonConfig("media", (JsonConfig) null);
-            parseContext.set(MediaConfig.class, media);
+    /** A window whose settings do not hold together; its message is for the caller. */
+    private static final class ChunkWindowRefused extends TikaException {
+        private static final long serialVersionUID = 1L;
+
+        ChunkWindowRefused(String message) {
+            super(message);
         }
+    }
+
+    /** Emits only the summary, with why there is no window. */
+    private PipesResult refuseChunkWindow(String message) {
+        try {
+            Emitter emitter = leases.emitter(fetchEmitTuple.getEmitKey().getEmitterId());
+            if (emitter instanceof StreamEmitter streamEmitter) {
+                ObjectMapper mapper = new ObjectMapper();
+                ObjectNode summary = mapper.createObjectNode();
+                summary.put("refused", message);
+                try (InputStream in = new ByteArrayInputStream(mapper.writeValueAsBytes(summary))) {
+                    streamEmitter.emit(fetchEmitTuple.getEmitKey().getEmitKey()
+                            + ChunkWindow.SUMMARY_SUFFIX, in, new Metadata(), parseContext);
+                }
+                return PipesResults.EMPTY_OUTPUT;
+            }
+        } catch (Exception e) {
+            LOG.warn("could not report a refused chunk window", e);
+        }
+        return new PipesResult(PipesResult.RESULT_STATUS.EMIT_EXCEPTION,
+                "chunk window refused: " + message);
     }
 
     private PipesResult tempLimitReached(Exception e) {
@@ -779,6 +785,8 @@ class PipesWorker implements Callable<PipesResult> {
         ParseContext localContext = null;
         try {
             localContext = setupParseContext();
+        } catch (ChunkWindowRefused e) {
+            return new ParseDataOrPipesResult(null, refuseChunkWindow(e.getMessage()));
         } catch (IOException e) {
             LOG.warn("fetcher initialization exception id={}", fetchEmitTuple.getId(), e);
             return new ParseDataOrPipesResult(null,
@@ -861,11 +869,18 @@ class PipesWorker implements Callable<PipesResult> {
         ChunkWindow window = ParseContextConfig.getConfig(parseContext, ChunkWindow.KEY,
                 ChunkWindow.class, null);
         if (window != null) {
-            // in place of the configured hooks: a chunk window never reaches an engine
-            InferenceDispatcher dispatcher = ChunkBindings.dispatcher(window);
-            parseContext.set(ParseHooks.class, new ParseHooks(List.of(dispatcher)));
-            parseContext.set(ChunkCapture.class, new ChunkCapture(window, dispatcher));
-            applyWindowSettings(window);
+            try {
+                // in place of the configured hooks: a chunk window never reaches an engine
+                InferenceDispatcher dispatcher = ChunkBindings.dispatcher(window);
+                ChunkBindings.apply(window, parseContext);
+                ChunkCapture capture = new ChunkCapture(window, dispatcher);
+                capture.applyTempLimits(parseContext);
+                parseContext.set(ParseHooks.class, new ParseHooks(List.of(dispatcher)));
+                parseContext.set(ChunkCapture.class, capture);
+            } catch (TikaConfigException e) {
+                // the window's settings, not the worker, are at fault: say so and parse nothing
+                throw new ChunkWindowRefused(e.getMessage());
+            }
         }
 
         MetadataWriteLimiterFactory existingFactory = parseContext.get(MetadataWriteLimiterFactory.class);

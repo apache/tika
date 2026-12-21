@@ -20,7 +20,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -39,6 +38,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import javax.imageio.ImageIO;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -62,7 +65,9 @@ import org.apache.tika.serialization.config.JsonConfigHelper;
 import org.apache.tika.server.core.CXFTestBase;
 import org.apache.tika.server.core.TikaServerConfig;
 import org.apache.tika.server.core.resource.ChunkResource;
+import org.apache.tika.server.core.resource.RecursiveMetadataResource;
 import org.apache.tika.server.core.resource.TikaResource;
+import org.apache.tika.server.core.writer.MetadataListMessageBodyWriter;
 import org.apache.tika.utils.ProcessUtils;
 
 /** /chunk on a server with no engines and no inference bindings. */
@@ -73,14 +78,16 @@ public class ChunkResourceTest extends CXFTestBase {
 
     @Override
     protected void setUpResources(JAXRSServerFactoryBean sf) {
-        sf.setResourceClasses(ChunkResource.class);
+        sf.setResourceClasses(ChunkResource.class, RecursiveMetadataResource.class);
         sf.setResourceProvider(ChunkResource.class, new SingletonResourceProvider(
                 new ChunkResource(tikaResource, new TikaServerConfig())));
+        sf.setResourceProvider(RecursiveMetadataResource.class,
+                new SingletonResourceProvider(new RecursiveMetadataResource(tikaResource)));
     }
 
     @Override
     protected void setUpProviders(JAXRSServerFactoryBean sf) {
-        sf.setProviders(new ArrayList<>());
+        sf.setProviders(List.of(new MetadataListMessageBodyWriter()));
     }
 
     @Override
@@ -116,18 +123,38 @@ public class ChunkResourceTest extends CXFTestBase {
         JsonNode page = put(query, body);
         for (int i = 0; i < 10_000; i++) {
             page.get("chunks").forEach(chunks::add);
-            if (!page.has("_next")) {
+            assertFalse(page.has("oversized"));
+            // no window is empty, the last included, unless the document has nothing at all
+            assertTrue(!page.get("chunks").isEmpty() || (i == 0 && !page.has("next")), "window " + i);
+            if (!page.has("next")) {
+                assertFalse(page.has("key"), "nothing is kept once there is nothing to fetch");
+                assertNumbered(chunks);
                 return chunks;
             }
-            assertFalse(page.get("chunks").isEmpty(), "a window before the last holds a chunk");
-            String next = "next=" + URLEncoder.encode(page.get("_next").asText(), UTF_8);
+            String next = "next=" + URLEncoder.encode(page.get("next").asText(), UTF_8);
             String size = query.replaceAll(".*(maxBytes=\\d+).*", "$1");
             page = byKey
                     ? read(WebClient.create(endPoint + CHUNK + "?" + size + "&" + next + "&key="
-                            + page.get("_key").asText()).get())
+                            + page.get("key").asText()).get())
                     : put(size + "&" + next, body);
         }
         throw new AssertionError("no end to the windows");
+    }
+
+    /** Each input's chunks are numbered from 0 with none missing or repeated. */
+    private static void assertNumbered(List<JsonNode> chunks) {
+        Map<String, Integer> expected = new HashMap<>();
+        for (JsonNode chunk : chunks) {
+            String producer = chunk.get("producer").asText();
+            assertEquals(expected.getOrDefault(producer, 0), chunk.get("index").asInt(), producer);
+            expected.merge(producer, 1, (a, b) -> a + 1);
+        }
+    }
+
+    private byte[] resource(String name) throws IOException {
+        try (InputStream is = getClass().getResourceAsStream("/test-documents/" + name)) {
+            return is.readAllBytes();
+        }
     }
 
     private static byte[] text(long seed, int sentences) {
@@ -175,13 +202,11 @@ public class ChunkResourceTest extends CXFTestBase {
         }
         assertTrue(page.get("chunks").size() > 1);
         assertTrue(bytes <= 2000, "payload " + bytes);
-        assertFalse(page.get("oversized").asBoolean());
-        assertNotNull(page.get("_next"));
-        assertNotNull(page.get("_key"));
+        assertNotNull(page.get("next"));
+        assertNotNull(page.get("key"));
 
         JsonNode one = put("inputs=text&maxChunkWords=60&maxBytes=1", text(7, 400));
-        assertEquals(1, one.get("chunks").size());
-        assertTrue(one.get("oversized").asBoolean());
+        assertEquals(1, one.get("chunks").size(), "a chunk over the limit comes alone");
     }
 
     @Test
@@ -213,11 +238,7 @@ public class ChunkResourceTest extends CXFTestBase {
 
     @Test
     public void testInlineImagesButNotAttachments() throws Exception {
-        byte[] docx;
-        try (InputStream is = getClass().getResourceAsStream("/test-documents/2pic.docx")) {
-            docx = is.readAllBytes();
-        }
-        List<JsonNode> images = walk("inputs=images&maxBytes=1", docx, true);
+        List<JsonNode> images = walk("inputs=images&maxBytes=1", resource("2pic.docx"), true);
         assertEquals(2, images.size());
         for (JsonNode chunk : images) {
             assertTrue(chunk.get("mime_type").asText().startsWith("image/"));
@@ -225,13 +246,66 @@ public class ChunkResourceTest extends CXFTestBase {
             assertNotNull(ImageIO.read(new ByteArrayInputStream(chunk.get("bytes").binaryValue())));
         }
 
-        byte[] container;
-        try (InputStream is = getClass().getResourceAsStream("/test-documents/test_recursive_embedded.docx")) {
-            container = is.readAllBytes();
+        ByteArrayOutputStream zip = new ByteArrayOutputStream();
+        try (ZipOutputStream out = new ZipOutputStream(zip)) {
+            out.putNextEntry(new ZipEntry("note.txt"));
+            out.write("the attachment says xyzzy".getBytes(UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry("pictures.docx"));
+            out.write(resource("2pic.docx"));
+            out.closeEntry();
         }
-        for (JsonNode chunk : walk("inputs=text&maxBytes=100000000", container, false)) {
-            assertNull(chunk.get("locators").get("embedded"), "an attachment's text: " + chunk);
+        // /rmeta reads the attachments, so this would find them if /chunk did
+        Response rmeta = WebClient.create(endPoint + "/rmeta").accept("application/json").put(zip.toByteArray());
+        assertTrue(new String(((InputStream) rmeta.getEntity()).readAllBytes(), UTF_8).contains("xyzzy"));
+        List<JsonNode> chunks = walk("maxBytes=100000000", zip.toByteArray(), false);
+        for (JsonNode chunk : chunks) {
+            assertEquals("text", chunk.get("producer").asText(), "an attachment's image: " + chunk);
+            assertFalse(chunk.get("text").asText().contains("xyzzy"), "an attachment's text");
         }
+    }
+
+    /** A document that does not parse is an error, as it is to /rmeta, whatever was asked for. */
+    @Test
+    public void testDocumentThatDoesNotParseIs422() throws Exception {
+        byte[] encrypted = resource("testPassword4Spaces.pdf");
+        for (String inputs : new String[]{"", "?inputs=pages", "?inputs=audio,text"}) {
+            Response response = WebClient.create(endPoint + CHUNK + inputs).put(encrypted);
+            String body = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(422, response.getStatus(), inputs + " " + body);
+            assertTrue(body.contains("\"status\""), body);
+            assertFalse(body.contains("tika-chunk-"), "the spool file's name: " + body);
+        }
+        assertEquals(200, WebClient.create(endPoint + CHUNK + "?inputs=text").put(text(1, 5)).getStatus());
+    }
+
+    /**
+     * Settings a first request's checks cannot judge alone are refused by the worker, which
+     * answers and lives: the next request is served by the same fork.
+     */
+    @Test
+    public void testSettingsTheWorkerRefusesAre400() throws Exception {
+        Set<Long> before = forks();
+        // against the configured media overlap of 5 s
+        for (String query : new String[]{"inputs=audio&segmentSeconds=5", "inputs=video&segmentSeconds=1",
+            "inputs=audio&segmentOverlap=30"}) {
+            Response response = WebClient.create(endPoint + CHUNK + "?" + query).put(text(2, 5));
+            String body = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(400, response.getStatus(), query + " " + body);
+            assertTrue(body.contains("overlap"), body);
+            assertFalse(body.contains("\tat "), "a stack trace: " + body);
+        }
+        assertEquals(1, put("inputs=text", text(2, 5)).get("chunks").size());
+        assertTrue(forks().containsAll(before), "a worker was restarted");
+    }
+
+    /** The forks alive after a request has made sure there is one. */
+    private Set<Long> forks() throws IOException {
+        Response response = WebClient.create(endPoint + "/rmeta").accept("application/json")
+                .put("fork probe".getBytes(UTF_8));
+        ((InputStream) response.getEntity()).readAllBytes();
+        return ProcessHandle.current().descendants().filter(ProcessHandle::isAlive)
+                .map(ProcessHandle::pid).collect(Collectors.toSet());
     }
 
     /** An mp4 with sound: its audio cells, then its video cells, cut by ffmpeg only as asked for. */
@@ -288,18 +362,59 @@ public class ChunkResourceTest extends CXFTestBase {
     public void testRefusals() throws Exception {
         byte[] body = text(3, 200);
         JsonNode page = put("inputs=text&maxChunkWords=60&maxBytes=500", body);
-        String next = "next=" + URLEncoder.encode(page.get("_next").asText(), UTF_8);
+        String next = "next=" + URLEncoder.encode(page.get("next").asText(), UTF_8);
 
+        for (String query : new String[]{
+            next + "&x=1",                                  // another file is tried below
+            "next=bm9wZQ", "inputs=words", "maxBytes=0", "input=text",
+            "maxChunkWords=10&overlapWords=10", "overlapWords=500",
+            "segmentSeconds=5&segmentOverlap=5", next + "&maxChunkWords=10", "key=abc"}) {
+            Response response = WebClient.create(endPoint + CHUNK + "?" + query).put(body);
+            String message = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(400, response.getStatus(), query + " " + message);
+            assertFalse(message.isBlank(), query);
+        }
         assertEquals(400, WebClient.create(endPoint + CHUNK + "?" + next).put(text(4, 10)).getStatus(),
                 "another file");
-        assertEquals(400, WebClient.create(endPoint + CHUNK + "?next=bm9wZQ").put(body).getStatus());
-        assertEquals(400, WebClient.create(endPoint + CHUNK + "?inputs=words").put(body).getStatus());
-        assertEquals(400, WebClient.create(endPoint + CHUNK + "?maxBytes=0").put(body).getStatus());
-        assertEquals(404, WebClient.create(endPoint + CHUNK + "?" + next + "&key=nope").get().getStatus());
 
-        String key = page.get("_key").asText();
+        Response unknown = WebClient.create(endPoint + CHUNK + "?" + next + "&key=nope").get();
+        assertEquals(404, unknown.getStatus());
+        assertTrue(new String(((InputStream) unknown.getEntity()).readAllBytes(), UTF_8)
+                .contains("send the file again"), "a 404 that says what to do");
+
+        String key = page.get("key").asText();
         assertEquals(204, WebClient.create(endPoint + CHUNK + "?key=" + key).delete().getStatus());
         assertEquals(404, WebClient.create(endPoint + CHUNK + "?" + next + "&key=" + key).get().getStatus());
+
+        // keep=false: the upload goes with the request, so there is no key to come back with
+        JsonNode unkept = put("inputs=text&maxChunkWords=60&maxBytes=500&keep=false", body);
+        assertNotNull(unkept.get("next"));
+        assertFalse(unkept.has("key"));
+    }
+
+    /** Requests that are refused, or that end a walk, leave no upload behind. */
+    @Test
+    public void testNothingIsLeftBehind() throws Exception {
+        Path uploads = tikaResource.getPipesParsingHelper().getInputTempDirectory();
+        long uploaded = chunkFiles(uploads);
+        long emitted = chunkFiles(sharedUnpackDir());
+        byte[] body = text(5, 200);
+        WebClient.create(endPoint + CHUNK + "?maxBytes=0").put(body).close();
+        WebClient.create(endPoint + CHUNK + "?overlapWords=500").put(body).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=audio&segmentSeconds=5").put(body).close();
+        WebClient.create(endPoint + CHUNK).put(resource("testPassword4Spaces.pdf")).close();
+        walk("inputs=text&maxChunkWords=60&maxBytes=700", body, true);
+        // a caller that will send the file each time says so on the first request
+        walk("inputs=text&maxChunkWords=60&maxBytes=700&keep=false", body, false);
+        walk("dpi=20&maxBytes=1", pdf(2), true);
+        assertEquals(emitted, chunkFiles(sharedUnpackDir()), "window files");
+        assertEquals(uploaded, chunkFiles(uploads), "uploads");
+    }
+
+    private static long chunkFiles(Path dir) throws IOException {
+        try (java.util.stream.Stream<Path> files = Files.list(dir)) {
+            return files.filter(f -> f.getFileName().toString().contains("chunk")).count();
+        }
     }
 
     private static byte[] pdf(int pages) throws IOException {

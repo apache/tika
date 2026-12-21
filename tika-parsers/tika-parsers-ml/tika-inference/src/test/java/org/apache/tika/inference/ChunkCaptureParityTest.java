@@ -332,6 +332,89 @@ public class ChunkCaptureParityTest {
         }
     }
 
+    /** A cut that kills the window leaves the cells it did not reach for the next one. */
+    @Test
+    public void testWindowThatDiesMidwayDoesNotReportTheEnd() throws Exception {
+        Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});
+        InferenceBinding binding = InferenceBinding.builder("video", "none", InputKind.MEDIA)
+                .modality(Modality.VISUAL).build();
+        for (int from : new int[]{0, 3}) {
+            fake.ioOnCut = 3;
+            ChunkWindow window = new ChunkWindow();
+            window.setInput(InputKind.MEDIA);
+            window.setIndex(from);
+            window.setMaxBytes(1L << 40);
+            InferenceDispatcher dispatcher = dispatcher(binding, null);
+            ParseContext context = context();
+            try (ChunkCapture capture = new ChunkCapture(window, dispatcher)) {
+                context.set(ChunkCapture.class, capture);
+                Metadata root = new Metadata();
+                dispatcher.start(root, context);
+                dispatcher.offer(InputKind.MEDIA, MediaType.video("mp4"), root, null, file, context);
+                dispatcher.flush(root, context);
+                assertEquals("disk gone on 3", capture.failure());
+                // cells 0..2 when it started at 0, nothing when it started on the bad one
+                assertEquals(from == 0 ? 3 : 0, capture.entries().size());
+                assertEquals(3, capture.next(), "the bad cell is where the next window starts");
+            }
+        }
+    }
+
+    /** The segment cap is said on the first window, with where the file was left. */
+    @Test
+    public void testSegmentCapIsWarnedOf() throws Exception {
+        Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});
+        InferenceBinding binding = InferenceBinding.builder("video", "none", InputKind.MEDIA)
+                .modality(Modality.VISUAL).maxChunks(4).build();
+        for (int from : new int[]{0, 2}) {
+            ChunkWindow window = new ChunkWindow();
+            window.setInput(InputKind.MEDIA);
+            window.setIndex(from);
+            window.setMaxBytes(1);
+            InferenceDispatcher dispatcher = dispatcher(binding, null);
+            ParseContext context = context();
+            try (ChunkCapture capture = new ChunkCapture(window, dispatcher)) {
+                context.set(ChunkCapture.class, capture);
+                Metadata root = new Metadata();
+                dispatcher.start(root, context);
+                dispatcher.offer(InputKind.MEDIA, MediaType.video("mp4"), root, null, file, context);
+                dispatcher.flush(root, context);
+                String warning = root.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
+                if (from == 0) {
+                    // 205 s at 25/5: the fourth cell ends at 85 s
+                    assertEquals("video: 4 segments is the limit; nothing after 85 s of 205 s is cut",
+                            warning);
+                } else {
+                    assertNull(warning, "said once");
+                }
+            }
+        }
+    }
+
+    /** A probe counts every candidate and produces none. */
+    @Test
+    public void testProbeCutsNothing() throws Exception {
+        Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});
+        InferenceBinding binding = InferenceBinding.builder("video", "none", InputKind.MEDIA)
+                .modality(Modality.VISUAL).build();
+        ChunkWindow window = new ChunkWindow();
+        window.setInput(InputKind.MEDIA);
+        window.setProbe(true);
+        InferenceDispatcher dispatcher = dispatcher(binding, null);
+        ParseContext context = context();
+        try (ChunkCapture capture = new ChunkCapture(window, dispatcher)) {
+            context.set(ChunkCapture.class, capture);
+            Metadata root = new Metadata();
+            dispatcher.start(root, context);
+            dispatcher.offer(InputKind.MEDIA, MediaType.video("mp4"), root, null, file, context);
+            dispatcher.flush(root, context);
+            assertEquals(10, capture.claimed());
+            assertTrue(capture.entries().isEmpty());
+            assertEquals(-1, capture.next());
+            assertEquals(0, fake.cuts);
+        }
+    }
+
     @Test
     public void testFailedCutKeepsItsNumber() throws Exception {
         Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});

@@ -44,6 +44,7 @@ import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
+import org.apache.tika.inference.locator.EmbeddedLocator;
 import org.apache.tika.inference.locator.Locators;
 import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.inference.locator.TemporalLocator;
@@ -112,7 +113,17 @@ public class EmbedTask implements InferenceTask {
                     ParseContext context) throws IOException, TikaException {
         ChunkCapture capture = ChunkCapture.get(context);
         if (capture != null) {
-            capture(binding, units, capture, context);
+            TikaException rejected;
+            try {
+                rejected = capture(binding, units, capture, context);
+            } catch (IOException | TikaException | RuntimeException e) {
+                // what the window did not reach is still to come, not absent
+                capture.fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                throw e;
+            }
+            if (rejected != null) {
+                throw rejected;
+            }
             return;
         }
         EmbeddingEngine embedder = (EmbeddingEngine) engine;
@@ -643,26 +654,33 @@ public class EmbedTask implements InferenceTask {
 
     /**
      * The chunks {@link #run} would send, into the window instead: the same code builds them,
-     * and nothing here reaches an engine or the documents' metadata.
+     * and nothing here reaches an engine or the documents' metadata. Returns the first
+     * candidate-level rejection (a segment that would not cut, a file that would not probe),
+     * which costs the window that candidate and nothing else; throws what stops the window.
      */
-    private static void capture(InferenceBinding binding, List<InferenceUnit> units,
-                                ChunkCapture capture, ParseContext context)
+    private static TikaException capture(InferenceBinding binding, List<InferenceUnit> units,
+                                         ChunkCapture capture, ParseContext context)
             throws IOException, TikaException {
         if (binding.getInput() == InputKind.TEXT) {
             for (Owned owned : textChunks(binding, units)) {
                 int index = capture.claim();
                 long bytes = owned.chunk().getText().getBytes(StandardCharsets.UTF_8).length;
                 if (capture.admit(index, bytes)) {
+                    // the embed run writes a part's chunks on the part; here its name goes with them
+                    String idPath = owned.owner().get(TikaCoreProperties.EMBEDDED_ID_PATH);
+                    if (idPath != null) {
+                        owned.chunk().getLocators().addEmbedded(new EmbeddedLocator(idPath,
+                                owned.owner().get(TikaCoreProperties.RESOURCE_NAME_KEY)));
+                    }
                     capture.put(index, ChunkSerializer.toJson(owned.chunk()));
                 } else if (capture.isFull()) {
-                    return;
+                    return null;
                 }
             }
-            return;
+            return null;
         }
         if (binding.getInput() == InputKind.MEDIA) {
-            captureMedia(binding, units, capture, context);
-            return;
+            return captureMedia(binding, units, capture, context);
         }
         // images and pages: the dispatcher admitted these units, in this order
         List<Integer> admitted = capture.admitted();
@@ -675,14 +693,15 @@ public class EmbedTask implements InferenceTask {
             capture.put(admitted.get(i), ChunkSerializer.toJson(unitChunk(binding, unit).chunk()),
                     unit.getType().getBaseType().toString(), unit.getPath());
         }
+        return null;
     }
 
     /**
      * As {@link #embedMedia}, cutting only the cells of the window: the ones before it are
      * numbered from the probe alone, and cutting stops with the wave that fills it.
      */
-    private static void captureMedia(InferenceBinding binding, List<InferenceUnit> units,
-                                     ChunkCapture capture, ParseContext context)
+    private static TikaException captureMedia(InferenceBinding binding, List<InferenceUnit> units,
+                                              ChunkCapture capture, ParseContext context)
             throws IOException, TikaException {
         MediaConfig config = mediaConfig(context);
         MediaFormats formats = mediaFormats(context);
@@ -713,6 +732,14 @@ public class EmbedTask implements InferenceTask {
                 continue;
             }
             List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
+            if (cells.size() == cap && cells.get(cap - 1).endMs() < probe.durationMs()
+                    && capture.getWindow().getIndex() == 0) {
+                // said once, on the first window: the rest of the file is not coming
+                unit.getDestination().add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
+                        binding.getId() + ": " + cap + " segments is the limit; nothing after "
+                                + cells.get(cap - 1).endMs() / 1000 + " s of "
+                                + probe.durationMs() / 1000 + " s is cut");
+            }
             int base = capture.claimed();
             capture.skip(cells.size());
             int from = 0;
@@ -761,16 +788,10 @@ public class EmbedTask implements InferenceTask {
                         width = (int) Math.max(1, Math.min(formats.getSegmentThreads(), room));
                     }
                 }
-            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
-                throw t;
-            } catch (TikaException e) {
-                first = first == null ? e : first;
             } finally {
                 deleteTree(dir);
             }
         }
-        if (first != null) {
-            throw first;
-        }
+        return first;
     }
 }
