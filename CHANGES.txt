@@ -72,6 +72,12 @@ Release 4.4.0 - ???
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 
+   * EpubParser now selects the first <rootfile> element in META-INF/container.xml whose
+     media-type is application/oebps-package+xml, instead of letting a later alternate
+     rendition (such as an application/pdf entry or a second package document) overwrite
+     the default rendition. If no <rootfile> declares that media-type, the first one with a
+     full-path is used, where it was the last (TIKA-5125).
+
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0

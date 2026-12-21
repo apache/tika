@@ -46,6 +46,9 @@ import org.apache.tika.metadata.TikaCoreProperties;
 
 public class EpubParserTest extends TikaTest {
 
+    private static final String PACKAGE_ROOTFILE = "<rootfile full-path=\"OEBPS/content.opf\" "
+            + "media-type=\"application/oebps-package+xml\"/>";
+
     @Test
     public void testXMLParser() throws Exception {
 
@@ -299,11 +302,93 @@ public class EpubParserTest extends TikaTest {
         }
     }
 
+    @Test
+    public void testPackageDocumentBeforePdfAlternateRendition() throws Exception {
+        //TIKA-5125: a later rootfile of another media-type must not replace the package document
+        String[][] pdfEntry = {{"PDF/book.pdf", "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"}};
+        assertFirstPackageDocumentIsParsed(PACKAGE_ROOTFILE
+                + "<rootfile full-path=\"PDF/book.pdf\" media-type=\"application/pdf\"/>",
+                pdfEntry);
+    }
+
+    @Test
+    public void testFirstPackageDocumentIsTheDefaultRendition() throws Exception {
+        //TIKA-5125: with two package documents, the first one is the default rendition
+        String secondOpf = "<?xml version=\"1.0\"?><package "
+                + "xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" "
+                + "unique-identifier=\"id\"><metadata "
+                + "xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"id\">x2"
+                + "</dc:identifier><dc:title>Alternate</dc:title></metadata><manifest>"
+                + "<item id=\"c2\" href=\"c2.xhtml\" media-type=\"application/xhtml+xml\"/>"
+                + "</manifest><spine><itemref idref=\"c2\"/></spine></package>";
+        String secondChapter = "<?xml version=\"1.0\"?><html "
+                + "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t2</title></head>"
+                + "<body><p>SECOND_RENDITION</p></body></html>";
+        String[][] secondRendition = {
+                {"OEBPS2/content.opf", secondOpf},
+                {"OEBPS2/c2.xhtml", secondChapter}
+        };
+        List<Metadata> list = assertFirstPackageDocumentIsParsed(PACKAGE_ROOTFILE
+                + "<rootfile full-path=\"OEBPS2/content.opf\" "
+                + "media-type=\"application/oebps-package+xml\"/>", secondRendition);
+        assertNotContained("SECOND_RENDITION", list.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+    }
+
+    @Test
+    public void testPackageDocumentAfterPdfAlternateRendition() throws Exception {
+        String[][] pdfEntry = {{"PDF/book.pdf", "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"}};
+        assertFirstPackageDocumentIsParsed(
+                "<rootfile full-path=\"PDF/book.pdf\" media-type=\"application/pdf\"/>"
+                        + PACKAGE_ROOTFILE, pdfEntry);
+    }
+
+    @Test
+    public void testRootfileFallbackWhenMediaTypeAbsent() throws Exception {
+        assertFirstPackageDocumentIsParsed(
+                "<rootfile full-path=\"OEBPS/content.opf\"/>"
+                        + "<rootfile full-path=\"PDF/book.pdf\"/>",
+                new String[][]{{"PDF/book.pdf", "%PDF-1.4\n%%EOF"}});
+    }
+
+    @Test
+    public void testRootfileSkipsBlankFullPathAndMatchesMediaTypeCaseInsensitively()
+            throws Exception {
+        assertFirstPackageDocumentIsParsed(
+                "<rootfile full-path=\"   \" media-type=\"application/oebps-package+xml\"/>"
+                        + "<rootfile full-path=\"PDF/book.pdf\" media-type=\"application/pdf\"/>"
+                        + "<rootfile full-path=\"OEBPS/content.opf\" "
+                        + "media-type=\" Application/OEBPS-Package+XML \"/>",
+                new String[][]{{"PDF/book.pdf", "%PDF-1.4\n%%EOF"}});
+    }
+
+    private List<Metadata> assertFirstPackageDocumentIsParsed(
+            String rootfiles, String[][] extraEntries) throws Exception {
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(epub(new String[][]{
+                {"c1", "c1.xhtml", "OEBPS/c1.xhtml", "ROOTFILECHAPTER"}},
+                null, rootfiles, extraEntries))) {
+            list = getRecursiveMetadata(tis, true);
+        }
+        assertNull(list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION));
+        assertContains("ROOTFILECHAPTER", list.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        assertEquals("T", list.get(0).get(TikaCoreProperties.TITLE));
+        return list;
+    }
+
     /**
      * An EPUB with its OPF in OEBPS/, one spine item per {id, href, entry name, text}, a
      * cover image whose href holds an escaped space, and, if given, an encrypted URI.
      */
     private static byte[] epub(String[][] items, String encryptedUri) throws IOException {
+        return epub(items, encryptedUri, PACKAGE_ROOTFILE, null);
+    }
+
+    /**
+     * As {@link #epub(String[][], String)}, with the given {@code <rootfile>} elements in
+     * META-INF/container.xml and optional extra {entryName, content} zip entries.
+     */
+    private static byte[] epub(String[][] items, String encryptedUri, String rootfiles,
+                               String[][] extraEntries) throws IOException {
         StringBuilder manifest = new StringBuilder();
         StringBuilder spine = new StringBuilder();
         for (String[] item : items) {
@@ -326,8 +411,7 @@ public class EpubParserTest extends TikaTest {
             zip.write(mimetype);
             put(zip, "META-INF/container.xml", "<?xml version=\"1.0\"?><container version=\"1.0\" "
                     + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
-                    + "<rootfile full-path=\"OEBPS/content.opf\" "
-                    + "media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
+                    + rootfiles + "</rootfiles></container>");
             if (encryptedUri != null) {
                 put(zip, "META-INF/encryption.xml", "<?xml version=\"1.0\"?><encryption "
                         + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" "
@@ -345,6 +429,11 @@ public class EpubParserTest extends TikaTest {
                 put(zip, item[2], "<?xml version=\"1.0\"?><html "
                         + "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
                         + "<body><p>" + item[3] + "</p></body></html>");
+            }
+            if (extraEntries != null) {
+                for (String[] extra : extraEntries) {
+                    put(zip, extra[0], extra[1]);
+                }
             }
             zip.putNextEntry(new ZipEntry("OEBPS/Images/cover art.png"));
             zip.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'});
