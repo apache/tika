@@ -461,7 +461,7 @@
     <xmpcore.version>6.1.11</xmpcore.version>
     <!-- This has to be < 3.9 to work with Solr 8's integration tests (doesn't fail on windows) -->
     <zookeeper.version>3.8.8</zookeeper.version>
-    <zstd.version>1.6.0-1</zstd.version>
+    <zstd.version>1.6.0-2</zstd.version>
   </properties>
 
   <dependencyManagement>
