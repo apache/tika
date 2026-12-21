@@ -116,6 +116,15 @@ public class TikaServerConfig {
     /** Default cap on request-body bytes in flight: 0, meaning maxRequestSizeBytes x 2 x pipes clients. */
     public static final long DEFAULT_MAX_IN_FLIGHT_REQUEST_BYTES = 0;
 
+    /** Default cap on the uploads /chunk keeps for later windows: 1 GiB. */
+    public static final long DEFAULT_CHUNK_STORE_MAX_BYTES = 1024L * 1024L * 1024L;
+
+    /** Default time /chunk keeps an upload nobody asks for again: 10 minutes. */
+    public static final long DEFAULT_CHUNK_STORE_TTL_MILLIS = 10L * 60L * 1000L;
+
+    /** Default cap on the payload bytes one /chunk response may be asked for: 100 MiB. */
+    public static final long DEFAULT_MAX_CHUNK_RESPONSE_BYTES = 100L * 1024L * 1024L;
+
     /** How long a full /async queue blocks a POST before it is rejected with 429. */
     public static final long DEFAULT_MAX_QUEUE_PAUSE_MILLIS = 60000;
 
@@ -124,6 +133,9 @@ public class TikaServerConfig {
     private boolean allowHttp2 = false;
     private String cors = "";
     private long maxQueuePauseMillis = DEFAULT_MAX_QUEUE_PAUSE_MILLIS;
+    private long chunkStoreMaxBytes = DEFAULT_CHUNK_STORE_MAX_BYTES;
+    private long chunkStoreTtlMillis = DEFAULT_CHUNK_STORE_TTL_MILLIS;
+    private long maxChunkResponseBytes = DEFAULT_MAX_CHUNK_RESPONSE_BYTES;
     private long maxRequestSizeBytes = DEFAULT_MAX_REQUEST_SIZE_BYTES;
     private long maxRequestReadMillis = DEFAULT_MAX_REQUEST_READ_MILLIS;
     private long maxResponseWriteMillis = DEFAULT_MAX_RESPONSE_WRITE_MILLIS;
@@ -654,6 +666,36 @@ public class TikaServerConfig {
 
     public void setMaxQueuePauseMillis(long maxQueuePauseMillis) {
         this.maxQueuePauseMillis = maxQueuePauseMillis;
+    }
+
+    /**
+     * Bytes of uploads /chunk keeps between requests, so a caller can ask for the next window
+     * by key instead of sending the file again. 0 keeps none: every window needs the file.
+     */
+    public long getChunkStoreMaxBytes() {
+        return chunkStoreMaxBytes;
+    }
+
+    public void setChunkStoreMaxBytes(long chunkStoreMaxBytes) {
+        this.chunkStoreMaxBytes = chunkStoreMaxBytes;
+    }
+
+    /** How long /chunk keeps an upload after its last use. */
+    public long getChunkStoreTtlMillis() {
+        return chunkStoreTtlMillis;
+    }
+
+    public void setChunkStoreTtlMillis(long chunkStoreTtlMillis) {
+        this.chunkStoreTtlMillis = chunkStoreTtlMillis;
+    }
+
+    /** The largest {@code maxBytes} a /chunk request may ask for. */
+    public long getMaxChunkResponseBytes() {
+        return maxChunkResponseBytes;
+    }
+
+    public void setMaxChunkResponseBytes(long maxChunkResponseBytes) {
+        this.maxChunkResponseBytes = maxChunkResponseBytes;
     }
 
     /** Null when the config has no {@code tlsConfig} block, i.e. plain HTTP. */

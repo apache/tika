@@ -74,6 +74,7 @@ import org.apache.tika.server.core.metrics.MetricsServer;
 import org.apache.tika.server.core.metrics.TikaMetricsFilter;
 import org.apache.tika.server.core.metrics.TikaServerMetrics;
 import org.apache.tika.server.core.resource.AsyncResource;
+import org.apache.tika.server.core.resource.ChunkResource;
 import org.apache.tika.server.core.resource.DetectorResource;
 import org.apache.tika.server.core.resource.LanguageResource;
 import org.apache.tika.server.core.resource.MetadataResource;
@@ -107,12 +108,12 @@ public class TikaServerProcess {
     public static int DO_NOT_RESTART_EXIT_VALUE = -100;
 
     private static final List<String> VALID_ENDPOINTS = List.of("tika", "rmeta", "meta",
-            "unpack", "detect", "language", "mime", "mime-types", "detectors",
+            "unpack", "chunk", "detect", "language", "mime", "mime-types", "detectors",
             "parsers", "version", "status", "pipes", "async");
 
     // Bound when 'endpoints' is not set; status/pipes/async are opt-in.
     private static final Set<String> DEFAULT_ENDPOINTS = Set.of("tika", "rmeta", "meta",
-            "unpack", "detect", "language", "mime", "mime-types", "detectors",
+            "unpack", "chunk", "detect", "language", "mime", "mime-types", "detectors",
             "parsers", "version");
 
     private static Options getOptions() {
@@ -508,6 +509,7 @@ public class TikaServerProcess {
             resourceProviders.add(new SingletonResourceProvider(new LanguageResource()));
             resourceProviders.add(new SingletonResourceProvider(tikaResource));
             resourceProviders.add(new SingletonResourceProvider(new UnpackerResource(tikaResource)));
+            resourceProviders.add(new SingletonResourceProvider(new ChunkResource(tikaResource, tikaServerConfig)));
             resourceProviders.add(new SingletonResourceProvider(new TikaMimeTypes(tikaResource)));
             resourceProviders.add(new SingletonResourceProvider(new TikaDetectors(tikaResource)));
             resourceProviders.add(new SingletonResourceProvider(new TikaParsers(tikaResource)));
@@ -534,6 +536,8 @@ public class TikaServerProcess {
                             new SingletonResourceProvider(tikaResource));
                     case "unpack" -> resourceProviders.add(
                             new SingletonResourceProvider(new UnpackerResource(tikaResource)));
+                    case "chunk" -> resourceProviders.add(
+                            new SingletonResourceProvider(new ChunkResource(tikaResource, tikaServerConfig)));
                     // "mime-types" accepted too: that is the path, and it is the natural guess.
                     case "mime", "mime-types" -> resourceProviders.add(
                             new SingletonResourceProvider(new TikaMimeTypes(tikaResource)));
@@ -681,7 +685,8 @@ public class TikaServerProcess {
             return true;
         }
         return endpoints.contains("tika") || endpoints.contains("rmeta")
-                || endpoints.contains("unpack") || endpoints.contains("pipes")
+                || endpoints.contains("unpack") || endpoints.contains("chunk")
+                || endpoints.contains("pipes")
                 || endpoints.contains("meta") || endpoints.contains("detect");
     }
 
@@ -694,7 +699,8 @@ public class TikaServerProcess {
         if (endpoints == null || endpoints.isEmpty()) {
             return true;
         }
-        return endpoints.contains("unpack");
+        // /chunk hands its windows back through the same emitter directory
+        return endpoints.contains("unpack") || endpoints.contains("chunk");
     }
 
     /**

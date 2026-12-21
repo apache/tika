@@ -870,7 +870,7 @@ class AbstractPDF2XHTML extends PDFTextStripper {
 
     /** Hands the page's render to the hooks when a PAGES binding wants it. */
     private void offerCurrentPageToInference(PDPage pdPage) throws IOException, TikaException {
-        if (!pagesForInference) {
+        if (!pagesForInference || !hooks.wantsPage(ocrImageMediaType, getCurrentPageNo(), context)) {
             return;
         }
         RenderResult render = currentPageRender(pdPage);

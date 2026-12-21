@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.ws.rs.BadRequestException;
@@ -38,6 +39,7 @@ import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.inference.ChunkWindow;
 import org.apache.tika.pipes.api.ComponentIds;
 import org.apache.tika.pipes.api.FetchEmitTuple;
 import org.apache.tika.pipes.api.ParseMode;
@@ -601,6 +603,10 @@ public class PipesParsingHelper {
         if (unpackConfig != null) {
             checkNotReserved(unpackConfig.getEmitter(), "emitter");
         }
+        if (t.getParseContext() != null && (t.getParseContext().hasJsonConfig(ChunkWindow.KEY)
+                || t.getParseContext().get(ChunkWindow.class) != null)) {
+            throw new BadRequestException("'" + ChunkWindow.KEY + "' may not be set by a request");
+        }
     }
 
     private static void checkNotReserved(String id, String kind) {
@@ -770,6 +776,67 @@ public class PipesParsingHelper {
                 deleteEmittedZips(requestId);
             }
         }
+    }
+
+    /**
+     * One window of a document's chunks. {@code relativeName} is a file in the input temp
+     * directory, which stays the caller's; {@code parseContext} carries the
+     * {@link ChunkWindow}.
+     */
+    public ChunkWindowResult parseChunkWindow(String relativeName, Metadata metadata,
+                                              ParseContext parseContext) throws IOException {
+        if (unpackEmitterBasePath == null) {
+            throw new IOException("the chunk endpoint's emitter directory is not configured");
+        }
+        String requestId = UUID.randomUUID().toString();
+        Path base = unpackEmitterBasePath.normalize();
+        Path chunks = base.resolve(requestId + ChunkWindow.CHUNKS_SUFFIX);
+        Path summary = base.resolve(requestId + ChunkWindow.SUMMARY_SUFFIX);
+        boolean handedOff = false;
+        try {
+            parseContext.set(ParseMode.class, ParseMode.RMETA);
+            parseContext.set(EmitStrategyConfig.class, new EmitStrategyConfig(EmitStrategy.PASSBACK_ALL));
+            FetchEmitTuple tuple = new FetchEmitTuple(requestId,
+                    new FetchKey(DEFAULT_FETCHER_ID, relativeName),
+                    new EmitKey(UNPACK_EMITTER_ID, requestId), metadata, parseContext,
+                    FetchEmitTuple.ON_PARSE_EXCEPTION.EMIT, null);
+            List<Metadata> metadataList = processResult(pipesParser.parse(tuple));
+            int next = -1;
+            int count = 0;
+            boolean oversized = false;
+            if (Files.exists(summary)) {
+                JsonNode node = new ObjectMapper().readTree(Files.readAllBytes(summary));
+                next = node.path("next").asInt(-1);
+                count = node.path("count").asInt(0);
+                oversized = node.path("oversized").asBoolean(false);
+            }
+            handedOff = Files.exists(chunks);
+            return new ChunkWindowResult(handedOff ? chunks : null, count, next, oversized,
+                    metadataList);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new TikaServerParseException("Parsing interrupted");
+        } catch (PipesException e) {
+            throw new TikaServerParseException(e);
+        } finally {
+            Files.deleteIfExists(summary);
+            if (!handedOff) {
+                Files.deleteIfExists(chunks);
+            }
+        }
+    }
+
+    /**
+     * @param chunksFile a JSON array of the window's chunks, null when the parse emitted none;
+     *                   the caller deletes it
+     * @param next       where the next window starts, -1 after the last chunk
+     */
+    public record ChunkWindowResult(Path chunksFile, int count, int next, boolean oversized,
+                                    List<Metadata> metadataList) {
+    }
+
+    public Path getInputTempDirectory() {
+        return inputTempDirectory;
     }
 
     /**

@@ -36,6 +36,15 @@ public interface InferenceTask {
     default void validate(InferenceBinding binding, Engine engine) throws TikaConfigException {
     }
 
+    /**
+     * Whether {@link #run} hands its chunks to a {@link ChunkCapture} in the context instead
+     * of calling the engine, which is then null. A task that does not is skipped for a
+     * {@link ChunkWindow}.
+     */
+    default boolean captures() {
+        return false;
+    }
+
     void run(InferenceBinding binding, List<InferenceUnit> units, Engine engine,
              ParseContext context) throws IOException, TikaException;
 }
