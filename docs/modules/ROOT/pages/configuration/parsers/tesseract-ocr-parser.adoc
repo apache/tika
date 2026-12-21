@@ -86,6 +86,25 @@ include::example$tesseract-full.json[]
 ----
 icon:github[] https://github.com/apache/tika/blob/main/tika-parsers/tika-parsers-standard/tika-parsers-standard-integration-tests/src/test/resources/config-examples/tesseract-full.json[View source on GitHub]
 
+== How the image is handed to Tesseract
+
+Tesseract reads an input it cannot identify as an image as a list of image names, paths or
+URLs, and runs OCR on each. A crafted file could use that to get the text of other images
+on the host (CVE-2026-149058, fixed in 3.4.0 and 4.3.0). Tika therefore:
+
+* hands over only files that start with the signature of an image format Tesseract reads
+  (PNG, JPEG, TIFF, BMP, GIF, PNM, JPEG 2000), and fails the parse for anything else;
+* places the file alone in a temporary directory, which Tesseract runs in;
+* gives Tesseract the file's name on standard input, where the file is only ever read as an
+  image. A TIFF is given as an argument, because by name Tesseract would read only its
+  first page;
+* fails the parse if Tesseract reports opening any file but that one, or reports an error
+  and writes no output.
+
+`inputNameOnStdin` (default `true`, operator configuration only) turns the third step off.
+It is there in case standard input fails on some system; turned off, the signature check is
+what keeps a crafted file from being read as a list.
+
 Arbitrary Tesseract variables go in `otherTesseractConfig` as a name-to-value map, as in the
 example above. The map is operator configuration only (tika-config.json, including its presets): a per-request `tesseract-ocr-parser`
 block that carries it is rejected, because variables such as `debug_file` name files the

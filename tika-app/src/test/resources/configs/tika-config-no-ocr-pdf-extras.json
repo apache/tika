@@ -1,0 +1,14 @@
+{
+  "text-recognizers": [],
+  "parsers": [
+    {
+      "default-parser": {}
+    },
+    {
+      "pdf-parser": {
+        "extractActions": true,
+        "extractInlineImages": true
+      }
+    }
+  ]
+}

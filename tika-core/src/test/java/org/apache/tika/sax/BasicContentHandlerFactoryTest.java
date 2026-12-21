@@ -102,6 +102,49 @@ public class BasicContentHandlerFactoryTest {
     }
 
     @Test
+    public void testMarkdownTables() throws Exception {
+        BasicContentHandlerFactory factory = new BasicContentHandlerFactory(
+                BasicContentHandlerFactory.HANDLER_TYPE.MARKDOWN, -1);
+        assertContains("<table>", nestedTable(factory.createHandler()));
+        ByteArrayOutputStream os = new ByteArrayOutputStream();
+        nestedTable(factory.createHandler(os, UTF_8));
+        assertContains("<table>", os.toByteArray());
+
+        factory.setMarkdownTables(ToMarkdownContentHandler.TableMode.PIPE);
+        assertEquals("|a<br>b|\n|---|\n", nestedTable(factory.createHandler()));
+        os = new ByteArrayOutputStream();
+        nestedTable(factory.createHandler(os, UTF_8));
+        assertEquals("|a<br>b|\n|---|\n", os.toString(UTF_8));
+        // also under a write limit, which wraps the handler
+        factory.setWriteLimit(1000);
+        assertEquals("|a<br>b|\n|---|\n", nestedTable(factory.createHandler()));
+        os = new ByteArrayOutputStream();
+        nestedTable(factory.createHandler(os, UTF_8));
+        assertEquals("|a<br>b|\n|---|\n", os.toString(UTF_8));
+    }
+
+    private static String nestedTable(ContentHandler handler) throws Exception {
+        org.xml.sax.helpers.AttributesImpl atts = new org.xml.sax.helpers.AttributesImpl();
+        String[] open = {"table", "tr", "td"};
+        handler.startDocument();
+        for (String e : open) {
+            handler.startElement("", e, e, atts);
+        }
+        handler.characters(new char[] {'a'}, 0, 1);
+        for (String e : open) {
+            handler.startElement("", e, e, atts);
+        }
+        handler.characters(new char[] {'b'}, 0, 1);
+        for (int i = 0; i < 2; i++) {
+            for (int j = open.length - 1; j >= 0; j--) {
+                handler.endElement("", open[j], open[j]);
+            }
+        }
+        handler.endDocument();
+        return handler.toString();
+    }
+
+    @Test
     public void testIgnore() throws Exception {
         Parser p = new MockParser(OVER_DEFAULT);
         ContentHandler handler =

@@ -24,10 +24,13 @@ import java.io.UnsupportedEncodingException;
 import java.io.Writer;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.Strikethrough;
@@ -67,9 +70,12 @@ import org.xml.sax.helpers.DefaultHandler;
  * SAX event handler that writes content as Markdown.
  * Supports headings, paragraphs, bold, italic, strikethrough, links, images,
  * lists (ordered and unordered, including nested), tables (GFM pipe tables, or HTML
- * when a table has merged cells, which a pipe table cannot express),
+ * when a table has merged cells, a nested table, or a list, heading, blockquote or
+ * code block in a cell, none of which a pipe table can express; see
+ * {@link #setTableMode(TableMode)}),
  * code blocks, inline code, blockquotes, horizontal rules, and definition
- * lists.
+ * lists. Each page, slide or sheet of the document starts with an HTML comment
+ * ({@code <!-- page 3 -->}, {@code <!-- slide 2 -->}, {@code <!-- sheet 1 -->}).
  * <p>
  * The handler builds a <a href="https://github.com/commonmark/commonmark-java">
  * commonmark-java</a> document model from the SAX event stream and renders it
@@ -107,6 +113,9 @@ public class ToMarkdownContentHandler extends DefaultHandler {
 
     // Buffer for inline <code> literal (commonmark Code holds a literal, not children).
     private Code inlineCode;
+    private int inlineCodeDepth;
+    // open <a> elements nested in another link: they open no Link
+    private int transparentLinks;
     private StringBuilder inlineCodeText;
 
     // Buffer for <span class="math ..."> TeX, written verbatim; depth counts nested spans.
@@ -119,17 +128,46 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     private FencedCodeBlock codeBlock;
     private StringBuilder codeBlockText;
 
+    /** How tables are written. */
+    public enum TableMode {
+        /** A GFM pipe table, or an HTML table when a pipe table would lose structure. */
+        AUTO,
+        /**
+         * Always a GFM pipe table: a merged cell is written once, and nested tables and
+         * blocks in a cell are flattened into the cell.
+         */
+        PIPE
+    }
+
+    /** div classes that mark a page, slide or sheet of the document. */
+    private static final List<String> UNITS = List.of("page", "slide", "sheet");
+
+    private static final Set<String> CELL_BLOCKS = Set.of(
+            "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote",
+            "ul", "ol", "li", "pre", "hr", "dt", "dd");
+
+    /** Blocks in a cell whose structure only an HTML table keeps. */
+    private static final Set<String> CELL_HTML_BLOCKS = Set.of(
+            "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "pre");
+
     // Table state (outermost table only).
     private int tableDepth;
     private TableBlock tableBlock;
     private TableBody tableBody;
     private int rowIndex;
     private boolean inHeaderRow;
-    // The outermost table as HTML, used instead of the pipe table when it has merged cells.
+    // The outermost table as HTML, used instead of the pipe table when that would lose structure.
     private HtmlTableRecorder tableHtml;
     private boolean tableNeedsHtml;
-    // Text after a nested table's end, in the same outer cell, starts a new line.
-    private boolean breakAfterNestedTable;
+    private TableMode tableMode = TableMode.AUTO;
+    // Text after a block's or nested table's end, in the same cell, starts a new line.
+    private boolean breakBeforeCellText;
+
+    // div nesting, and the depth of the open page/slide/sheet and embedded-document divs (0: none)
+    private int divDepth;
+    private int unitDepth;
+    private int embeddedDepth;
+    private final int[] unitCounts = new int[UNITS.size()];
 
     // <script>/<style> content is dropped.
     private int suppressDepth;
@@ -140,6 +178,8 @@ public class ToMarkdownContentHandler extends DefaultHandler {
      * output would grow with the square of the depth. Past it, content joins the current node.
      */
     static final int MAX_NESTING = 64;
+
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
 
     // True once endDocument has rendered the full document to the writer.
     private boolean finished;
@@ -158,12 +198,18 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         this(new StringWriter());
     }
 
+    /** @since Apache Tika 4.4.0 */
+    public void setTableMode(TableMode tableMode) {
+        this.tableMode = tableMode == null ? TableMode.AUTO : tableMode;
+    }
+
     @Override
     public void startElement(String uri, String localName, String qName, Attributes atts)
             throws SAXException {
         String name = localName(localName, qName);
 
-        if (name.equals("script") || name.equals("style")) {
+        // head: the title is metadata, and no caller should have to strip it
+        if (name.equals("script") || name.equals("style") || name.equals("head")) {
             suppressDepth++;
             return;
         }
@@ -171,6 +217,10 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             return;
         }
         recordTableStart(name, atts);
+        if (isCellBlock(name)) {
+            separateInCell(true);
+            return;
+        }
 
         switch (name) {
             // --- block-level ---
@@ -230,6 +280,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             case "div":
                 // Block boundary: close any open paragraph so adjacent divs separate.
                 popToBlockHost();
+                startDiv(atts.getValue("class"));
                 break;
             case "table":
                 startTable();
@@ -274,21 +325,33 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 openInline(new Strikethrough("~~"));
                 break;
             case "a":
-                String href = atts.getValue("href");
-                openInline(new Link(href != null ? normalizeLineEndings(href) : "", null));
+                String href = value(atts, "href");
+                if (inLink()) {
+                    // CommonMark links cannot nest
+                    transparentLinks++;
+                    break;
+                }
+                transparentLinks = 0;
+                openInline(new Link(encodeDestination(href), null));
                 break;
             case "code":
-                if (codeBlockText == null) {
+                if (inlineCode != null) {
+                    inlineCodeDepth++;
+                } else if (codeBlockText == null) {
                     ensureInlineContainer();
+                    inlineCodeDepth = 1;
                     inlineCode = new Code("");
                     stack.peek().appendChild(inlineCode);
                     inlineCodeText = new StringBuilder();
                 }
                 break;
             case "br":
+                if (inlineCodeText != null) {
+                    inlineCodeText.append(' ');
+                    break;
+                }
                 ensureInlineContainer();
-                // a hard break would end a GFM table row
-                stack.peek().appendChild(inTableCell() ? newBrInline() : new HardLineBreak());
+                stack.peek().appendChild(lineMustNotBreak() ? newBrInline() : new HardLineBreak());
                 break;
             case "span":
                 if (mathText != null) {
@@ -310,7 +373,8 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 break;
             case "img":
                 ensureInlineContainer();
-                Image img = new Image(normalizeLineEndings(value(atts, "src")), null);
+                String src = value(atts, "src");
+                Image img = new Image(encodeDestination(src), null);
                 String alt = atts.getValue("alt");
                 if (alt != null && !alt.isEmpty()) {
                     img.appendChild(new Text(collapseLineBreaks(alt)));
@@ -330,7 +394,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     public void endElement(String uri, String localName, String qName) throws SAXException {
         String name = localName(localName, qName);
 
-        if (name.equals("script") || name.equals("style")) {
+        if (name.equals("script") || name.equals("style") || name.equals("head")) {
             suppressDepth = Math.max(0, suppressDepth - 1);
             return;
         }
@@ -339,6 +403,10 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         }
         if (tableHtml != null) {
             tableHtml.end(name);
+        }
+        if (isCellBlock(name)) {
+            breakBeforeCellText = true;
+            return;
         }
 
         switch (name) {
@@ -353,25 +421,28 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             case "ul":
             case "ol":
             case "li":
+                closeImplicitParagraph();
+                pop();
+                break;
             case "b":
             case "strong":
+                closeInline(StrongEmphasis.class);
+                break;
             case "i":
             case "em":
+                closeInline(Emphasis.class);
+                break;
             case "s":
             case "strike":
             case "del":
-                closeImplicitParagraph();
-                Node popped = stack.size() > 1 ? stack.peek() : null;
-                pop();
-                // a flattened duplicate: the node is still open below
-                if (popped != stack.peek() && (popped instanceof Emphasis
-                        || popped instanceof StrongEmphasis || popped instanceof Strikethrough)) {
-                    trimDelimited(popped);
-                }
+                closeInline(Strikethrough.class);
                 break;
             case "a":
-                closeImplicitParagraph();
-                pop();
+                if (transparentLinks > 0) {
+                    transparentLinks--;
+                } else {
+                    closeInline(Link.class);
+                }
                 break;
             case "dt":
                 pop(); // StrongEmphasis
@@ -389,15 +460,13 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 }
                 break;
             case "code":
-                if (inlineCode != null) {
-                    // commonmark writes the literal raw: a line break would end the span's line
-                    inlineCode.setLiteral(collapseLineBreaks(inlineCodeText.toString()));
-                    inlineCode = null;
-                    inlineCodeText = null;
+                if (inlineCode != null && --inlineCodeDepth == 0) {
+                    closeInlineCode();
                 }
                 break;
             case "div":
                 closeImplicitParagraph();
+                endDiv();
                 break;
             case "span":
                 if (mathText != null && --mathSpanDepth == 0) {
@@ -412,7 +481,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 }
                 break;
             case "table":
-                breakAfterNestedTable = tableDepth > 1;
+                breakBeforeCellText = tableDepth > 1;
                 endTable();
                 break;
             case "tr":
@@ -425,7 +494,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             case "td":
                 if (tableDepth == 1) {
                     pop();
-                    breakAfterNestedTable = false;
+                    breakBeforeCellText = false;
                 }
                 break;
             default:
@@ -454,6 +523,9 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             return;
         }
 
+        if (length == 0) {
+            return;
+        }
         String text = new String(ch, start, length);
         if (text.trim().isEmpty()) {
             // Inter-element whitespace: drop between blocks, collapse within inline runs.
@@ -463,14 +535,8 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             return;
         }
 
-        if (isStructuralOnly(stack.peek())) {
-            // Stray text inside a list/table wrapper — not a valid inline position; drop.
-            return;
-        }
-        if (breakAfterNestedTable) {
-            breakAfterNestedTable = false;
-            separateInCell(true);
-        }
+        // stray text in a list or table wrapper is placed by MarkdownTreeNormalizer
+        breakPendingInCell();
         ensureInlineContainer();
         if (atLineStart()) {
             // insignificant in Markdown, and the renderer would escape it as &#32;
@@ -518,6 +584,19 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         if (finished) {
             return;
         }
+        closeInlineCode();
+        if (codeBlock != null) {
+            // unclosed pre: keep what arrived
+            codeBlock.setLiteral(withTrailingNewline(
+                    normalizeLineEndings(codeBlockText.toString())));
+            codeBlock = null;
+            codeBlockText = null;
+        }
+        if (mathText != null) {
+            appendMath(mathText.toString());
+            mathText = null;
+        }
+        MarkdownTreeNormalizer.normalize(document, Set.of());
         // The renderer writes mostly one char at a time; stock Writers take a
         // synchronized, allocating write(int) for each. The buffer makes those array stores.
         RenderBuffer buffered = new RenderBuffer(writer);
@@ -600,6 +679,20 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         // Parsing did not complete (e.g. the parser threw mid-document). Render the
         // content accumulated so far so partial content is not lost on failure — the
         // streaming writer this replaced exposed partial content the same way.
+        // The parse may yet continue, so open nodes keep their place; an open code span
+        // ends here, or it could not be merged with one beside it.
+        closeInlineCode();
+        Set<Node> open = Collections.newSetFromMap(new IdentityHashMap<>());
+        open.addAll(stack);
+        open.addAll(rawInlineOpen);
+        if (tableBlock != null) {
+            open.add(tableBlock);
+        }
+        if (codeBlock != null) {
+            codeBlock.setLiteral(withTrailingNewline(
+                    normalizeLineEndings(codeBlockText.toString())));
+        }
+        MarkdownTreeNormalizer.normalize(document, open);
         return renderer.render(document);
     }
 
@@ -644,6 +737,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     }
 
     private void openInline(Node node) {
+        breakPendingInCell();
         ensureInlineContainer();
         if (flattenAtCap()) {
             return;
@@ -662,6 +756,15 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         }
         stack.push(stack.peek());
         return true;
+    }
+
+    private boolean inLink() {
+        for (Node n = stack.peek(); n != null; n = n.getParent()) {
+            if (n instanceof Link) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean topIsDuplicate() {
@@ -743,6 +846,7 @@ public class ToMarkdownContentHandler extends DefaultHandler {
      * inline content directly, open an implicit {@link Paragraph} to hold it.
      */
     private void ensureInlineContainer() {
+        breakPendingInCell();
         Node top = stack.peek();
         if (canHostBlocks(top)) {
             Paragraph p = new Paragraph();
@@ -759,6 +863,41 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         }
     }
 
+    /**
+     * Writes {@code <!-- page 3 -->} (or slide, sheet) before each unit of the document.
+     * An embedded document's units are not numbered, nor is a unit inside another: what
+     * follows a marker is on that page of the container.
+     */
+    private void startDiv(String cls) {
+        divDepth++;
+        if (unitDepth > 0 || embeddedDepth > 0 || cls == null) {
+            return;
+        }
+        for (String token : cls.trim().split("\\s+")) {
+            if (token.equals("package-entry")) {
+                embeddedDepth = divDepth;
+                return;
+            }
+            int unit = UNITS.indexOf(token);
+            if (unit >= 0) {
+                unitDepth = divDepth;
+                HtmlBlock marker = new HtmlBlock();
+                marker.setLiteral("<!-- " + token + " " + (++unitCounts[unit]) + " -->");
+                stack.peek().appendChild(marker);
+                return;
+            }
+        }
+    }
+
+    private void endDiv() {
+        if (divDepth == unitDepth) {
+            unitDepth = 0;
+        } else if (divDepth == embeddedDepth) {
+            embeddedDepth = 0;
+        }
+        divDepth = Math.max(0, divDepth - 1);
+    }
+
     private void startTable() {
         tableDepth++;
         if (tableDepth == 1) {
@@ -771,18 +910,32 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     }
 
     private void recordTableStart(String name, Attributes atts) {
+        if (tableMode == TableMode.PIPE) {
+            return;
+        }
         if (name.equals("table")) {
             if (tableDepth == 0) {
                 tableHtml = new HtmlTableRecorder();
                 tableNeedsHtml = false;
+            } else {
+                tableNeedsHtml = true;
             }
-        } else if (tableHtml != null && (name.equals("td") || name.equals("th"))
-                && HtmlTableRecorder.isSpanned(atts)) {
+        } else if (tableHtml != null && (name.equals("td") || name.equals("th"))) {
+            tableNeedsHtml |= HtmlTableRecorder.isSpanned(atts);
+        } else if (tableHtml != null && CELL_HTML_BLOCKS.contains(name) && inTableCell()) {
             tableNeedsHtml = true;
         }
         if (tableHtml != null) {
             tableHtml.start(name, atts);
         }
+    }
+
+    /**
+     * A pipe-table cell holds inline content only: a block in it joins the cell on its
+     * own line rather than closing the table.
+     */
+    private boolean isCellBlock(String name) {
+        return tableDepth > 0 && CELL_BLOCKS.contains(name) && inTableCell();
     }
 
     private void endTable() {
@@ -804,6 +957,13 @@ public class ToMarkdownContentHandler extends DefaultHandler {
     private void separateNested(boolean lineBreak) {
         if (tableDepth >= 2) {
             separateInCell(lineBreak);
+        }
+    }
+
+    private void breakPendingInCell() {
+        if (breakBeforeCellText) {
+            breakBeforeCellText = false;
+            separateInCell(true);
         }
     }
 
@@ -869,8 +1029,64 @@ public class ToMarkdownContentHandler extends DefaultHandler {
         stack.push(cell);
     }
 
-    private boolean inTableCell() {
+    /**
+     * Closes the nearest open inline node of this type, with any inline nodes opened inside
+     * it. An end tag with no open node of its type closes nothing.
+     */
+    private void closeInline(Class<? extends Node> type) {
+        if (topIsDuplicate()) {
+            // flattened at the nesting cap
+            pop();
+            return;
+        }
+        int depth = 0;
         for (Node n : stack) {
+            depth++;
+            if (type.isInstance(n)) {
+                for (; depth > 0; depth--) {
+                    Node popped = stack.peek();
+                    pop();
+                    if (popped != stack.peek() && !(popped instanceof Link)) {
+                        trimDelimited(popped);
+                    }
+                }
+                return;
+            }
+            if (!(n instanceof Emphasis || n instanceof StrongEmphasis
+                    || n instanceof Strikethrough || n instanceof Link)) {
+                return;
+            }
+        }
+    }
+
+    private void closeInlineCode() {
+        if (inlineCode == null) {
+            return;
+        }
+        // a code span is written on one line
+        String literal = collapseLineBreaks(inlineCodeText.toString());
+        if (literal.isEmpty()) {
+            inlineCode.unlink();
+        } else {
+            inlineCode.setLiteral(literal);
+        }
+        inlineCode = null;
+        inlineCodeText = null;
+    }
+
+    /** A hard break would end a GFM table row or an ATX heading. */
+    private boolean lineMustNotBreak() {
+        for (Node n = stack.peek(); n != null; n = n.getParent()) {
+            if (n instanceof TableCell || n instanceof Heading) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // walks the tree, whose depth MAX_NESTING bounds; the stack is not bounded
+    private boolean inTableCell() {
+        for (Node n = stack.peek(); n != null; n = n.getParent()) {
             if (n instanceof TableCell) {
                 return true;
             }
@@ -1014,11 +1230,6 @@ public class ToMarkdownContentHandler extends DefaultHandler {
                 || n instanceof TableBody || n instanceof TableRow;
     }
 
-    private static boolean isStructuralOnly(Node n) {
-        return n instanceof ListBlock || n instanceof TableBlock || n instanceof TableHead
-                || n instanceof TableBody || n instanceof TableRow;
-    }
-
     private static String collapseLineBreaks(String s) {
         // single pass, and no copy at all for the common clean run
         char[] chars = null;
@@ -1043,6 +1254,43 @@ public class ToMarkdownContentHandler extends DefaultHandler {
             return s;
         }
         return s.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /**
+     * Percent-encodes whitespace, controls, angle brackets, parentheses, backslashes and
+     * backticks in a link or image destination, so that it is written bare and not as
+     * {@code <...>}.
+     */
+    private static String encodeDestination(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && s.charAt(start) <= ' ') {
+            start++;
+        }
+        while (end > start && s.charAt(end - 1) <= ' ') {
+            end--;
+        }
+        StringBuilder sb = null;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            boolean encode = c <= ' ' || c == 0x7f || c == '<' || c == '>' || c == '('
+                    || c == ')' || c == '\\' || c == '`';
+            if (encode && sb == null) {
+                sb = new StringBuilder(end - start + 16).append(s, start, i);
+            }
+            if (encode) {
+                sb.append('%').append(HEX[c >> 4]).append(HEX[c & 0xf]);
+            } else if (c >= 0x80 && c <= 0x9f) {
+                // C1 controls, as UTF-8
+                if (sb == null) {
+                    sb = new StringBuilder(end - start + 16).append(s, start, i);
+                }
+                sb.append("%C2%").append(HEX[c >> 4]).append(HEX[c & 0xf]);
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb != null ? sb.toString() : s.substring(start, end);
     }
 
     private static String withTrailingNewline(String s) {

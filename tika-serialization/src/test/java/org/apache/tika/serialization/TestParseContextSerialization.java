@@ -46,6 +46,7 @@ import org.apache.tika.parser.PasswordProvider;
 import org.apache.tika.parser.SimplePasswordProvider;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.ContentHandlerFactory;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 import org.apache.tika.serialization.serdes.ParseContextDeserializer;
 import org.apache.tika.serialization.serdes.ParseContextSerializer;
 
@@ -414,7 +415,8 @@ public class TestParseContextSerialization {
                 {
                   "basic-content-handler-factory": {
                     "type": "XML",
-                    "writeLimit": 50000
+                    "writeLimit": 50000,
+                    "markdownTables": "PIPE"
                   }
                 }
                 """;
@@ -441,6 +443,7 @@ public class TestParseContextSerialization {
                 "Handler type should be XML");
         assertEquals(50000, basicFactory.getWriteLimit(),
                 "Write limit should be 50000");
+        assertEquals(ToMarkdownContentHandler.TableMode.PIPE, basicFactory.getMarkdownTables());
     }
 
     /**

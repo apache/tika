@@ -337,6 +337,23 @@ public class TikaCLI {
             }
         }
 
+        if (runpack && StringUtils.isBlank(tikaConfigPath) && TikaAsyncCLI.isSingleFileInput(args)) {
+            // unpacking one file gets the single-file extras; a directory is batch
+            Path tempConfig = Files.createTempFile("tika-config-", ".json");
+            try {
+                try (InputStream is = TikaCLI.class.getResourceAsStream("/tika-config-default-single-file.json")) {
+                    Files.copy(is, tempConfig, StandardCopyOption.REPLACE_EXISTING);
+                }
+                String[] withConfig = new String[args.length + 2];
+                withConfig[0] = "-c";
+                withConfig[1] = tempConfig.toAbsolutePath().toString();
+                System.arraycopy(args, 0, withConfig, 2, args.length);
+                invokeAsyncCLI(withConfig);
+            } finally {
+                Files.deleteIfExists(tempConfig);
+            }
+            return;
+        }
         if (runpack || ! StringUtils.isBlank(tikaConfigPath)) {
             invokeAsyncCLI(args);
             return;
@@ -1038,7 +1055,8 @@ public class TikaCLI {
             String warn = "As a convenience, TikaCLI has turned on several non-default features\n" +
                     "as specified in tika-app/src/main/resources/tika-config-default-single-file.json.\n" +
                     "See: TIKA-2374, TIKA-4017, TIKA-4354 and TIKA-4472).\n" +
-                    "This is not the default behavior in Tika generally or in tika-server.";
+                    "This is not the default behavior in Tika generally, in tika-server, or in " +
+                    "tika-app batch mode (-i/-o).";
             LOG.info(warn);
             Path tempConfig = Files.createTempFile("tika-config-", ".json");
             try {

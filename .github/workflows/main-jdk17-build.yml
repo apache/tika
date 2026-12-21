@@ -22,10 +22,20 @@ on:
     branches: [ main ]
     paths-ignore:
       - 'docs/**'
+      - 'CHANGES.txt'
+      - '*.md'
+      - '**/README.md'
+      - '.skills/**'
+      - 'llms.txt'
   push:
     branches: [ main ]
     paths-ignore:
       - 'docs/**'
+      - 'CHANGES.txt'
+      - '*.md'
+      - '**/README.md'
+      - '.skills/**'
+      - 'llms.txt'
 
 # Superseded PR runs are dead work: cancel them. Never cancel a main build --
 # that run is the record for a commit that is already merged.

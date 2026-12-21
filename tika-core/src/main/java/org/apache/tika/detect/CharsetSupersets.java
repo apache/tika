@@ -17,6 +17,7 @@
 package org.apache.tika.detect;
 
 import java.nio.charset.Charset;
+import java.nio.charset.UnsupportedCharsetException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -92,8 +93,12 @@ public final class CharsetSupersets {
         Map<String, Charset> m = new HashMap<>();
         for (String table : new String[]{"x-Big5-HKSCS-WHATWG.tsv",
                 "x-eucJP-Open-WHATWG.tsv"}) {
-            PatchedCharset cs = PatchedCharset.load(table);
-            m.put(cs.base().name(), cs);
+            try {
+                PatchedCharset cs = PatchedCharset.load(table);
+                m.put(cs.base().name(), cs);
+            } catch (UnsupportedCharsetException e) {
+                // runtime without jdk.charsets: no patch, as jdkSupersetOf has no superset
+            }
         }
         PATCHED = Collections.unmodifiableMap(m);
     }

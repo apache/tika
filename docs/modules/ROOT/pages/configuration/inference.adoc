@@ -337,6 +337,19 @@ binding replaces them.
 line, the end of a table row, the end of a sentence, a line break, whitespace, and last
 between two characters (not between a letter and its combining marks).
 
+A heading or a blank line inside a fenced code block is code, not a boundary. Each chunk is
+Markdown that stands on its own: a fenced code block, a code span or a math span too long for
+one chunk is cut, each piece is closed where it is cut, and the next piece opens it again (a
+fenced block with its language). The text of such a chunk has a fence or backticks that the
+document does not have at that place; its `text` locator still gives the range of the document
+it was cut from, so the chunk's text can be longer than that range. The added markup counts
+towards the chunk's size.
+
+Markdown output marks where each page, slide and sheet starts (`<!-- page 3 -->`). A chunk
+ends where a page, slide or sheet does, and does not overlap the one before. Each chunk names
+its page (or slide, or sheet) as a `paginated` locator, and the markers are left out of the
+text sent to the engine.
+
 `maxChunkWords`:: The size of a chunk in words; the overlap counts towards it. Scripts written
   without spaces between words (Chinese, Japanese, Thai, Lao, Khmer, Burmese) are counted by
   the letter with no dictionary, at about 1.5 Han letters, 2 kana or 3 Thai letters to a word:
@@ -344,6 +357,9 @@ between two characters (not between a letter and its combining marks).
   and Thai text, so that a chunk holds about as much whatever the script. 500 unless set. Keep
   a chunk inside the model's input limit: an endpoint may reject a longer input, or truncate
   it without saying so.
+`splitOnPages`:: Whether a chunk ends where a page does; `true` unless set. Set it to `false`
+  to let a paragraph that runs on to the next page stay in one chunk, which then names both
+  pages. A slide or a sheet always ends a chunk.
 `overlapWords`:: How many words at the end of a chunk the next one repeats; an eighth of
   `maxChunkWords` unless set. An overlap starts at the start of a word (in a script without
   spaces, at a letter).
@@ -413,6 +429,10 @@ A file in any other format fails with an error that names the format. The defaul
 `m4v`, `mpegvideo`, `h264` and `hevc` (`mov` covers MP4, M4A and 3GP; `matroska` covers
 WebM). Setting `allowedFormats` replaces that list, so restate the defaults you want to
 keep. Only the operator's configuration can set `media-formats`, not a request.
+
+ffmpeg picks a format from a file's content, not its name, and some formats are scripts
+that tell it to open other files or URLs. Leave those out of `allowedFormats`: `concat`,
+`hls`, `dash` and the other playlist formats.
 
 The segmenter defines the unit and every binding on the document sees
 the same segments, so each segment's chunks share the segment's id: a chunk carries a

@@ -30,12 +30,15 @@ import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.junit.jupiter.api.Test;
 
 import org.apache.tika.TikaTest;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.PDF;
+import org.apache.tika.metadata.PagedText;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.pdf.updates.StartXRefOffset;
 import org.apache.tika.parser.pdf.updates.StartXRefScanner;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 public class PDFIncrementalUpdatesTest extends TikaTest {
     /*
@@ -161,6 +164,27 @@ public class PDFIncrementalUpdatesTest extends TikaTest {
             StartXRefScanner scanner = new StartXRefScanner(randomAccessRead);
             return scanner.scan();
         }
+    }
+
+    @Test
+    public void testEarlierVersionsAreNotNumberedAsPages() throws Exception {
+        PDFParserConfig pdfParserConfig = new PDFParserConfig();
+        pdfParserConfig.setParseIncrementalUpdates(true);
+        ParseContext parseContext = new ParseContext();
+        parseContext.set(PDFParserConfig.class, pdfParserConfig);
+        XMLResult r = getXML("testPDF_incrementalUpdates.pdf", parseContext);
+        assertEquals(2, r.xml.split("<div class=\"package-entry\">", -1).length - 1, r.xml);
+        int pages = r.metadata.getInt(PagedText.N_PAGES);
+
+        parseContext = new ParseContext();
+        parseContext.set(PDFParserConfig.class, pdfParserConfig);
+        ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+        try (TikaInputStream tis =
+                     getResourceAsStream("/test-documents/testPDF_incrementalUpdates.pdf")) {
+            AUTO_DETECT_PARSER.parse(tis, handler, new Metadata(), parseContext);
+        }
+        assertEquals(pages, handler.toString().split("<!-- page ", -1).length - 1,
+                handler.toString());
     }
 
     @Test

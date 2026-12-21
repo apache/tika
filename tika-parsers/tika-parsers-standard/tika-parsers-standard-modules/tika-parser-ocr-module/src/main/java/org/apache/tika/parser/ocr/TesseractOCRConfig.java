@@ -195,6 +195,9 @@ public class TesseractOCRConfig implements Serializable {
      * Tesseract 3.x, but in Tesseract 4.0 the default is to use the form feed control character.
      * We are overriding
      * Tesseract 4.0's default here.
+     * With no separator set, each page of a multi-page image is wrapped in
+     * a {@code <div class="page">}; with one set, the pages of text output
+     * are not wrapped. hOCR output has no separator and always wraps them.
      *
      * @param pageSeparator
      */
@@ -560,6 +563,11 @@ public class TesseractOCRConfig implements Serializable {
     /**
      * Whether tesseract is given the input file's name on standard input (the default) or as
      * an argument. Set to false only if that fails on this system.
+     * <p>
+     * Tesseract reads an argument it cannot identify as an image as a list of image names,
+     * paths or URLs to open (CVE-2026-149058). With the name on standard input the file is
+     * only ever read as an image. Turned off, the check of the file's signature is all that
+     * keeps a crafted file from being read as such a list.
      */
     @OperatorOnly
     public void setInputNameOnStdin(boolean inputNameOnStdin) {

@@ -19,6 +19,7 @@ package org.apache.tika.ml.chardetect;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.Charset;
+import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -97,6 +98,9 @@ public final class HashedNgramEncodingDetector {
             Charset charset;
             try {
                 charset = Charset.forName(toJavaCharsetName(labels[c]));
+            } catch (UnsupportedCharsetException e) {
+                throw new IOException("this Java runtime has no charset for model label \""
+                        + labels[c] + "\"; the charset model needs the jdk.charsets module", e);
             } catch (IllegalArgumentException e) {
                 throw new IOException("model label \"" + labels[c] + "\" is not a charset", e);
             }

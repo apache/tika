@@ -112,15 +112,23 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
 
         int hiddenSlideCount = 0;
         for (PackageRelationship slideRel : getSlideRelationships()) {
+            PackagePart slidePart;
             try {
-                PackagePart slidePart = safeGetRelatedPart(mainDocument, slideRel);
-                if (slidePart == null) {
-                    continue;
-                }
+                slidePart = safeGetRelatedPart(mainDocument, slideRel);
+            } catch (InvalidFormatException e) {
+                EmbeddedDocumentUtil.recordException(e, metadata, context);
+                continue;
+            }
+            if (slidePart == null) {
+                continue;
+            }
+            xhtml.startElement("div", "class", "slide");
+            try {
                 hiddenSlideCount += handleSlidePart(slidePart, xhtml);
-            } catch (InvalidFormatException | ZipException e) {
+            } catch (ZipException e) {
                 EmbeddedDocumentUtil.recordException(e, metadata, context);
             }
+            xhtml.endElement("div");
         }
         if (hiddenSlideCount > 0) {
             metadata.set(Office.NUM_HIDDEN_SLIDES, hiddenSlideCount);

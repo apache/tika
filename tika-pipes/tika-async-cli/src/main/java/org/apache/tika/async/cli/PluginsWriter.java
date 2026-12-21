@@ -26,6 +26,8 @@ import java.util.Map;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.apache.tika.config.loader.TikaObjectMapperFactory;
 import org.apache.tika.pipes.core.config.DefaultPluginsDir;
@@ -34,6 +36,8 @@ import org.apache.tika.utils.StringUtils;
 
 public class PluginsWriter {
 
+
+    private static final Logger LOG = LoggerFactory.getLogger("tika.pipes");
 
     private final SimpleAsyncConfig simpleAsyncConfig;
     private final Path pluginsPath;
@@ -83,13 +87,22 @@ public class PluginsWriter {
             // mergeUserConfig's shallow replace silently wipes any patch we
             // applied before the merge — exactly the bug behind TIKA-4739
             // ("-i/-o don't override basePath as documented").
+            boolean userParsers = false;
             if (!StringUtils.isBlank(simpleAsyncConfig.getTikaConfig())) {
                 Path userConfigPath = Paths.get(simpleAsyncConfig.getTikaConfig());
                 JsonNode userRoot = objectMapper.readTree(userConfigPath.toFile());
+                userParsers = userRoot.has("parsers");
                 mergeUserConfig(root, (ObjectNode) userRoot);
                 if (DefaultPluginsDir.needsDefault(root.get("plugin-roots"))) {
                     root.put("plugin-roots", pluginString);
                 }
+            }
+
+            if (!userParsers) {
+                LOG.info("Parsing with default parser settings. Unlike single-file tika-app, this does "
+                        + "not extract PDF incremental updates, inline images or actions, OOXML deleted "
+                        + "content, or macros. To turn them on, add a \"parsers\" section to the config "
+                        + "(see tika-app's tika-config-default-single-file.json).");
             }
 
             // Resolve any unfilled placeholders left over from

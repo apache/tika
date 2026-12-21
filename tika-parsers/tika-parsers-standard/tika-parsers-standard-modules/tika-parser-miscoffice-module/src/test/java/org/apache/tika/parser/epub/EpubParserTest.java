@@ -267,6 +267,38 @@ public class EpubParserTest extends TikaTest {
         assertEquals(1, list.size(), "the encrypted cover is not emitted");
     }
 
+    @Test
+    public void testOnlyKnownElementsAndAttributesPassThrough() throws Exception {
+        String chapter = "start</p>"
+                + "<script>SCRIPTTEXT</script><style>STYLETEXT</style>"
+                + "<p class=\"c1\" onclick=\"x()\" id=\"p1\" xml:lang=\"fr\" lang=\"de\" "
+                + "title=\"tip\" style=\"color:red\">kept <em>em</em> "
+                + "<code>code</code><br/><custom-thing data-x=\"1\">custom text</custom-thing>"
+                + "<svg xmlns=\"http://www.w3.org/2000/svg\"><a href=\"svg-link\">"
+                + "<text>svg text</text></a></svg></p>"
+                + "<p><a href=\"http://e.example/\" title=\"t\" dir=\"rtl\" onclick=\"x()\">link</a>"
+                + "<img src=\"i.png\" alt=\"alt\" onerror=\"x()\"/></p>"
+                + "<table><tr><td colspan=\"2\" rowspan=\"x2\" style=\"s\">cell</td></tr></table>"
+                + "<p>end";
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(epub(new String[][]{
+                {"c1", "c1.xhtml", "OEBPS/c1.xhtml", chapter}}, null))) {
+            list = getRecursiveMetadata(tis, true);
+        }
+        String xml = list.get(0).get(TikaCoreProperties.TIKA_CONTENT);
+        assertContains("<p class=\"c1\" id=\"p1\" lang=\"fr\" title=\"tip\">kept <em>em</em> "
+                + "<code>code</code><br />", xml);
+        assertContains("custom textsvg text</p>", xml);
+        assertContains("<a href=\"http://e.example/\" title=\"t\" dir=\"rtl\">link</a>", xml);
+        assertContains("<img src=\"i.png\" alt=\"alt\" />", xml);
+        assertContains("<td colspan=\"2\">cell</td>", xml);
+        for (String gone : new String[]{"SCRIPTTEXT", "STYLETEXT", "onclick", "onerror",
+                "custom-thing", "data-x", "svg-link", "<svg", "rowspan", "style", "color:red",
+                "lang=\"de\""}) {
+            assertNotContained(gone, xml);
+        }
+    }
+
     /**
      * An EPUB with its OPF in OEBPS/, one spine item per {id, href, entry name, text}, a
      * cover image whose href holds an escaped space, and, if given, an encrypted URI.

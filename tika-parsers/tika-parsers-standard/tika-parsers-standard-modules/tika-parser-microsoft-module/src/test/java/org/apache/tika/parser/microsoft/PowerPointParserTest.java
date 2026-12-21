@@ -55,6 +55,7 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.TikaPagedText;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 //pins the JVM default locale, which is global: no other class may run alongside
 @Isolated
@@ -94,6 +95,22 @@ public class PowerPointParserTest extends TikaTest {
             String content = handler.toString();
             assertContains("Sample Powerpoint Slide", content);
             assertContains("Powerpoint X for Mac", content);
+        }
+    }
+
+    @Test
+    public void testPptAndPptxMarkSlidesAlikeInMarkdown() throws Exception {
+        for (String file : new String[] {"testPPT_various.ppt", "testPPT_various.pptx"}) {
+            String xml = getXML(file).xml;
+            int slides = xml.split("<div class=\"slide\">", -1).length - 1;
+            assertTrue(slides > 0, file);
+            ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/" + file)) {
+                AUTO_DETECT_PARSER.parse(tis, handler, new Metadata(), new ParseContext());
+            }
+            String md = handler.toString();
+            assertContains("<!-- slide " + slides + " -->", md);
+            assertNotContained("<!-- slide " + (slides + 1) + " -->", md);
         }
     }
 

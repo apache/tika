@@ -38,6 +38,7 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.pipes.core.extractor.UnpackConfig;
 import org.apache.tika.sax.BasicContentHandlerFactory;
 import org.apache.tika.sax.ContentHandlerFactory;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 import org.apache.tika.server.core.ServerStatus;
 
 /**
@@ -76,6 +77,30 @@ public class RequestContextIsolationTest {
         Path configPath = tmp.resolve("loader-config-" + configJson.hashCode() + ".json");
         Files.writeString(configPath, configJson);
         return TikaLoader.load(configPath);
+    }
+
+    /** A format named in the path builds a new factory; the config's table mode goes with it. */
+    @Test
+    public void configuredMarkdownTablesSurviveAFormatNamedInThePath() throws Exception {
+        String factory =
+                "\"basic-content-handler-factory\": {\"type\": \"XML\", \"markdownTables\": \"PIPE\"}";
+        for (String config : new String[] {
+                "{\"content-handler-factory\": {" + factory + "}}",
+                "{\"parse-context\": {" + factory + "}}"}) {
+            TikaResource tikaResource = newTikaResource(config);
+            ParseContext request = tikaResource.createRequestContext();
+            tikaResource.setupContentHandlerFactory(request, "md");
+            BasicContentHandlerFactory built =
+                    (BasicContentHandlerFactory) request.get(ContentHandlerFactory.class);
+            assertEquals(BasicContentHandlerFactory.HANDLER_TYPE.MARKDOWN, built.getType(), config);
+            assertEquals(ToMarkdownContentHandler.TableMode.PIPE, built.getMarkdownTables(),
+                    config);
+        }
+        ParseContext request = new ParseContext();
+        newTikaResource(CONFIG).setupContentHandlerFactory(request, "md");
+        assertEquals(ToMarkdownContentHandler.TableMode.AUTO,
+                ((BasicContentHandlerFactory) request.get(ContentHandlerFactory.class))
+                        .getMarkdownTables());
     }
 
     /**

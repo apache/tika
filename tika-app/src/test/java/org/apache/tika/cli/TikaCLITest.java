@@ -77,6 +77,8 @@ public class TikaCLITest {
     // OCR off for the image-heavy fork runs (CI installs tesseract). Only the fork path merges
     // a --config onto its defaults; in-process, any --config replaces the CLI defaults wholesale.
     static final String NO_OCR = "--config=" + new File(CONFIGS_DIR, "tika-config-no-ocr.json").getAbsolutePath();
+    static final String NO_OCR_PDF_EXTRAS =
+            "--config=" + new File(CONFIGS_DIR, "tika-config-no-ocr-pdf-extras.json").getAbsolutePath();
     private final URI testDataURI = TEST_DATA_FILE.toURI();
     @TempDir
     private Path extractDir;
@@ -418,6 +420,17 @@ public class TikaCLITest {
                 "unpacked/2.jpg",
                 "unpacked/3.pdf",
                 "unpacked/4.pdf"};
+        testRecursiveUnpack("testPDFPackage.pdf", expectedChildren, 3, NO_OCR_PDF_EXTRAS);
+    }
+
+    @Test
+    public void testRUnpackConfigWithoutParsersGetsDefaults() throws Exception {
+        // no inline image or action: a user config without "parsers" gets default parser settings
+        String[] expectedChildren = new String[]{
+                "datapackage.json",
+                "rmeta.json",
+                "unpacked/1.pdf",
+                "unpacked/2.pdf"};
         testRecursiveUnpack("testPDFPackage.pdf", expectedChildren, 3);
     }
 
@@ -523,10 +536,15 @@ public class TikaCLITest {
     }
 
     private void testRecursiveUnpack(String targetFile, String[] expectedChildrenFileNames, int expectedLength) throws Exception {
+        testRecursiveUnpack(targetFile, expectedChildrenFileNames, expectedLength, NO_OCR);
+    }
+
+    private void testRecursiveUnpack(String targetFile, String[] expectedChildrenFileNames, int expectedLength,
+                                     String config) throws Exception {
         Path input = Paths.get(new URI(resourcePrefix + "/" + targetFile));
         Path pluginsDir = Paths.get("target/plugins");
 
-        String[] params = {"-Z", NO_OCR,
+        String[] params = {"-Z", config,
                 "-p", pluginsDir.toAbsolutePath().toString(),
                 input.toAbsolutePath().toString(),
                 extractDir.toAbsolutePath().toString()};

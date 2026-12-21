@@ -123,7 +123,10 @@ public class PipesForkParserConfig {
      */
     public PipesForkParserConfig setWriteLimit(int writeLimit) {
         if (contentHandlerFactory instanceof BasicContentHandlerFactory bcf) {
-            this.contentHandlerFactory = new BasicContentHandlerFactory(bcf.getType(), writeLimit);
+            BasicContentHandlerFactory limited =
+                    new BasicContentHandlerFactory(bcf.getType(), writeLimit);
+            limited.setMarkdownTables(bcf.getMarkdownTables());
+            this.contentHandlerFactory = limited;
         }
         return this;
     }

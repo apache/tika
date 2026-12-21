@@ -43,6 +43,8 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
     private int writeLimit = -1;
     private boolean throwOnWriteLimitReached = true;
     private boolean validateXHTML = false;
+    private ToMarkdownContentHandler.TableMode markdownTables =
+            ToMarkdownContentHandler.TableMode.AUTO;
     private transient ParseContext parseContext;
 
     /**
@@ -99,6 +101,21 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
 
     public boolean isValidateXHTML() {
         return validateXHTML;
+    }
+
+    /**
+     * How a MARKDOWN handler writes tables: {@code AUTO} (default) writes an HTML table
+     * where a pipe table would lose structure, {@code PIPE} always writes a pipe table.
+     *
+     * @since Apache Tika 4.4.0
+     */
+    public void setMarkdownTables(ToMarkdownContentHandler.TableMode markdownTables) {
+        this.markdownTables = markdownTables == null
+                ? ToMarkdownContentHandler.TableMode.AUTO : markdownTables;
+    }
+
+    public ToMarkdownContentHandler.TableMode getMarkdownTables() {
+        return markdownTables;
     }
 
     /**
@@ -188,6 +205,11 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
         return validateXHTML ? new StrictXHTMLValidator(h) : h;
     }
 
+    private ToMarkdownContentHandler markdown(ToMarkdownContentHandler handler) {
+        handler.setTableMode(markdownTables);
+        return handler;
+    }
+
     private ContentHandler getFormatHandler() {
         switch (type) {
             case TEXT:
@@ -197,7 +219,7 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
             case XML:
                 return new ToXMLContentHandler();
             case MARKDOWN:
-                return new ToMarkdownContentHandler();
+                return markdown(new ToMarkdownContentHandler());
             default:
                 return new ToTextContentHandler();
         }
@@ -230,7 +252,8 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
                                 new ToXMLContentHandler(os, charset.name()), writeLimit);
                     case MARKDOWN:
                         return new WriteOutContentHandler(
-                                new ToMarkdownContentHandler(os, charset.name()), writeLimit);
+                                markdown(new ToMarkdownContentHandler(os, charset.name())),
+                                writeLimit);
                     default:
                         return new WriteOutContentHandler(
                                 new ToTextContentHandler(os, charset.name()), writeLimit);
@@ -246,7 +269,7 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
                     case XML:
                         return new ToXMLContentHandler(os, charset.name());
                     case MARKDOWN:
-                        return new ToMarkdownContentHandler(os, charset.name());
+                        return markdown(new ToMarkdownContentHandler(os, charset.name()));
                     default:
                         return new ToTextContentHandler(os, charset.name());
 
@@ -330,6 +353,7 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
         return writeLimit == that.writeLimit &&
                 throwOnWriteLimitReached == that.throwOnWriteLimitReached &&
                 validateXHTML == that.validateXHTML &&
+                markdownTables == that.markdownTables &&
                 type == that.type;
     }
 
@@ -339,6 +363,7 @@ public class BasicContentHandlerFactory implements StreamingContentHandlerFactor
         result = 31 * result + writeLimit;
         result = 31 * result + (throwOnWriteLimitReached ? 1 : 0);
         result = 31 * result + (validateXHTML ? 1 : 0);
+        result = 31 * result + markdownTables.hashCode();
         return result;
     }
 

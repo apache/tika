@@ -51,7 +51,8 @@ public interface EmbeddedDocumentExtractor {
      * @param handler      The handler to use
      * @param metadata     The metadata for the embedded resource
      * @param parseContext The parse context
-     * @param outputHtml   Should we output HTML for this resource, or has the parser already done so?
+     * @param outputHtml   Should we write the resource's file name as a heading, or has the
+     *                     parser already done so?
      * @throws org.xml.sax.SAXException
      * @throws java.io.IOException
      */

@@ -42,6 +42,7 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 /**
  * Tests if the IWork parser parses the content and metadata properly of the supported formats.
@@ -256,6 +257,23 @@ public class IWorkParserTest extends TikaTest {
         assertContains("text box 2 - more text!@!$@#", content);
         assertContains("this is text inside of a green box", content);
         assertContains("text inside of a green circle", content);
+    }
+
+    @Test
+    public void testKeynoteAndNumbersMarkUnitsInMarkdown() throws Exception {
+        String[][] cases = {{"testKeynote.key", "slide"}, {"testNumbers.numbers", "sheet"}};
+        for (String[] c : cases) {
+            String xml = getXML(c[0], iWorkParser).xml;
+            int units = xml.split("<div class=\"" + c[1] + "\">", -1).length - 1;
+            assertTrue(units > 0, c[0]);
+            ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/" + c[0])) {
+                iWorkParser.parse(tis, handler, new Metadata(), new ParseContext());
+            }
+            String md = handler.toString();
+            assertContains("<!-- " + c[1] + " " + units + " -->", md);
+            assertNotContained("<!-- " + c[1] + " " + (units + 1) + " -->", md);
+        }
     }
 
     @Test

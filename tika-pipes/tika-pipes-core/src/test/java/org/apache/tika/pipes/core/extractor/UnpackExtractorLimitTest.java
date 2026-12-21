@@ -36,6 +36,7 @@ import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.EmbeddedLimitReachedException;
 import org.apache.tika.extractor.UnpackHandler;
+import org.apache.tika.extractor.UnpackSelector;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
@@ -105,6 +106,68 @@ public class UnpackExtractorLimitTest {
         assertEquals(MAX_UNPACK_BYTES, e.getLimit());
         assertEquals(List.of(1), stored, "never a truncated file");
         assertTrue(byteCount.isLimitReached());
+    }
+
+    @Test
+    public void aFileThatDoesNotFitIsNotSpooledInFull() throws Exception {
+        parseEmbedded(1, 4, new TikaInputStream[1]);
+        long[] read = new long[1];
+        InputStream counting = new ByteArrayInputStream(new byte[10_000_000]) {
+            @Override
+            public synchronized int read(byte[] b, int off, int len) {
+                int n = super.read(b, off, len);
+                read[0] += Math.max(n, 0);
+                return n;
+            }
+        };
+        Metadata metadata = new Metadata();
+        metadata.set(TikaCoreProperties.EMBEDDED_ID, 2);
+        try (TikaInputStream tis = TikaInputStream.get(counting)) {
+            assertThrows(EmbeddedLimitReachedException.class, () -> UnpackExtractor.INSTANCE
+                    .parseEmbedded(tis, new DefaultHandler(), metadata, context, false));
+            assertFalse(tis.hasFile(), "spooled a file that will not be handed back");
+        }
+        assertTrue(read[0] < 100_000, "read " + read[0] + " bytes of a file that cannot fit");
+        assertTrue(byteCount.isLimitReached());
+        assertEquals(List.of(1), stored);
+    }
+
+    @Test
+    public void aSelectorMaySkipAFileThatDoesNotFit() throws Exception {
+        context.set(UnpackSelector.class, (UnpackSelector) metadata ->
+                metadata.getInt(TikaCoreProperties.EMBEDDED_ID) != 2);
+        parseEmbedded(1, 4, new TikaInputStream[1]);
+        parseEmbedded(2, 7, new TikaInputStream[1]);
+        parseEmbedded(3, 6, new TikaInputStream[1]);
+        assertEquals(List.of(1, 3), stored);
+        assertFalse(byteCount.isLimitReached());
+    }
+
+    private void parseTranslated(int id, long translatedLength) throws Exception {
+        Metadata metadata = new Metadata();
+        metadata.set(TikaCoreProperties.EMBEDDED_ID, id);
+        metadata.set(ZerosTestTranslator.LENGTH, Long.toString(translatedLength));
+        try (TikaInputStream tis = TikaInputStream.get(new ByteArrayInputStream(new byte[2]))) {
+            UnpackExtractor.INSTANCE.parseEmbedded(tis, new DefaultHandler(), metadata, context, false);
+        }
+    }
+
+    @Test
+    public void aTranslatedFileCountsAtItsTranslatedLength() throws Exception {
+        parseTranslated(1, 6);
+        parseEmbedded(2, 4, new TikaInputStream[1]);
+        assertEquals(List.of(1, 2), stored);
+        assertEquals(MAX_UNPACK_BYTES, byteCount.get());
+    }
+
+    @Test
+    public void aTranslatedFileThatDoesNotFitIsNotWrittenInFull() throws Exception {
+        parseEmbedded(1, 4, new TikaInputStream[1]);
+        assertThrows(EmbeddedLimitReachedException.class, () -> parseTranslated(2, 10_000_000));
+        assertTrue(ZerosTestTranslator.written < 100_000,
+                "wrote " + ZerosTestTranslator.written + " bytes of a file that cannot fit");
+        assertTrue(byteCount.isLimitReached());
+        assertEquals(List.of(1), stored);
     }
 
     @Test

@@ -48,6 +48,7 @@ import org.apache.tika.parser.inference.InputKind;
 import org.apache.tika.parser.inference.MediaConfig;
 import org.apache.tika.parser.inference.MediaFormats;
 import org.apache.tika.parser.inference.Modality;
+import org.apache.tika.parser.inference.TextChunker;
 
 /**
  * The {@code embed} task. Media: see {@link #embedMedia}. Images and pages: one vector chunk per unit, written on the
@@ -174,10 +175,24 @@ public class EmbedTask implements InferenceTask {
         List<Owned> owned = new ArrayList<>();
         for (InferenceUnit unit : units) {
             String text = unit.getText();
-            List<int[]> spans = binding.getChunker() == null
-                    ? List.of(new int[]{0, text.length()}) : binding.getChunker().spans(text);
-            for (int[] span : spans) {
-                Chunk chunk = new Chunk(text.substring(span[0], span[1]), span[0], span[1]);
+            List<TextChunker.Piece> pieces = binding.getChunker() == null
+                    ? List.of(new TextChunker.Piece(0, text.length(), text))
+                    : binding.getChunker().pieces(text);
+            UnitMarkers markers = new UnitMarkers(text);
+            for (TextChunker.Piece piece : pieces) {
+                // the engine gets the text without the page, slide and sheet markers
+                String own = piece.text();
+                // a piece cut out of code has a fence its range does not
+                String chunkText = own.length() == piece.end() - piece.start()
+                        ? markers.strip(piece.start(), piece.end())
+                        : new UnitMarkers(own).strip(0, own.length());
+                if (chunkText.isBlank() && chunkText.length() < own.length()) {
+                    continue;
+                }
+                Chunk chunk = new Chunk(chunkText, piece.start(), piece.end());
+                for (int page : markers.units(piece.start(), piece.end())) {
+                    chunk.getLocators().addPaginated(new PaginatedLocator(page));
+                }
                 chunk.setProducer(binding.getId());
                 chunk.setModality(Modality.TEXT);
                 owned.add(new Owned(chunk, unit.getDestination()));

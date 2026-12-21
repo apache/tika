@@ -438,7 +438,7 @@ public class OneNoteParserTest extends TikaTest {
              TikaInputStream tis = TikaInputStream.get(input)) {
             new OneNoteParser().parse(tis, md, new Metadata(), new ParseContext());
         }
-        assertContains("![Play button](<embedded:Untitled picture.png>)\n", md.toString());
+        assertContains("![Play button](embedded:Untitled%20picture.png)\n", md.toString());
 
         List<String> authors = Arrays.asList(metadata.getValues(TikaCoreProperties.CREATOR));
         assertContains("Olya Veselova", authors);

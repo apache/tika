@@ -673,10 +673,41 @@ public class EpubParser implements Parser {
         }
     }
 
-    //for now, this simply converts all names to local names to avoid
-    //namespace conflicts in the content handler. This also removes namespaces
-    //from attributes
+    /**
+     * Forwards only the XHTML elements Tika's output uses and a fixed set of attributes
+     * (no style, no event handlers); a chapter is otherwise free to send any element with
+     * any attribute. Text inside other elements is kept; script and style are dropped whole.
+     * Names go out as local names, without namespaces.
+     */
     private static class EpubNormalizingHandler extends XHTMLBalancingHandler {
+
+        private static final String XHTML_NS = "http://www.w3.org/1999/xhtml";
+
+        private static final Set<String> ELEMENTS = Set.of(
+                "html", "head", "title", "body",
+                "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "pre", "blockquote", "address",
+                "hr", "br",
+                "ul", "ol", "li", "dl", "dt", "dd",
+                "table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td",
+                "a", "img", "span", "q",
+                "b", "strong", "i", "em", "u", "s", "strike", "del", "ins", "code", "sup", "sub");
+
+        private static final Set<String> DISCARDED = Set.of("script", "style");
+
+        private static final Map<String, Set<String>> ATTRIBUTES = Map.of(
+                "a", Set.of("href"),
+                "img", Set.of("src", "alt"),
+                "td", Set.of("colspan", "rowspan"),
+                "th", Set.of("colspan", "rowspan"));
+
+        private static final Set<String> GLOBAL_ATTRIBUTES =
+                Set.of("class", "dir", "id", "lang", "title");
+
+        private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
+
+        private static final Attributes NO_ATTRIBUTES = new AttributesImpl();
+
+        private int discardDepth;
 
         public EpubNormalizingHandler(ContentHandler contentHandler) {
             super(contentHandler);
@@ -685,37 +716,78 @@ public class EpubParser implements Parser {
         @Override
         public void startElement(String uri, String localName, String name, Attributes atts)
                 throws SAXException {
-            //some atts may have namespaces that were not included in the header
-            boolean needToRewrite = false;
-            for (int i = 0; i < atts.getLength(); i++) {
-                if (atts.getQName(i) != null && ! atts.getQName(i).equals(atts.getLocalName(i))) {
-                    needToRewrite = true;
-                    break;
-                }
+            String element = localName.toLowerCase(Locale.ROOT);
+            if (discardDepth > 0 || DISCARDED.contains(element)) {
+                discardDepth++;
+                return;
             }
-            if (needToRewrite) {
-                AttributesImpl simplifiedAtts = new AttributesImpl();
-                for (int i = 0; i < atts.getLength(); i++) {
-                    String localAttName = atts.getLocalName(i);
-                    // Stripping the namespace prefix can collapse two distinct
-                    // qnames onto one local name (e.g. xml:lang + lang). The
-                    // serialized XHTML must have unique attribute names, so
-                    // keep the first occurrence and drop later duplicates.
-                    if (simplifiedAtts.getIndex("", localAttName) >= 0) {
-                        continue;
-                    }
-                    simplifiedAtts.addAttribute("", localAttName, localAttName,
-                            atts.getType(i), atts.getValue(i));
-                }
-                super.startElement(uri, localName, localName, simplifiedAtts);
-            } else {
-                super.startElement(uri, localName, localName, atts);
+            if (!isKept(uri, element)) {
+                return;
             }
+            super.startElement(uri, element, element, keptAttributes(element, atts));
         }
 
         @Override
         public void endElement(String uri, String localName, String name) throws SAXException {
-            super.endElement(uri, localName, localName);
+            if (discardDepth > 0) {
+                discardDepth--;
+                return;
+            }
+            String element = localName.toLowerCase(Locale.ROOT);
+            if (isKept(uri, element)) {
+                super.endElement(uri, element, element);
+            }
+        }
+
+        @Override
+        public void characters(char[] ch, int start, int length) throws SAXException {
+            if (discardDepth == 0) {
+                super.characters(ch, start, length);
+            }
+        }
+
+        @Override
+        public void ignorableWhitespace(char[] ch, int start, int length) throws SAXException {
+            if (discardDepth == 0) {
+                super.ignorableWhitespace(ch, start, length);
+            }
+        }
+
+        @Override
+        public void drainOpenElements() throws SAXException {
+            discardDepth = 0;
+            super.drainOpenElements();
+        }
+
+        // svg and MathML share local names (a, title) with XHTML
+        private static boolean isKept(String uri, String element) {
+            return (uri == null || uri.isEmpty() || XHTML_NS.equals(uri))
+                    && ELEMENTS.contains(element);
+        }
+
+        private static Attributes keptAttributes(String element, Attributes atts) {
+            if (atts.getLength() == 0) {
+                return NO_ATTRIBUTES;
+            }
+            Set<String> kept = ATTRIBUTES.getOrDefault(element, Set.of());
+            AttributesImpl out = new AttributesImpl();
+            for (int i = 0; i < atts.getLength(); i++) {
+                String attribute = atts.getLocalName(i);
+                String uri = atts.getURI(i);
+                // xml:lang goes out as lang; the first of the two wins
+                boolean known = uri == null || uri.isEmpty()
+                        ? kept.contains(attribute) || GLOBAL_ATTRIBUTES.contains(attribute)
+                        : XML_NS.equals(uri) && "lang".equals(attribute);
+                if (!known || out.getIndex("", attribute) >= 0) {
+                    continue;
+                }
+                String value = atts.getValue(i);
+                if (attribute.endsWith("span") && !value.matches("[0-9]{1,4}")) {
+                    continue;
+                }
+                out.addAttribute("", attribute, attribute, "CDATA", value);
+            }
+            return out;
         }
     }
 }

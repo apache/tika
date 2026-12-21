@@ -71,10 +71,10 @@ class KeynoteContentHandler extends DefaultHandler {
         } else if ("key:slide".equals(qName)) {
             inSlide = true;
             numberOfSlides++;
-            xhtml.startElement("div");
+            xhtml.startElement("div", "class", "slide");
         } else if ("key:master-slide".equals(qName)) {
             inSlide = true;
-            xhtml.startElement("div");
+            xhtml.startElement("div", "class", "slide-master-content");
         } else if ("key:title-placeholder".equals(qName) && inSlide) {
             inTitle = true;
             xhtml.startElement("h1");

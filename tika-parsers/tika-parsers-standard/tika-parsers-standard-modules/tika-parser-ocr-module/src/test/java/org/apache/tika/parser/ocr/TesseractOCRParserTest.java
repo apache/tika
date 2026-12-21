@@ -18,6 +18,7 @@ package org.apache.tika.parser.ocr;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -36,6 +37,9 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.apache.tika.TikaTest;
 import org.apache.tika.config.TimeoutLimits;
@@ -44,11 +48,14 @@ import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.inference.EngineRegistry;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
+import org.apache.tika.sax.ToXMLContentHandler;
 
 public class TesseractOCRParserTest extends TikaTest {
 
@@ -95,6 +102,79 @@ public class TesseractOCRParserTest extends TikaTest {
     }
 
     @Test
+    public void testUnreadableImageIsRefused() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        try (TikaInputStream tis = TikaInputStream.get(pngSignatureOnly())) {
+            TikaException e = assertThrows(TikaException.class,
+                    () -> new TesseractOCRParser().parse(tis, new BodyContentHandler(),
+                            new Metadata(), new ParseContext()));
+            // tesseract's words for a name from a list: the file was not its argument
+            assertContains("cannot be read", e.getMessage());
+        }
+    }
+
+    private static byte[] pngSignatureOnly() {
+        byte[] png = new byte[64];
+        System.arraycopy(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, 0, png, 0, 8);
+        return png;
+    }
+
+    @ParameterizedTest
+    @EnumSource(TesseractOCRConfig.OUTPUT_TYPE.class)
+    public void testUnreadableTiffWithPageNumberIsRefused(TesseractOCRConfig.OUTPUT_TYPE type)
+            throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        byte[] tiff = new byte[64];
+        System.arraycopy(new byte[]{'I', 'I', 42, 0, 8, 0, 0, 0}, 0, tiff, 0, 8);
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setOutputType(type);
+        config.addOtherTesseractConfig("tessedit_page_number", "1");
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        try (TikaInputStream tis = TikaInputStream.get(tiff)) {
+            // tesseract exits 0 with no page in its output here
+            TikaException e = assertThrows(TikaException.class,
+                    () -> new TesseractOCRParser().parse(tis, new BodyContentHandler(),
+                            new Metadata(), context));
+            assertContains("could not read the image", e.getMessage());
+        }
+    }
+
+    @Test
+    public void testHOCRRecordsNoExternalReference() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setOutputType(TesseractOCRConfig.OUTPUT_TYPE.HOCR);
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        XMLResult r = getXML("testOCR.jpg", new Metadata(), context);
+        assertContains("<div class=\"ocr\"><div class=\"ocr_page\"", r.xml);
+        // the doctype of tesseract's own output is not a reference in the image
+        assertNull(r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE));
+        assertNull(r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE_COUNT));
+    }
+
+    @Test
+    public void testHOCRWithCharactersXMLDoesNotAllow() throws Exception {
+        String hocr = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+                "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Transitional//EN\"\n" +
+                "    \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd\">\n" +
+                "<html xmlns=\"http://www.w3.org/1999/xhtml\">\n <head>\n  <title></title>\n" +
+                " </head>\n <body>\n  <div class='ocr_page' id='page_1'>" +
+                "<span class='ocrx_word' id='word_1_1'>form\ffeed \u0001 \uFFFE \uD83D\uDE00" +
+                "</span></div>\n </body>\n</html>\n";
+        ToXMLContentHandler xml = new ToXMLContentHandler();
+        xml.startPrefixMapping("", "http://www.w3.org/1999/xhtml");
+        try (TikaInputStream tis = TikaInputStream.get(hocr.getBytes(StandardCharsets.UTF_8))) {
+            new TesseractOCRParser().extractHOCROutput(tis, xml, false);
+        }
+        assertContains("form\uFFFDfeed \uFFFD \uFFFD \uD83D\uDE00</span>", xml.toString());
+        // nothing from outside the page
+        assertTrue(xml.toString().startsWith("<div class=\"ocr\" xmlns=\"http://www.w3.org/1999/xhtml\"><div"), xml.toString());
+        assertTrue(xml.toString().endsWith("</div></div>"), xml.toString());
+    }
+
+    @Test
     public void testOutputTypeIsLastArgument() throws Exception {
         TesseractOCRConfig config = new TesseractOCRConfig();
         config.addOtherTesseractConfig("tessedit_page_number", "1");
@@ -123,14 +203,21 @@ public class TesseractOCRParserTest extends TikaTest {
             p.parse(tis, handler, new Metadata(), new ParseContext());
         }
         assertContains("The quick", handler.toString());
+
+        try (TikaInputStream tis = TikaInputStream.get(pngSignatureOnly())) {
+            TikaException e = assertThrows(TikaException.class,
+                    () -> p.parse(tis, new BodyContentHandler(), new Metadata(), new ParseContext()));
+            assertNotContained("cannot be read", e.getMessage());
+        }
     }
 
-    @Test
-    public void testFileNameOutsideAscii(@TempDir Path tmp) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"a\nb.png", "\u00e9\u6587.png"})
+    public void testFileNameOutsideAscii(String name, @TempDir Path tmp) throws Exception {
         assumeTrue(canRun(), "can run OCR");
         Path image;
         try {
-            image = tmp.resolve("\u00e9\u6587.png");
+            image = tmp.resolve(name);
             Files.copy(getResourceAsStream("/test-documents/testOCR_spacing.png"), image);
         } catch (InvalidPathException | IOException e) {
             assumeTrue(false, "file system does not allow the name");
@@ -168,6 +255,50 @@ public class TesseractOCRParserTest extends TikaTest {
         //TIKA-4043 -- on some OS/versions of tesseract Page?2 is extracted
         xml = xml.replaceAll("[^A-Za-z0-9]", " ");
         assertContains("Page 2", xml);
+    }
+
+    @Test
+    public void testMultiPageTiffMarksItsPages() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        String page = "<div class=\"page\">";
+        for (TesseractOCRConfig.OUTPUT_TYPE type : TesseractOCRConfig.OUTPUT_TYPE.values()) {
+            TesseractOCRConfig config = new TesseractOCRConfig();
+            config.setOutputType(type);
+            ParseContext context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            String xml = getXML("testTIFF_multipage.tif", new Metadata(), context).xml;
+            assertEquals(2, xml.split(page, -1).length - 1, type + ": " + xml);
+            assertNotContained("\f", xml);
+            assertTrue(xml.indexOf(page) > xml.indexOf("<div class=\"ocr\">"), xml);
+
+            context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            xml = getXML("testOCR.jpg", new Metadata(), context).xml;
+            assertNotContained(page, xml);
+            assertNotContained("\f", xml);
+
+            context = new ParseContext();
+            context.set(TesseractOCRConfig.class, config);
+            ToMarkdownContentHandler markdown = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/testTIFF_multipage.tif")) {
+                AUTO_DETECT_PARSER.parse(tis, markdown, new Metadata(), context);
+            }
+            String md = markdown.toString();
+            assertContains("<!-- page 1 -->", md);
+            assertTrue(md.indexOf("<!-- page 2 -->") > md.indexOf("<!-- page 1 -->"), md);
+        }
+    }
+
+    @Test
+    public void testConfiguredPageSeparatorIsKept() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setPageSeparator("PAGEBREAK");
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        String xml = getXML("testTIFF_multipage.tif", new Metadata(), context).xml;
+        assertContains("PAGEBREAK", xml);
+        assertNotContained("<div class=\"page\">", xml);
     }
 
     @Test

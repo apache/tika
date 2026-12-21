@@ -33,6 +33,9 @@ updates:
           # TIKA-4880: fails some Access catalogs that 5.0.0 reads; a later release still flows
           - dependency-name: "com.healthmarketscience.jackcess:jackcess"
             versions: ["5.0.1"]
+          # UIMA 3.7 is compiled for Java 21; Tika's baseline is 17
+          - dependency-name: "org.apache.uima:*"
+            versions: [">=3.7"]
 
     # Actions pinned by SHA with a "# vX.Y.Z" comment get bumped too. The ASF
     # allow-list expires a superseded version three months after approving the

@@ -919,7 +919,7 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
          */
         private void processSheet() throws SAXException {
             // Sheet Start
-            handler.startElement("div", "class", "page");
+            handler.startElement("div", "class", "sheet");
             if (currentSheetIndex < sheetNames.size()) {
                 handler.element("h1", sheetNames.get(currentSheetIndex));
             }
@@ -1039,13 +1039,7 @@ public class ExcelExtractor extends AbstractPOIFSExtractor {
                             .formatRawCellContents(value, getFormatIndex(cell), formatString,
                                     false);
                 }
-                try {
-                    return super.formatNumberDateCell(cell);
-                } catch (RuntimeException e) {
-                    // TODO: remove on POI 6.0.1, as in TikaExcelDataFormatter
-                    return tikaExcelDataFormatter.formatRawCellContents(value, 0, "General",
-                            false);
-                }
+                return super.formatNumberDateCell(cell);
             }
         }
     }

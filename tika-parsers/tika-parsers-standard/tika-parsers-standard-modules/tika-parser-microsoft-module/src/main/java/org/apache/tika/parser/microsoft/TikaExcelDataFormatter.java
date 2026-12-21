@@ -48,14 +48,8 @@ public class TikaExcelDataFormatter extends DataFormatter {
         if (dateOverrideFormatString != null && DateUtil.isADateFormat(formatIndex, formatString)) {
             activeFormatString = dateOverrideFormatString;
         }
-        try {
-            return super.formatRawCellContents(value, formatIndex, activeFormatString,
-                    use1904Windowing);
-        } catch (RuntimeException e) {
-            // TODO: remove on POI 6.0.1, whose DataFormatter falls back per value itself; 6.0.0
-            // throws from SimpleFraction on overflow for a fraction format with text, e.g. #\ ???/???
-            return super.formatRawCellContents(value, 0, "General", use1904Windowing);
-        }
+        return super.formatRawCellContents(value, formatIndex, activeFormatString,
+                use1904Windowing);
     }
 
     public void setDateFormatOverride(String dateOverrideFormat) {

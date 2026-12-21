@@ -71,6 +71,33 @@ Accepted `type` values: `TEXT`, `HTML`, `XML`, `MARKDOWN`, `BODY`, `IGNORE`. The
 `--handler` flag uses single-letter shortcuts (`t`, `h`, `x`, `m`, `b`, `i`) that map onto
 these values. If unset, the default is `MARKDOWN`.
 
+`markdownTables` sets how `MARKDOWN` writes tables. `AUTO` (the default) writes a GFM pipe
+table, or an HTML table when the table has merged cells, a nested table, or a list, heading,
+blockquote or code block in a cell. `PIPE` always writes a pipe table: a merged cell is
+written once, and nested tables and blocks are flattened into their cell.
+
+[source,json]
+----
+{
+  "content-handler-factory": {
+    "basic-content-handler-factory": {
+      "type": "MARKDOWN",
+      "markdownTables": "PIPE"
+    }
+  }
+}
+----
+
+In tika-server, a `markdownTables` set in the server's config also applies to endpoints that
+name the format in the path (`/tika/md`, `/rmeta/md`).
+
+`MARKDOWN` marks where each page, slide or sheet of a document starts with an HTML comment on
+its own line: `<!-- page 3 -->` (PDF, Visio, XPS, a multi-page TIFF read by Tesseract),
+`<!-- slide 2 -->` (`.ppt`, `.pptx`, Keynote), `<!-- sheet 1 -->` (`.xls`, `.xlsx`, `.xlsb`,
+Numbers). A markdown renderer shows nothing for it. Numbers
+count from 1 in document order; the pages of an embedded document are not marked, so text
+after a marker is on that page of the container.
+
 [cols="1,1,2"]
 |===
 |Handler |Extension |Description

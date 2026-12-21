@@ -42,6 +42,57 @@ public class MarkdownChunkerTest {
     }
 
     @Test
+    void testUnitMarkersSplit() {
+        MarkdownChunker chunker = new MarkdownChunker(1000, 0);
+        String slides = "<!-- slide 1 -->\n\n# Title\n\none\n\n<!-- slide 2 -->\n\ntwo\n\n"
+                + "<!-- sheet 1 -->\n\nthree\n";
+        List<Chunk> chunks = chunker.chunk(slides);
+        assertEquals(3, chunks.size(), "a slide's marker alone is no chunk");
+        assertEquals("# Title\n\none", chunks.get(0).getText());
+        assertEquals("<!-- slide 2 -->\n\ntwo", chunks.get(1).getText());
+        assertEquals("<!-- sheet 1 -->\n\nthree", chunks.get(2).getText());
+
+        String pages = "<!-- page 1 -->\n\na paragraph that runs\n\n<!-- page 2 -->\n\non";
+        assertEquals(2, chunker.chunk(pages).size());
+        chunker.setSplitOnPages(false);
+        assertEquals(1, chunker.chunk(pages).size(), "a paragraph may run on to the next page");
+        assertEquals(3, chunker.chunk(slides).size(), "slides and sheets still split");
+    }
+
+    @Test
+    void testOverlapStaysInsideAUnit() {
+        MarkdownChunker chunker = new MarkdownChunker(40, 10);
+        String text = "<!-- page 1 -->\n\none two three four\n\nfive six seven eight nine\n\n"
+                + "<!-- page 2 -->\n\nten eleven";
+        List<Chunk> chunks = chunker.chunk(text);
+        Chunk last = chunks.get(chunks.size() - 1);
+        assertEquals("<!-- page 2 -->\n\nten eleven", last.getText(), "no text of page 1");
+        assertTrue(chunks.get(1).getStartOffset() < text.indexOf("five"),
+                "overlap inside a page: " + chunks.get(1).getText());
+
+        chunker.setSplitOnPages(false);
+        chunks = chunker.chunk(text);
+        last = chunks.get(chunks.size() - 1);
+        assertTrue(last.getStartOffset() < text.indexOf("<!-- page 2"), "overlap across the page");
+    }
+
+    @Test
+    void testUnitMarkers() {
+        String text = "intro\n\n<!-- page 1 -->\n\none\n\n<!-- page 2 -->\n\n"
+                + "<!-- page 3 -->\n\nthree\n\n<!-- page 4 -->\n";
+        UnitMarkers markers = new UnitMarkers(text);
+        assertEquals("intro\n\none\n\nthree", markers.strip(0, text.length()));
+        assertEquals(List.of(1, 3), markers.units(0, text.length()),
+                "not the empty page 2, nor page 4, which has no text here");
+        int three = text.indexOf("three");
+        assertEquals(List.of(3), markers.units(three, three + 5), "the page a span starts in");
+        assertEquals("three", markers.strip(three, three + 5));
+        assertEquals(List.of(), markers.units(0, 5), "before the first marker");
+        assertEquals("a <!-- page 9 --> b", new UnitMarkers("a <!-- page 9 --> b").strip(0, 19),
+                "only a marker on its own line");
+    }
+
+    @Test
     void testSpansMatchChunkOffsets() throws Exception {
         MarkdownChunker chunker = new MarkdownChunker();
         chunker.setMaxChunkChars(10);
@@ -574,5 +625,161 @@ public class MarkdownChunkerTest {
         List<Chunk> chunks = chunker.chunk(md);
         assertEquals(1, chunks.size());
         assertEquals(0, chunks.get(0).getStartOffset());
+    }
+
+    @Test
+    public void testFencedCodeIsNotSplitAtItsHeadingsOrBlankLines() {
+        String code = "```\ncode line one\n\n# not a heading\n\nmore code\n```";
+        String listCode = "- item\n\n  ~~~~\n  # also code\n\n  x\n  ~~~~";
+        String text = "intro para\n\n" + code + "\n\nafter para\n\n" + listCode
+                + "\n\n# Real\n\nbody";
+        List<Chunk> chunks = new MarkdownChunker(60, 0).chunk(text);
+        long wholeFences = chunks.stream().filter(c -> c.getText().equals(code)
+                || c.getText().endsWith("~~~~") && c.getText().contains("# also code")).count();
+        assertEquals(2, wholeFences, chunks.toString());
+        for (Chunk c : chunks) {
+            assertFalse(c.getText().startsWith("# not a heading"), c.getText());
+            assertFalse(c.getText().stripLeading().startsWith("# also code"), c.getText());
+            assertEquals(c.getText(), text.substring(c.getStartOffset(), c.getEndOffset()));
+        }
+        assertEquals(1, chunks.stream().filter(c -> c.getText().startsWith("# Real")).count());
+    }
+
+    @Test
+    public void testUnclosedFenceRunsToTheEnd() {
+        assertEquals(List.of(5, 25), java.util.Arrays.stream(
+                MarkdownChunker.fencedCode("text\n```java\n# x\n\n# y\nend")).boxed().toList());
+        // a backtick in the info string: not a fence
+        assertEquals(0, MarkdownChunker.fencedCode("```a`b\n# x").length);
+    }
+
+    @Test
+    public void testOversizedFencedCodeIsClosedAndReopened() {
+        StringBuilder code = new StringBuilder("```java\n");
+        for (int i = 0; i < 20; i++) {
+            code.append("line ").append(i).append(" <b>\n");
+        }
+        code.append("```");
+        String text = "intro\n\n" + code + "\n\nafter";
+        int codeChunks = 0;
+        for (Chunk c : new MarkdownChunker(80, 0).chunk(text)) {
+            String source = text.substring(c.getStartOffset(), c.getEndOffset());
+            if (!c.getText().contains("<b>")) {
+                assertEquals(source, c.getText());
+                continue;
+            }
+            codeChunks++;
+            assertTrue(c.getText().startsWith("```java\n"), c.getText());
+            assertTrue(c.getText().endsWith("\n```"), c.getText());
+            assertTrue(c.getText().contains(source), c.getText());
+            assertTrue(c.getText().length() <= 80, c.getText());
+        }
+        assertTrue(codeChunks > 2, "chunks of code: " + codeChunks);
+    }
+
+    @Test
+    public void testFenceInBlockQuoteIsReopenedInIt() {
+        StringBuilder code = new StringBuilder("> ~~~\n");
+        for (int i = 0; i < 12; i++) {
+            code.append("> line ").append(i).append(" <b>\n");
+        }
+        code.append("> ~~~");
+        for (Chunk c : new MarkdownChunker(60, 0).chunk(code.toString())) {
+            assertTrue(c.getText().startsWith("> ~~~\n"), c.getText());
+            assertTrue(c.getText().endsWith("\n> ~~~"), c.getText());
+        }
+    }
+
+    @Test
+    public void testReopenedFenceIsLongerThanTheCodeItHolds() {
+        String text = "````\n" + "aaa bbb ccc\n".repeat(4) + "```\n" + "ddd eee fff\n".repeat(4)
+                + "````";
+        List<Chunk> chunks = new MarkdownChunker(60, 0).chunk(text);
+        assertTrue(chunks.size() > 1, chunks.toString());
+        for (Chunk c : chunks) {
+            String[] lines = c.getText().split("\n");
+            String open = lines[0];
+            String close = lines[lines.length - 1];
+            assertTrue(open.matches("`{3,}"), c.getText());
+            assertTrue(close.matches("`{3,}") && close.length() >= open.length(), c.getText());
+            for (int i = 1; i < lines.length - 1; i++) {
+                assertFalse(lines[i].matches("`+") && lines[i].length() >= open.length(),
+                        c.getText());
+            }
+        }
+    }
+
+    @Test
+    public void testOversizedCodeSpanIsClosedAndReopened() {
+        String text = "before ``" + "word <b> ".repeat(30).strip() + "`` after";
+        List<Chunk> chunks = new MarkdownChunker(60, 0).chunk(text);
+        assertTrue(chunks.size() > 3, chunks.toString());
+        for (Chunk c : chunks) {
+            assertEquals(1, c.getText().split("``", -1).length % 2, c.getText());
+            if (c.getText().contains("<b>")) {
+                assertTrue(c.getText().startsWith("``") && c.getText().endsWith("``"),
+                        c.getText());
+            }
+        }
+    }
+
+    @Test
+    public void testOversizedMathSpanKeepsItsDollarSigns() {
+        String text = "before $`" + "x + y ".repeat(30).strip() + "`$ after";
+        List<Chunk> chunks = new MarkdownChunker(60, 0).chunk(text);
+        assertTrue(chunks.size() > 3, chunks.toString());
+        for (Chunk c : chunks) {
+            if (c.getText().contains("x + y")) {
+                assertTrue(c.getText().startsWith("$`"), c.getText());
+                assertEquals(2, c.getText().split("`\\$", -1).length, c.getText());
+            }
+        }
+    }
+
+    @Test
+    public void testOverlapThatStartsInCodeReopensIt() {
+        StringBuilder code = new StringBuilder("```\n");
+        for (int i = 0; i < 12; i++) {
+            code.append("line ").append(i).append(" <b>\n");
+        }
+        code.append("```");
+        String text = code + "\n\n" + "plain words here. ".repeat(6).strip();
+        for (Chunk c : new MarkdownChunker(100, 30).chunk(text)) {
+            if (c.getText().contains("<b>")) {
+                assertTrue(c.getText().startsWith("```\n"), c.getText());
+                assertEquals(3, c.getText().split("(?m)^```", -1).length, c.getText());
+            }
+        }
+    }
+
+    @Test
+    public void testNoChunkIsAMarkerAlone() {
+        // the marker cannot share a chunk with what follows it
+        String code = "<!-- page 4 -->\n\n```\n" + "line of code <b>\n".repeat(6) + "```";
+        String prose = "<!-- page 4 -->\n\n" + "plain words here. ".repeat(12).strip();
+        for (String text : List.of(code, prose)) {
+            for (int overlap : new int[]{0, 20}) {
+                List<Chunk> chunks = new MarkdownChunker(60, overlap).chunk(text);
+                assertTrue(chunks.size() > 1, "chunks: " + chunks.size());
+                for (Chunk c : chunks) {
+                    assertFalse(c.getText().strip().equals("<!-- page 4 -->"), c.getText());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void testPiecesCarryTheChunkText() {
+        String text = "```\n" + "line of code <b>\n".repeat(10) + "```";
+        MarkdownChunker chunker = new MarkdownChunker(60, 0);
+        List<Chunk> chunks = chunker.chunk(text);
+        List<org.apache.tika.parser.inference.TextChunker.Piece> pieces = chunker.pieces(text);
+        assertEquals(chunks.size(), pieces.size());
+        for (int i = 0; i < chunks.size(); i++) {
+            assertEquals(chunks.get(i).getText(), pieces.get(i).text());
+            assertEquals(chunks.get(i).getStartOffset(), pieces.get(i).start());
+            assertEquals(chunks.get(i).getEndOffset(), pieces.get(i).end());
+            assertTrue(pieces.get(i).text().startsWith("```\n"), pieces.get(i).text());
+        }
     }
 }

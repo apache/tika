@@ -10,7 +10,71 @@ Release 4.4.0 - ???
      overlapChars is still sized in characters; overlapChars is deprecated, and is an
      error together with maxChunkWords (TIKA-5105).
 
+   * The EPUB parser forwards only the XHTML elements Tika's output uses (headings,
+     paragraphs, div, lists, tables, links, images, span and inline formatting) and, of
+     their attributes, href, src, alt, colspan, rowspan, class, dir, id, lang and title. Other
+     elements (section, figure, svg, MathML) are no longer in the XHTML output, though
+     their text is; script and style are dropped with their content; style, epub:type and
+     event handler attributes are dropped (TIKA-5111).
+     
+   * markdown-chunker no longer cuts at a heading or a blank line inside a fenced code
+     block, and a fenced code block, code span or math span too long for one chunk is
+     closed at the end of each chunk and opened again in the next. The text of such a
+     chunk has a fence or backticks that the document does not have at that place, so it
+     is no longer the text of its offsets alone. A TextChunker gives a chunk's text with
+     its range through the new pieces(String), which the embed task now uses; spans(String)
+     is unchanged (TIKA-5113).
+     
+   * tika-app batch mode (-i/-o, or a config without a "parsers" section) now parses
+     with default parser settings, and logs that it does. It had silently turned on PDF
+     incremental updates, inline images and actions, OOXML deleted and moved-from
+     content, and macros. Incremental updates added each earlier PDF revision as an
+     embedded document that mostly repeats the text, and inline images added a
+     placeholder link per image to markdown output. A "parsers" section in the config
+     turns any of them back on. Single-file tika-app, the GUI, and -z/-Z unpacking of
+     a single file without a config keep them (TIKA-5114).
+
   EXTRACTION AND FORMATS
+
+   * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
+     was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
+     no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
+     (TIKA-5065).
+     
+   * Markdown output writes a table as an HTML table when it holds a nested table, or a
+     list, heading, blockquote or code block in a cell; these were flattened into the cell
+     or written outside the table. A paragraph in a cell no longer moves the cell's text
+     out of the pipe table; paragraphs in a cell are separated by <br>. "markdownTables":
+     "PIPE" on basic-content-handler-factory always writes pipe tables, merged cells
+     included (TIKA-5107).
+
+   * Markdown output marks the start of each page, slide or sheet with an HTML comment
+     ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
+     slide is now wrapped in <div class="slide">, as .ppt slides are. An .xls sheet's
+     div is now class="sheet", not class="page", as in .xlsx; .xlsb and Numbers sheets
+     and Keynote slides get the same classes (TIKA-5108).
+
+   * Tesseract output for a multi-page image (a multi-page TIFF) wraps each page in
+     <div class="page">, in text and hOCR output. Text output with a pageSeparator
+     configured is unchanged (TIKA-5108).
+
+   * An embedded document parsed without its file name heading (a mail or PST
+     attachment, an earlier version of a PDF, a PDF inline image) is now wrapped in
+     <div class="package-entry"> when it writes content, so its pages are not
+     numbered as the container's. These documents now count toward the deprecated
+     maxPackageEntryDepth (20 levels of nesting) (TIKA-5108).
+
+   * Markdown output: the content of <head>, such as the title, is no longer written.
+     Link and image destinations that hold spaces or parentheses are percent-encoded,
+     not wrapped in <>, so a picture reference reads
+     ![alt](embedded:Untitled%20picture.png). A "<" before a letter is written as &lt;.
+     Text directly inside a list or a table row is kept, a table's header row is padded
+     to its widest row, and two line breaks in a row start a new paragraph (TIKA-5110).
+
+   * markdown-chunker ends a chunk where a page, slide or sheet ends, read from the
+     markers in markdown output (splitOnPages: false lets a chunk run across pages).
+     A text chunk names its pages, slides or sheets as paginated locators, and the
+     markers are not sent to the embedding engine (TIKA-5116).
 
    * An HTML data: URI without a media type ("data:,text") no longer throws a
      NullPointerException that cut off the rest of the page (TIKA-3022).
@@ -32,6 +96,19 @@ Release 4.4.0 - ???
      that ends with one no longer fails the parse with "This paragraph is not the first
      one in the table", and the footer's text no longer appears in the header
      (TIKA-3709, TIKA-1733).
+
+   * On a Java runtime without the jdk.charsets module, decoding text of any charset,
+     UTF-8 included, no longer fails with an ExceptionInInitializerError naming
+     Big5-HKSCS, as it did in 4.3.0. Charset detection still needs that module: without it
+     the default detector does not load, and the warning now names jdk.charsets (TIKA-5109).
+
+   * An iWork 13 package (Pages, Keynote, Numbers) without
+     Metadata/BuildVersionHistory.plist, such as the templates bundled with the iWork apps,
+     is detected as an iWork document again, not as application/zip (TIKA-5117).
+
+   * The DBF parser reads character columns longer than 255 bytes, as written by
+     FoxPro and Clipper, and records that start with a zero byte, not with a space. It
+     failed on both (TIKA-5118).
      
   SERVER, PIPES AND OPERATIONS
 
@@ -49,6 +126,10 @@ Release 4.4.0 - ???
    * markdown-chunker: a paragraph too long for one chunk is cut at the end of a table row
      or of a sentence before a line break, and never between a letter and its accents.
      Chunks of such paragraphs change again (TIKA-5103).
+
+   * UNPACK: an embedded file too large for what is left of maxUnpackBytes is no longer
+     written to temp in full before the file fails with UNPACK_LIMIT_REACHED, unless an
+     UnpackSelector is configured (TIKA-5075).
 
   INFERENCE (EXPERIMENTAL)
 
@@ -82,6 +163,13 @@ Release 4.3.0 - 12/4/2026
      ExternalParser names its input "input" plus the detected extension; ISArchiveParser
      reads files beside the study only with readSiblingFiles; RarParser no longer opens
      other volumes of a multi-volume archive (TIKA-5065).
+
+   * CVE-2026-149058: TesseractOCRParser passed files to tesseract without confirming
+     they were images, and tesseract reads an input it cannot identify as a list of image
+     files to open. Tesseract is now given only files with an image signature, each alone
+     in a temporary directory and named on standard input (operator setting
+     inputNameOnStdin, default true). A file that is not such an image fails the parse.
+     Reported by ashkite (TIKA-5065).
 
    * PJL print jobs that switch to PostScript are application/postscript, which has no
      parser; they were text/plain and their source was extracted as text (TIKA-5029).

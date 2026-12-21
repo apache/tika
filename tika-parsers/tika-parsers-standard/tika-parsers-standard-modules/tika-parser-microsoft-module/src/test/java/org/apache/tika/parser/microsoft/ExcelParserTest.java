@@ -18,7 +18,6 @@ package org.apache.tika.parser.microsoft;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -66,6 +65,7 @@ import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.PasswordProvider;
 import org.apache.tika.parser.microsoft.ooxml.OOXMLParser;
 import org.apache.tika.sax.BodyContentHandler;
+import org.apache.tika.sax.ToMarkdownContentHandler;
 
 //pins the JVM default locale, which is global: no other class may run alongside
 @Isolated
@@ -142,6 +142,23 @@ public class ExcelParserTest extends TikaTest {
             String content = handler.toString();
             assertContains("Numbers and their Squares\n\t\n\t\n\t\tNumber", content);
             assertContains("\tSquare\n\t\n\t\t1", content);
+        }
+    }
+
+    @Test
+    public void testXlsXlsxAndXlsbMarkSheetsAlikeInMarkdown() throws Exception {
+        for (String file : new String[] {"testEXCEL.xls", "testEXCEL.xlsx", "testEXCEL.xlsb"}) {
+            String xml = getXML(file).xml;
+            int sheets = xml.split("<div class=\"sheet\">", -1).length - 1;
+            assertTrue(sheets > 0, file);
+            ToMarkdownContentHandler handler = new ToMarkdownContentHandler();
+            try (TikaInputStream tis = getResourceAsStream("/test-documents/" + file)) {
+                AUTO_DETECT_PARSER.parse(tis, handler, new Metadata(), new ParseContext());
+            }
+            String md = handler.toString();
+            assertContains("<!-- sheet " + sheets + " -->", md);
+            assertNotContained("<!-- sheet " + (sheets + 1) + " -->", md);
+            assertNotContained("<!-- page", md);
         }
     }
 
@@ -777,14 +794,14 @@ public class ExcelParserTest extends TikaTest {
     @Test
     public void testXlsCorruptPictureKeepsText() throws Exception {
         // testEXCEL_corruptPicture.xls is testEXCEL_1img.xls with the length of the
-        // picture's blip record set to -65536. The broken picture must be recorded as an
-        // embedded stream exception on the container, not fail the whole parse.
+        // picture's blip record set to -65536. POI 6.0.1 recovers the picture; 6.0.0 threw.
         List<Metadata> metadataList = getRecursiveMetadata("testEXCEL_corruptPicture.xls");
         Metadata container = metadataList.get(0);
         assertNull(container.get(TikaCoreProperties.CONTAINER_EXCEPTION));
         assertContains("Sheet1", container.get(TikaCoreProperties.TIKA_CONTENT));
-        assertNotNull(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
-        assertEquals(1, metadataList.size());
+        assertNull(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM));
+        assertEquals(2, metadataList.size());
+        assertEquals("image/png", metadataList.get(1).get(HttpHeaders.CONTENT_TYPE));
     }
 
     @Test
@@ -831,7 +848,7 @@ public class ExcelParserTest extends TikaTest {
         assertTrue(imagesChecked >= 4, "expected at least four embedded images, got " + imagesChecked);
     }
 
-    // POI 6.0.0 throws from SimpleFraction for the second value once the format is cached
+    // POI 6.0.0 threw from SimpleFraction for the second value once the format was cached
     @Test
     public void testFractionOverflowKeepsSheet() throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
@@ -852,8 +869,7 @@ public class ExcelParserTest extends TikaTest {
             xml = getXML(tis, AUTO_DETECT_PARSER, new Metadata()).xml;
         }
         assertContains("1   1/4", xml);
-        // falls back to General; POI 6.0.1 shows this as "1/324"
-        assertContains("0.0030864198", xml);
+        assertContains("1/324", xml);
         assertContains("after", xml);
     }
 

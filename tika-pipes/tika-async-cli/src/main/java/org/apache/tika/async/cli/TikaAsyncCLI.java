@@ -164,6 +164,19 @@ public class TikaAsyncCLI {
         return pipesIteratorOpt.get();
     }
 
+    /**
+     * @return true if these args name a single regular file as input (not a directory or
+     * file list); false if they name anything else or do not parse
+     */
+    public static boolean isSingleFileInput(String[] args) {
+        try {
+            String input = parseCommandLine(args).getInputDir();
+            return !StringUtils.isBlank(input) && Files.isRegularFile(Paths.get(input));
+        } catch (TikaConfigException | ParseException | IOException e) {
+            return false;
+        }
+    }
+
     //not private for testing purposes
     static SimpleAsyncConfig parseCommandLine(String[] args) throws TikaConfigException, ParseException, IOException {
         if (args.length == 2 && ! args[0].startsWith("-")) {
