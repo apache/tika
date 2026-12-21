@@ -315,8 +315,8 @@
 
     <!-- dependency versions -->
     <!-- change threetenbp exclusion version -->
-    <google.cloud.version>2.79.0</google.cloud.version>
-    <aws2.version>2.59.16</aws2.version>
+    <google.cloud.version>2.82.0</google.cloud.version>
+    <aws2.version>2.61.3</aws2.version>
     <!-- WARNING: when you upgrade asm make sure that you update the
         OpCode in the initializer in org.apache.tika.parser.asm.XHTMLClassVisitor
         See TIKA-2992.
@@ -366,8 +366,7 @@
     <icu4j.version>75.1</icu4j.version>
     <imageio.version>1.4.0</imageio.version>
     <jackrabbit.version>2.22.5</jackrabbit.version>
-    <jackson.version>2.23.0</jackson.version>
-    <!-- TIKA-4880: 5.0.1 fails some catalogs 5.0.0 reads ("Did not find required parent table id"); fixed in 5.0.2 -->
+    <jackson.version>2.23.1</jackson.version>
     <jackcess.version>5.0.4</jackcess.version>
     <jackcess.encrypt.version>5.0.2</jackcess.encrypt.version>
     <jai.imageio.core.version>1.4.0</jai.imageio.core.version>
@@ -434,8 +433,8 @@
     <poi.version>5.5.1</poi.version>
     <protobuf.version>4.36.2</protobuf.version>
     <quartz.version>2.5.2</quartz.version>
-    <reactor.core.version>3.9.0</reactor.core.version>
-    <reactor.netty.version>1.4.0</reactor.netty.version>
+    <reactor.core.version>3.9.1</reactor.core.version>
+    <reactor.netty.version>1.4.1</reactor.netty.version>
     <rome.version>2.1.0</rome.version>
     <scm.version>2.2.1</scm.version>
     <slf4j.version>2.0.20</slf4j.version>
@@ -445,11 +444,11 @@
     <!-- NOTE: Spring 6 requires jdk17  -->
     <!-- remove from ossindex when bumping from 5.3.39 -->
     <spring.version>5.3.39</spring.version>
-    <sqlite.version>3.54.1.0</sqlite.version>
+    <sqlite.version>3.55.0.0</sqlite.version>
     <stax.ex.version>2.1.0</stax.ex.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- NOTE: sync tukaani version with commons-compress in tika-parent -->
-    <tukaani.version>1.12</tukaani.version>
+    <tukaani.version>1.13</tukaani.version>
     <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
     <!-- Apache UIMA v3.5.0 and later requires Java version 17 or later. -->
     <uimafit.version>3.4.0</uimafit.version>
@@ -645,7 +644,7 @@
       <dependency>
         <groupId>com.google.errorprone</groupId>
         <artifactId>error_prone_annotations</artifactId>
-        <version>2.53.0</version>
+        <version>2.54.0</version>
       </dependency>
       <dependency>
         <groupId>com.googlecode.json-simple</groupId>
@@ -788,7 +787,7 @@
       <dependency>
         <groupId>joda-time</groupId>
         <artifactId>joda-time</artifactId>
-        <version>2.15.1</version>
+        <version>2.15.2</version>
       </dependency>
       <dependency>
         <groupId>org.junit.jupiter</groupId>
@@ -1415,7 +1414,7 @@
           <dependency>
             <groupId>org.codehaus.mojo</groupId>
             <artifactId>extra-enforcer-rules</artifactId>
-            <version>1.13.0</version>
+            <version>1.14.0</version>
           </dependency>
         </dependencies>
       </plugin>
@@ -1675,3 +1674,4 @@
     <url>https://github.com/apache/tika</url>
   </scm>
 </project>
+
