@@ -2,6 +2,14 @@ Release 4.4.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * A TEXT inference binding that names no chunker now cuts each document's text with
+     markdown-chunker at its defaults (500-word chunks). Before, it sent the whole text
+     to the engine as one input, which most engines reject or cut short for a document
+     of any length. A binding that should still do that says "chunker": "none". Where
+     markdown-chunker is not on the classpath (no tika-inference), such a binding with a
+     custom task now fails at startup until it names a chunker or says "none"
+     (TIKA-5134).
+
    * markdown-chunker sizes chunks in words: maxChunkWords (500 unless set) and
      overlapWords, with maxChunkChars as a ceiling. Chinese, Japanese, Thai, Lao, Khmer and
      Burmese are counted by an estimate of letters to a word, so a chunk holds about as
