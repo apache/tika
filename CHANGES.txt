@@ -84,6 +84,10 @@ Release 4.4.0 - ???
      "PIPE" on basic-content-handler-factory always writes pipe tables, merged cells
      included (TIKA-5107).
 
+   * EpubParser now validates the mimetype entry against its supported EPUB media types
+     before updating Content-Type, preserving the detected media type when the entry is
+     malformed or declares an unrelated type (TIKA-5131).
+
    * Markdown output marks the start of each page, slide or sheet with an HTML comment
      ("<!-- page 3 -->", "<!-- slide 2 -->", "<!-- sheet 1 -->"). In XHTML, each .pptx
      slide is now wrapped in <div class="slide">, as .ppt slides are. An .xls sheet's
