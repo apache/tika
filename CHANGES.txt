@@ -113,14 +113,15 @@ Release 4.4.0 - ???
   SERVER, PIPES AND OPERATIONS
 
    * tika-server: /chunk returns the chunks the embed task would send to an engine, to the
-     caller instead: text chunks, PDF page renders, inline images, and audio and video
-     segments. A request names the payload size it wants (maxBytes) and gets whole chunks
-     up to that and a next pointer; the next request sends next with the file again or
-     with the key the server kept the upload under. No engine or inference binding is
-     needed; the chunker's size, the segment length and the render are request
-     parameters. Attachments are not chunked: unpack them with /unpack. Off unless
-     "chunk" is listed under server.endpoints. New server settings: chunkStoreMaxBytes,
-     chunkStoreTtlMillis, maxChunkResponseBytes, maxInFlightChunkBytes (TIKA-5132).
+     caller instead: chunks of Markdown the caller sends, a PDF's page renders, and audio
+     and video segments. The request says which the upload is (inputs); nothing is
+     extracted or guessed. A request names the payload size it wants (maxBytes) and gets
+     whole chunks up to that and a next pointer; the next request sends next with the file
+     again or with the key the server kept the upload under. No engine or inference
+     binding is needed; the chunker's size, the segment length and the render are request
+     parameters. Off unless "chunk" is listed under server.endpoints. New server settings:
+     chunkStoreMaxBytes, chunkStoreTtlMillis, maxChunkResponseBytes, maxInFlightChunkBytes
+     (TIKA-5132).
 
    * A string in the startup config may read a secret from a file with
      ${file:/absolute/path}, next to ${env:NAME}. A config that held that text as a

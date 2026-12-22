@@ -56,8 +56,6 @@ import org.slf4j.LoggerFactory;
 
 import org.apache.tika.config.loader.ChunkBindings;
 import org.apache.tika.exception.TikaConfigException;
-import org.apache.tika.extractor.DocumentSelector;
-import org.apache.tika.extractor.InlineOnlyDocumentSelector;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.filter.IncludeFieldMetadataFilter;
@@ -75,9 +73,10 @@ import org.apache.tika.server.core.TikaServerConfig;
 
 /**
  * The chunks Tika would send to an embedding engine, handed to the caller instead, a window
- * at a time: text pieces, rendered pages, inline images, and audio and video segments. The
+ * at a time: pieces of markdown, a PDF's rendered pages, and audio and video segments. The
  * same task that fills an engine's requests builds them; nothing here needs an engine or an
- * {@code "inference"} binding.
+ * {@code "inference"} binding. The request says which the upload is ({@code inputs}); it is
+ * not guessed.
  * <p>
  * A request names the largest payload it wants ({@code maxBytes}); the response holds whole
  * chunks of one input up to that, at least one, and {@code next} when there are more. The
@@ -85,8 +84,9 @@ import org.apache.tika.server.core.TikaServerConfig;
  * returned for it. What to chunk and how ({@code inputs}, the chunker's words, the segment
  * length, the render) is set on the first request and rides in {@code next}.
  * <p>
- * Only the document and its inline images are chunked; a container's attachments are not
- * parsed. Unpack them with {@code /unpack} and send each here.
+ * No document is parsed for its text: markdown is chunked as it was sent, so a caller
+ * extracts first ({@code /rmeta}, {@code /unpack}) and sends {@code tk:content}. Nothing
+ * embedded is read either: unpack a container with {@code /unpack} and send each part.
  */
 @jakarta.ws.rs.Path("/chunk")
 public class ChunkResource {
@@ -94,7 +94,7 @@ public class ChunkResource {
     private static final Logger LOG = LoggerFactory.getLogger(ChunkResource.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     static final long DEFAULT_MAX_BYTES = 1024L * 1024L;
-    private static final List<String> ALL_INPUTS = List.of("text", "pages", "images", "audio", "video");
+    private static final List<String> ALL_INPUTS = List.of("text", "pages", "audio", "video");
     private static final Set<String> SETTINGS = Set.of("inputs", "maxChunkWords", "overlapWords",
             "segmentSeconds", "segmentOverlap", "dpi", "imageFormat", "imageType");
     private static final Set<String> PARAMETERS = Set.of("maxBytes", "next", "key", "keep",
@@ -105,10 +105,10 @@ public class ChunkResource {
     private static final int DEFAULT_CHUNK_WORDS = 500;
     private static final int MAX_SEGMENT_SECONDS = 300;
     private static final int MAX_DPI = 1200;
+    private static final MediaType PDF = MediaType.application("pdf");
     private static final Set<String> RETURNED = Set.of(
             TikaCoreProperties.TIKA_META_EXCEPTION_WARNING.getName(),
             TikaCoreProperties.CONTAINER_EXCEPTION.getName(),
-            TikaCoreProperties.WRITE_LIMIT_REACHED.getName(),
             org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE.getName());
     // a window and a probe for each input, at most
     private static final int MAX_PARSES = 2 * ALL_INPUTS.size();
@@ -148,9 +148,16 @@ public class ChunkResource {
     @Consumes("multipart/form-data")
     @Produces("application/json")
     @jakarta.ws.rs.Path("form")
-    public Response form(Attachment att, @Context UriInfo info) throws IOException {
-        if (att == null) {
-            throw bad("the form needs a file part");
+    public Response form(List<Attachment> attachments, @Context UriInfo info) throws IOException {
+        // one part and no other: a part ignored today could not be given a meaning later
+        if (attachments == null || attachments.size() != 1) {
+            throw bad("/chunk/form takes one part, named file; settings are query parameters");
+        }
+        Attachment att = attachments.get(0);
+        String name = att.getContentDisposition() == null ? null
+                : att.getContentDisposition().getParameter("name");
+        if (!"file".equals(name)) {
+            throw bad("/chunk/form takes one part, named file, not '" + name + "'");
         }
         String fileName = att.getContentDisposition() == null ? null
                 : att.getContentDisposition().getParameter("filename");
@@ -221,6 +228,10 @@ public class ChunkResource {
             throw bad("next belongs to a file of " + cursor.length
                     + " bytes; this one has " + upload.size());
         }
+        if ("text".equals(cursor.inputs.get(0)) && upload.size() > ChunkBindings.MAX_TEXT_BYTES) {
+            throw bad("inputs=text takes at most " + ChunkBindings.MAX_TEXT_BYTES + " bytes; this is "
+                    + upload.size());
+        }
         Held held = null;
         List<String> warnings = new ArrayList<>();
         try {
@@ -255,9 +266,7 @@ public class ChunkResource {
                     // for the request that asks for this input to report
                     break;
                 }
-                // only the text of a broken document survives its parse
-                if (probe.result().candidates() > 0
-                        && !(probe.broken() && !"text".equals(cursor.inputs.get(0)))) {
+                if (probe.result().candidates() > 0 && !probe.broken()) {
                     break;
                 }
                 // dropped here, so what it said goes with this response
@@ -315,16 +324,22 @@ public class ChunkResource {
                     broken = true;
                     warnings.add("parse exception: " + scrub(stack, upload));
                 }
-                if (i == 0 && "true".equals(document.get(TikaCoreProperties.WRITE_LIMIT_REACHED))) {
-                    warnings.add("write limit reached: the text is cut short");
-                }
                 for (String w : document.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING)) {
                     warnings.add(scrub(w, upload));
                 }
             }
-            if (!result.metadataList().isEmpty()) {
-                cursor.prune(MediaType.parse(result.metadataList().get(0)
-                        .get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE)));
+            if (!broken && result.candidates() == 0 && !result.metadataList().isEmpty()) {
+                // nothing came of it: say so when it is not the kind of file that was announced
+                MediaType type = MediaType.parse(result.metadataList().get(0)
+                        .get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE));
+                String input = cursor.inputs.get(0);
+                if ("pages".equals(input) && (type == null || !PDF.equals(type.getBaseType()))) {
+                    throw bad("inputs=pages takes a PDF; this is " + type);
+                }
+                if (("audio".equals(input) || "video".equals(input))
+                        && (type == null || InputKind.of(type) != InputKind.MEDIA)) {
+                    throw bad("inputs=" + input + " takes an audio or video file; this is " + type);
+                }
             }
             handled = true;
             return new Parsed(result, warnings, broken);
@@ -477,17 +492,12 @@ public class ChunkResource {
                     window.setRender(render);
                 }
             }
-            case "images" -> window.setInput(InputKind.IMAGES);
             default -> {
                 window.setInput(InputKind.MEDIA);
                 window.setModality("audio".equals(input) ? Modality.AUDIO : Modality.VISUAL);
             }
         }
         context.set(ChunkWindow.class, window);
-        // attachments are the caller's to unpack and send
-        context.set(DocumentSelector.class, new InlineOnlyDocumentSelector());
-        // the text the TEXT stage chunks is the content this server's /rmeta returns
-        tikaResource.setupContentHandlerFactoryIfNeeded(context, null);
         // after the TEXT stage: only what the response reads comes back from the worker
         context.set(MetadataFilter.class, new IncludeFieldMetadataFilter(RETURNED));
         return context;
@@ -571,17 +581,18 @@ public class ChunkResource {
             Cursor c = new Cursor();
             String inputs = params.getFirst("inputs");
             if (inputs == null) {
-                c.inputs.addAll(ALL_INPUTS);
-            } else {
-                for (String input : inputs.split(",", -1)) {
-                    String name = input.trim().toLowerCase(Locale.ROOT);
-                    if (!ALL_INPUTS.contains(name)) {
-                        throw bad("inputs may hold " + ALL_INPUTS + ", not '"
-                                + input.trim() + "'");
-                    }
-                    if (!c.inputs.contains(name)) {
-                        c.inputs.add(name);
-                    }
+                // said, not guessed from the upload
+                throw bad("inputs is needed: text (markdown), pages (a PDF), or audio and/or "
+                        + "video (a media file)");
+            }
+            for (String input : inputs.split(",", -1)) {
+                String name = input.trim().toLowerCase(Locale.ROOT);
+                if (!ALL_INPUTS.contains(name)) {
+                    throw bad("inputs may hold " + ALL_INPUTS + ", not '"
+                            + input.trim() + "'");
+                }
+                if (!c.inputs.contains(name)) {
+                    c.inputs.add(name);
                 }
             }
             c.maxChunkWords = (int) number(params, "maxChunkWords", -1, 1, MAX_WORDS);
@@ -616,6 +627,25 @@ public class ChunkResource {
          * refuses the rest (a segment against the configured overlap).
          */
         private String problem() {
+            if (inputs.isEmpty()) {
+                return "inputs is empty";
+            }
+            boolean text = inputs.contains("text");
+            boolean pages = inputs.contains("pages");
+            if ((text || pages) && inputs.size() > 1) {
+                return "inputs=" + (text ? "text" : "pages") + " stands alone: each is another "
+                        + "kind of upload";
+            }
+            // a setting says how one input is made; beside another it would be ignored
+            if (!text && (maxChunkWords >= 0 || overlapWords >= 0)) {
+                return "maxChunkWords and overlapWords go with inputs=text";
+            }
+            if (!pages && (dpi >= 0 || imageFormat != null || imageType != null)) {
+                return "dpi, imageFormat and imageType go with inputs=pages";
+            }
+            if ((text || pages) && (segmentSeconds >= 0 || segmentOverlap >= 0)) {
+                return "segmentSeconds and segmentOverlap go with inputs=audio or video";
+            }
             int words = maxChunkWords < 0 ? DEFAULT_CHUNK_WORDS : maxChunkWords;
             if (overlapWords >= 0 && overlapWords * 2L > words) {
                 return "overlapWords may be at most half of maxChunkWords (" + words + "), not "
@@ -626,23 +656,6 @@ public class ChunkResource {
                         + "), not " + segmentOverlap;
             }
             return null;
-        }
-
-        /** Drops the inputs a document of this type cannot yield; the current one stays. */
-        void prune(MediaType type) {
-            if (type == null || inputs.isEmpty()) {
-                return;
-            }
-            boolean media = InputKind.of(type) == InputKind.MEDIA;
-            // pages come from a parser that renders; these have none. A type is not proof
-            // that one does (a PDF may be relabelled by its parser), so the rest are asked
-            boolean flat = media || "image".equals(type.getType()) || "text".equals(type.getType());
-            String current = inputs.get(0);
-            inputs.removeIf(input -> !input.equals(current) && switch (input) {
-                case "audio", "video" -> !media;
-                case "pages" -> flat;
-                default -> false;
-            });
         }
 
         /** Moves to chunk {@code next} of the current input, or to the next input after its last. */

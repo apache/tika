@@ -44,7 +44,6 @@ import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
-import org.apache.tika.inference.locator.EmbeddedLocator;
 import org.apache.tika.inference.locator.Locators;
 import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.inference.locator.TemporalLocator;
@@ -666,12 +665,6 @@ public class EmbedTask implements InferenceTask {
                 int index = capture.claim();
                 long bytes = owned.chunk().getText().getBytes(StandardCharsets.UTF_8).length;
                 if (capture.admit(index, bytes)) {
-                    // the embed run writes a part's chunks on the part; here its name goes with them
-                    String idPath = owned.owner().get(TikaCoreProperties.EMBEDDED_ID_PATH);
-                    if (idPath != null) {
-                        owned.chunk().getLocators().addEmbedded(new EmbeddedLocator(idPath,
-                                owned.owner().get(TikaCoreProperties.RESOURCE_NAME_KEY)));
-                    }
                     capture.put(index, ChunkSerializer.toJson(owned.chunk()));
                 } else if (capture.isFull()) {
                     return null;

@@ -487,10 +487,34 @@ xref:migration-to-4x/migrating-tika-server-4x.adoc#_detect_stream_is_now_detect[
 === Chunks for your own embedding (`/chunk`)
 
 `/chunk` returns the pieces Tika would send to an embedding engine, and sends them to you
-instead: text chunks, rendered PDF pages, a document's inline images, and audio and video
-segments cut by `ffmpeg`. It is the same code that fills an engine's requests under
+instead: chunks of Markdown, a PDF's rendered pages, and audio and video segments cut by
+`ffmpeg`. It is the same code that fills an engine's requests under
 xref:configuration/inference.adoc[`inference`], but it needs no engine and no `inference`
 binding. How to chunk for the service you embed with is yours to choose, per request.
+
+It does not extract. You say what the upload is with `inputs`, and it is taken as that:
+
+[cols="1,2,3"]
+|===
+|`inputs` |The upload |You get
+
+|`text`
+|Markdown, in UTF-8
+|Text chunks. The Markdown is chunked as you sent it: nothing is parsed, detected or escaped.
+
+|`pages`
+|A PDF
+|A render of each page.
+
+|`audio`, `video`, or both
+|An audio or video file
+|Segments of its sound, its picture, or one then the other.
+|===
+
+To chunk a document's text, extract it first: send the `tk:content` that `/rmeta` or
+`/unpack` gave you for it, from the same version of Tika, and the chunks are the ones
+`inference` would have sent, page locators included. Markdown from anywhere else is chunked
+the same way. Plain text is not a separate case yet: it is read as Markdown.
 
 `/chunk` is off unless you list it: it renders pages and runs `ffmpeg` on what callers send,
 keeps their uploads between requests, and takes its settings from the request without
@@ -515,6 +539,12 @@ curl 'http://localhost:9998/chunk?maxBytes=1048576&key=3f6c...&next=eyJ2Ijox...'
 # ... or by sending the file again; then say keep=false on the first request, so that the
 # server does not hold an upload nobody will ask for by key
 curl -T talk.mp4 'http://localhost:9998/chunk?maxBytes=1048576&next=eyJ2Ijox...'
+
+# a document's text: extract it, then chunk the Markdown
+curl -T report.pdf http://localhost:9998/rmeta | jq -r '.[0]["tk:content"]' > report.md
+curl -T report.md 'http://localhost:9998/chunk?inputs=text&maxChunkWords=300'
+# and its pages
+curl -T report.pdf 'http://localhost:9998/chunk?inputs=pages&dpi=150'
 ----
 
 Repeat until a response has no `next`. A complete client:
@@ -531,9 +561,9 @@ def call(method, params, data=None):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
 
-def chunks(path, max_bytes=1048576, **settings):
+def chunks(path, inputs, max_bytes=1048576, **settings):
     data = open(path, "rb").read()
-    params, key, nxt = dict(maxBytes=max_bytes, **settings), None, None
+    params, key, nxt = dict(inputs=inputs, maxBytes=max_bytes, **settings), None, None
     while True:
         if key:
             status, page = call("GET", dict(maxBytes=max_bytes, key=key, next=nxt))
@@ -566,28 +596,27 @@ A single chunk larger than this is returned alone. May differ from one request t
 most `maxChunkResponseBytes`, which is also the default where that is lower.
 
 |`inputs`
-|everything the file has
-|Comma-separated, in the order you want them: `text`, `pages`, `images`, `audio`, `video`.
-The default order is that one. `pages` are a PDF's page renders; `images` are the file itself
-if it is an image, and a document's inline images. A PDF gives both its text and its pages,
-and a video both its sound and its picture, unless you say which.
+|none: it must be given
+|What the upload is: `text`, `pages`, or `audio` and `video`, either or both, comma-separated
+in the order you want them. `text` and `pages` each stand alone. An upload that is not what
+`inputs` says is a `400`: Markdown that is not UTF-8, a file with no pages that is not a PDF,
+a file `ffmpeg` has nothing to cut from that is not audio or video.
 
 |`maxChunkWords`, `overlapWords`
 |`500`, an eighth of that
-|The xref:configuration/inference.adoc#markdown-chunker[Markdown chunker]'s size and overlap.
-The overlap may be at most half the size.
+|With `text`. The xref:configuration/inference.adoc#markdown-chunker[Markdown chunker]'s size
+and overlap. The overlap may be at most half the size. Markdown may be at most 20 MB.
 
 |`segmentSeconds`, `segmentOverlap`
 |the server's `media` block (`25`, `5`)
-|The audio and video grid, in seconds; see xref:configuration/inference.adoc#media[Media]. At
+|With `audio` or `video`. The audio and video grid, in seconds; see xref:configuration/inference.adoc#media[Media]. At
 most 300 seconds, and the overlap less than the segment. At most 480 segments of one file are
 cut (`media.maxSegments`); a longer file gets a warning on the first response saying where
-it was left. A length the server's configured overlap does not fit under is a `400` on the
-first request, whatever the file holds.
+it was left. A length the server's configured overlap does not fit under is a `400`.
 
 |`dpi`, `imageFormat`, `imageType`
 |the server's `pages.render` (`300`, `png`, `gray`)
-|How a page is rendered: `png`, `jpeg` or `tiff`; `gray` or `rgb`. A request may ask for
+|With `pages`. How a page is rendered: `png`, `jpeg` or `tiff`; `gray` or `rgb`. A request may ask for
 less than the server's render limits; more is brought down to them without an error.
 
 |`next`
@@ -607,10 +636,11 @@ file each time: otherwise the first upload stays until it expires. `true` with a
 `next` keeps another copy under another key each time.
 |===
 
-`maxChunkWords` runs from 1 to 100000 and `dpi` from 1 to 1200.
+`maxChunkWords` runs from 1 to 100000 and `dpi` from 1 to 1200. A setting beside an input it
+does not go with is a `400`: it would have been ignored.
 
-`POST /chunk/form` takes the file as a multipart part instead, with the same query parameters;
-any other part, a `config` part included, is ignored. A `Content-Disposition` filename is a
+`POST /chunk/form` takes the file as a multipart part named `file` instead, with the same
+query parameters. It takes that one part: any other, a `config` part included, is a `400`. A `Content-Disposition` filename is a
 hint for type detection and nothing else: it is not echoed back.
 
 ==== What comes back
@@ -626,21 +656,20 @@ locators, without a `vector`, and with `index` and, where the chunk is a file, t
 |The chunk's number within its input, from 0. The same on every request, whatever the window.
 
 |`producer`
-|The input it belongs to: `text`, `pages`, `images`, `audio` or `video`. (In `tk:chunks` this
-is the binding's id.)
+|The input it belongs to: `text`, `pages`, `audio` or `video`. (In `tk:chunks` this is the
+binding's id.)
 
 |`modality`
-|`text`, `visual` (pages, images and video) or `audio`.
+|`text`, `visual` (pages and video) or `audio`.
 
 |`text`
 |Text chunks only.
 
 |`locators`
-|`text`: `start_offset` and `end_offset` into the document's content as this server's `/rmeta`
-returns it (Markdown, page markers included, in UTF-16 units), not into your file.
-`paginated`: the page, on a page render and on a text chunk of a paged document.
-`temporal`: `start_ms` and `end_ms` of a segment. `embedded`: the name and id path of the
-inline part a chunk came from. An image sent on its own has none.
+|`text`: `start_offset` and `end_offset` into the Markdown you sent, in UTF-16 units; a span
+takes in a page marker that the chunk's text does not repeat.
+`paginated`: the page, on a page render and on a text chunk of Markdown that has Tika's page
+markers (`<!-- page 3 -->`). `temporal`: `start_ms` and `end_ms` of a segment.
 
 |`correlator`
 |Audio and video only: the segment's time range, the same for the sound and the picture of
@@ -652,29 +681,29 @@ one stretch of time.
 
 `warnings`, when present, is a list of what was skipped or went wrong: a segment that could
 not be cut, `ffmpeg` missing (`audio: ffmpeg/ffprobe not on the PATH`), a file longer than 480
-segments, an image, page or segment larger than 20 MB, text cut short at the server's write
-limit, and a document that failed to parse (`parse exception: ...`). Read it: a document that
+segments, a page or segment larger than 20 MB, and a document that failed to parse
+(`parse exception: ...`). Read it: a document that
 failed, and a media file on a server without `ffmpeg`, still answer `200`. Exceptions are
 reported as the server's
 xref:advanced/setting-limits.adoc#_exception_reporting[`exception-reporting`] has them: with a stack trace by default,
 without one or without the message where the operator has said so.
 
-`index` counts every candidate, so one that was skipped (a segment that would not cut, an
-image over the limit) leaves a gap in the numbers.
+`index` counts every candidate, so one that was skipped (a segment that would not cut, a
+page over the limit) leaves a gap in the numbers.
 
 [cols="1,3"]
 |===
 |Status |When
 
 |`200`
-|Chunks, or none if the document has none of what was asked for. A zip or other container has
-no chunks of its own; see below. A document that did not parse (corrupt, encrypted) is also a
-`200`, as from `/rmeta`: the exception is in `warnings`, and the chunks are whatever text was
-read before it failed, often none.
+|Chunks, or none if the upload has none: empty Markdown, a video without sound asked for its
+`audio`. A PDF or media file that did not parse (corrupt, encrypted) is also a `200`, as from
+`/rmeta`: the exception is in `warnings`.
 
 |`400`
-|A parameter out of range or unknown, settings that do not go together, a `next` that is not
-a pointer or that belongs to a file of another length. The body says which. A `next` is not
+|No `inputs`, a parameter out of range or unknown, settings that do not go together, an upload
+that is not what `inputs` says, a `next` that is not a pointer or that belongs to a file of
+another length. The body says which. A `next` is not
 tied to the server that issued it: any server with the same configuration takes it.
 
 |`404`
@@ -708,12 +737,12 @@ known to one server only, so behind a load balancer without session affinity, se
 
 ==== What a window costs
 
-Each request parses the file again and does only the work of its window: `ffmpeg` cuts the
-segments returned and, now and then, one that turns out not to fit; a pages window renders
-only the returned pages and the one after them, and reads no text and runs no OCR. A text or
-images window is a full parse each time, OCR included where the server is configured for it.
-Where one input ends, the server looks, at the cost of a parse without rendering or cutting,
-for the next input that has anything, so that `next` does not lead to an empty response
+Each request does only the work of its window. A `text` window chunks the Markdown again,
+which costs little: there is no parse and no OCR. A `pages` window parses the PDF again and
+renders only the returned pages and the one after them; it reads no text and runs no OCR.
+An `audio` or `video` window has `ffmpeg` cut the segments returned and, now and then, one
+that turns out not to fit. Between `audio` and `video` the server looks, without cutting,
+for whether the second has anything, so that `next` does not lead to an empty response
 unless every chunk left turns out to be one that cannot be made.
 
 Chunks are numbered the same way every time, so the windows of a file, end to end, are the
@@ -722,39 +751,40 @@ segment are another matter: audio comes out different on every cut, and video di
 the number of encoder threads a cut was given, which varies with `maxBytes`. Use `index` or
 the locators to name a chunk, not a hash of its bytes.
 
-==== Containers and `/unpack`
+==== Documents, containers and `/unpack`
 
-`/chunk` reads the document you send and its inline images. It does not read attachments, and
-a container's content, as `/chunk` sees it, does not list them: a zip returns no chunks. To
-chunk what a container holds:
+`/chunk` opens nothing: not a document for its text, not a container for its parts, not a
+document for its pictures. With Tika doing the extraction, the whole of it is:
 
-. `PUT` it to `/unpack/all`. The package holds every part under `unpacked/`, at any depth, and
-`rmeta.json` with one entry per part.
-. Skip part `0`, the container itself, and the parts whose entry has
-`tk:embedded-resource-type` `INLINE`: `/chunk` returns those with the document they belong
-to. A part's file is named for its entry's `tk:embedded-id`.
-. Send each remaining part to `/chunk`. Locators and correlators in what comes back are
-relative to the part you sent.
+. `PUT` the file to `/unpack/all`. The package holds every part under `unpacked/`, at any
+depth, named for its `tk:embedded-id`, and `rmeta.json` with one entry per part, the file
+itself first.
+. For each entry, send its `tk:content` to `/chunk?inputs=text`.
+. Send each part that is a PDF to `/chunk?inputs=pages`, and each that is audio or video to
+`/chunk?inputs=audio,video`. The file you started with is one of them when it is one of
+these.
+. Pictures are already files in the package. `/chunk` has nothing to add to them.
+
+Locators and correlators in what comes back are relative to what you sent.
 
 ==== Against `inference`
 
 With the same settings, `/chunk` returns the chunks a binding's embed run sends, through
-`/rmeta`, `/unpack` or `/pipes`. Where the two differ:
+`/rmeta`, `/unpack` or `/pipes`: the same text from the same Markdown, the same pages, the
+same time ranges. Where the two differ:
 
-* Text: a text binding may say `"chunker": "none"` to send a whole document as one chunk;
-`/chunk` always runs the Markdown chunker.
-* A PDF's text is always available to `/chunk`. Under `inference` a PDF whose pages are sent
-is not also sent as text unless `pages.inference` lists both.
-* `inference` runs over a container's attachments; `/chunk` does not.
-* A text over the 20 MB a binding takes by default gets no text chunks from either; nor does
-an image, page or segment over it. `/chunk` has no setting to raise that.
-* Images are a document's inline images where its parser extracts them: a PDF's are not
-extracted unless the server's `pdf-parser` is configured to. Small images and non-raster ones
-(SVG, EMF, WMF, ICO) are left out, as a binding leaves them out by default.
-* "The same settings" includes the server's: text from OCR depends on the server's own render
-and OCR configuration, not on the request's `dpi`.
-* Order: `inference` sends pages, images and media before text; `/chunk` returns the inputs
-in the order asked for.
+* `inference` extracts and chunks in one parse; `/chunk` chunks what you extracted, so the
+text is the same only for Markdown from the same version of Tika and the same server
+configuration (OCR included).
+* A text binding may say `"chunker": "none"` to send a whole document as one chunk; `/chunk`
+always runs the Markdown chunker.
+* `inference` runs over a container's attachments and sends a document's images to an image
+binding; `/chunk` does neither.
+* Markdown over the 20 MB a binding takes by default is a `400`; a page or segment over it is
+skipped with a warning. `/chunk` has no setting to raise that.
+* The time range of an audio or video segment is the same, its bytes are not: see
+<<_what_a_window_costs,above>>.
+* Tika renders PDFs only: there are no pages for an office document or a multi-page TIFF.
 
 === Other endpoints
 

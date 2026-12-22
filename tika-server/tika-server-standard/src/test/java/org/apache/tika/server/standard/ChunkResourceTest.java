@@ -40,8 +40,6 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import javax.imageio.ImageIO;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -234,46 +232,63 @@ public class ChunkResourceTest extends CXFTestBase {
         assertEquals(pages, walk("inputs=pages&dpi=20&maxBytes=100000000", pdf, false));
     }
 
+    /**
+     * No document is parsed for its text: the caller extracts, and sends the markdown, which is
+     * chunked as it was sent. From this server's own tk:content that is a chunk per page, with
+     * the page said, and every chunk is a span of what was sent.
+     */
     @Test
-    public void testDefaultInputsOfAPdfAreItsTextThenItsPages() throws Exception {
-        List<JsonNode> chunks = walk("dpi=20&maxBytes=100000000", pdf(2), false);
-        List<String> producers = new ArrayList<>();
-        chunks.forEach(c -> producers.add(c.get("producer").asText()));
-        assertEquals(List.of("text", "text", "pages", "pages"), producers, "a text chunk per page, then the renders");
+    public void testMarkdownIsChunkedAsSent() throws Exception {
+        Response rmeta = WebClient.create(endPoint + "/rmeta").accept("application/json").put(pdf(3));
+        String markdown = MAPPER.readTree(((InputStream) rmeta.getEntity()).readAllBytes())
+                .get(0).get("tk:content").asText();
+        assertTrue(markdown.contains("<!-- page 2 -->"), markdown);
+
+        List<JsonNode> chunks = walk("inputs=text&maxBytes=1", markdown.getBytes(UTF_8), true);
+        assertEquals(3, chunks.size());
+        for (int i = 0; i < 3; i++) {
+            JsonNode chunk = chunks.get(i);
+            assertEquals(i + 1, chunk.get("locators").get("paginated").get(0).get("page").asInt());
+            JsonNode span = chunk.get("locators").get("text").get(0);
+            // the span takes in the page's marker; the chunk's text does not repeat it
+            assertTrue(markdown.substring(span.get("start_offset").asInt(), span.get("end_offset").asInt())
+                    .contains(chunk.get("text").asText().strip()), chunk.toString());
+            assertTrue(chunk.get("text").asText().contains("page " + (i + 1) + " of the chunked"));
+        }
+
+        String marked = "# One & only\n\nA *starred* line with <b>a tag</b> and a \\ backslash.\n";
+        String text = put("inputs=text", marked.getBytes(UTF_8)).get("chunks").get(0).get("text").asText();
+        assertEquals(marked.strip(), text.strip(), "not escaped, not rewritten");
     }
 
+    /** The request says what the upload is; an upload that is something else is refused, not guessed at. */
     @Test
-    public void testInlineImagesButNotAttachments() throws Exception {
-        List<JsonNode> images = walk("inputs=images&maxBytes=1", resource("2pic.docx"), true);
-        assertEquals(2, images.size());
-        for (JsonNode chunk : images) {
-            assertTrue(chunk.get("mime_type").asText().startsWith("image/"));
-            assertNotNull(chunk.get("locators").get("embedded"));
-            assertNotNull(ImageIO.read(new ByteArrayInputStream(chunk.get("bytes").binaryValue())));
+    public void testUploadIsWhatInputsSays() throws Exception {
+        byte[] markdown = text(3, 20);
+        for (String[] wrong : new String[][]{{"", "inputs"}, {"maxBytes=1000", "inputs"},
+            {"inputs=pages", "PDF"}, {"inputs=audio", "audio or video"},
+            {"inputs=audio,video", "audio or video"}}) {
+            Response response = WebClient.create(endPoint + CHUNK + "?" + wrong[0]).put(markdown);
+            String message = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(400, response.getStatus(), wrong[0] + " " + message);
+            assertTrue(message.contains(wrong[1]), message);
         }
-
-        ByteArrayOutputStream zip = new ByteArrayOutputStream();
-        try (ZipOutputStream out = new ZipOutputStream(zip)) {
-            out.putNextEntry(new ZipEntry("note.txt"));
-            out.write("the attachment says xyzzy".getBytes(UTF_8));
-            out.closeEntry();
-            out.putNextEntry(new ZipEntry("pictures.docx"));
-            out.write(resource("2pic.docx"));
-            out.closeEntry();
+        for (byte[] notMarkdown : new byte[][]{pdf(1), resource("2pic.docx"), {(byte) 0xC3, (byte) 0x28}}) {
+            Response response = WebClient.create(endPoint + CHUNK + "?inputs=text").put(notMarkdown);
+            String message = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(400, response.getStatus(), message);
+            assertTrue(message.contains("UTF-8"), message);
         }
-        // /rmeta reads the attachments, so this would find them if /chunk did
-        Response rmeta = WebClient.create(endPoint + "/rmeta").accept("application/json").put(zip.toByteArray());
-        assertTrue(new String(((InputStream) rmeta.getEntity()).readAllBytes(), UTF_8).contains("xyzzy"));
-        List<JsonNode> chunks = walk("maxBytes=100000000", zip.toByteArray(), false);
-        for (JsonNode chunk : chunks) {
-            assertEquals("text", chunk.get("producer").asText(), "an attachment's image: " + chunk);
-            assertFalse(chunk.get("text").asText().contains("xyzzy"), "an attachment's text");
-        }
+        Response docx = WebClient.create(endPoint + CHUNK + "?inputs=pages").put(resource("2pic.docx"));
+        assertEquals(400, docx.getStatus());
+        ((InputStream) docx.getEntity()).readAllBytes();
+        // and nothing inside a document is opened: a PDF is its pages, whatever it carries
+        assertEquals(0, put("inputs=text", new byte[0]).get("chunks").size());
     }
 
     /**
      * A document that does not parse is answered as /rmeta answers it: 200, with the exception
-     * said and whatever was salvaged, and nothing more to fetch when nothing was.
+     * said, and nothing more to fetch.
      */
     @Test
     public void testDocumentThatDoesNotParseSaysSoIn200() throws Exception {
@@ -281,7 +296,7 @@ public class ChunkResourceTest extends CXFTestBase {
         Response rmeta = WebClient.create(endPoint + "/rmeta").accept("application/json").put(encrypted);
         assertEquals(200, rmeta.getStatus());
         ((InputStream) rmeta.getEntity()).readAllBytes();
-        for (String query : new String[]{"maxBytes=1000", "inputs=pages", "inputs=pages,audio,text"}) {
+        for (String query : new String[]{"inputs=pages", "inputs=pages&maxBytes=1000"}) {
             JsonNode page = put(query, encrypted);
             assertTrue(page.get("chunks").isEmpty(), query);
             assertFalse(page.has("next"), query + ": a pointer into a document that gave nothing");
@@ -309,10 +324,6 @@ public class ChunkResourceTest extends CXFTestBase {
             assertTrue(body.contains("overlap"), body);
             assertFalse(body.contains("\tat "), "a stack trace: " + body);
         }
-        // on the first request, whatever the file turns out to hold: not at the input it bites on
-        Response early = WebClient.create(endPoint + CHUNK + "?segmentSeconds=3").put(text(2, 5));
-        assertEquals(400, early.getStatus());
-        ((InputStream) early.getEntity()).readAllBytes();
         assertEquals(1, put("inputs=text", text(2, 5)).get("chunks").size());
         assertTrue(forks().containsAll(before), "a worker was restarted");
     }
@@ -364,9 +375,6 @@ public class ChunkResourceTest extends CXFTestBase {
         }
         assertEquals(seen, resent);
 
-        // nothing but audio and video in a clip's default inputs, and no error from the rest
-        JsonNode all = put("maxBytes=100000000", body);
-        assertEquals("audio", all.get("chunks").get(0).get("producer").asText(), all.toString().substring(0, 300));
     }
 
     /** No request may set the window itself: it would redirect a parse's output. */
@@ -412,22 +420,37 @@ public class ChunkResourceTest extends CXFTestBase {
         assertFalse(unkept.has("key"));
     }
 
-    /** The form endpoint is the PUT with the file in a part. */
+    /** The form endpoint is the PUT with the file in a part, and takes no other part. */
     @Test
     public void testForm() throws Exception {
         byte[] body = text(5, 40);
-        Attachment file = new Attachment("file", new ByteArrayInputStream(body),
-                new ContentDisposition("form-data; name=\"file\"; filename=\"a.txt\""));
         JsonNode form = read(WebClient.create(endPoint + CHUNK + "/form?inputs=text&keep=false")
-                .type("multipart/form-data").post(new MultipartBody(List.of(file))));
+                .type("multipart/form-data").post(new MultipartBody(List.of(file(body)))));
         assertEquals(put("inputs=text&keep=false", body).get("chunks"), form.get("chunks"));
+
+        Attachment config = new Attachment("config", "application/json",
+                new ByteArrayInputStream("{}".getBytes(UTF_8)));
+        Attachment other = new Attachment("upload", new ByteArrayInputStream(body),
+                new ContentDisposition("form-data; name=\"upload\"; filename=\"a.txt\""));
+        for (List<Attachment> parts : List.of(List.of(file(body), config), List.of(other))) {
+            Response refused = WebClient.create(endPoint + CHUNK + "/form?inputs=text&keep=false")
+                    .type("multipart/form-data").post(new MultipartBody(parts));
+            String message = new String(((InputStream) refused.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(400, refused.getStatus(), message);
+            assertTrue(message.contains("named file"), message);
+        }
+    }
+
+    private static Attachment file(byte[] body) {
+        return new Attachment("file", new ByteArrayInputStream(body),
+                new ContentDisposition("form-data; name=\"file\"; filename=\"a.txt\""));
     }
 
     /** The caller's file name is a detection hint; it is not written into what goes back. */
     @Test
     public void testFileNameIsNotEchoed() throws Exception {
         for (String name : new String[]{"$0", "a$1.pdf", "odd\\"}) {
-            Response response = WebClient.create(endPoint + CHUNK + "?inputs=text")
+            Response response = WebClient.create(endPoint + CHUNK + "?inputs=pages")
                     .header("Content-Disposition", "attachment; filename=\"" + name + "\"")
                     .put(resource("testPassword4Spaces.pdf"));
             String body = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
@@ -443,14 +466,16 @@ public class ChunkResourceTest extends CXFTestBase {
         long uploaded = chunkFiles(uploads);
         long emitted = chunkFiles(sharedUnpackDir());
         byte[] body = text(5, 200);
-        WebClient.create(endPoint + CHUNK + "?maxBytes=0").put(body).close();
-        WebClient.create(endPoint + CHUNK + "?overlapWords=500").put(body).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=text&maxBytes=0").put(body).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=text&overlapWords=500").put(body).close();
         WebClient.create(endPoint + CHUNK + "?inputs=audio&segmentSeconds=5").put(body).close();
-        WebClient.create(endPoint + CHUNK).put(resource("testPassword4Spaces.pdf")).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=audio").put(body).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=text").put(pdf(1)).close();
+        WebClient.create(endPoint + CHUNK + "?inputs=pages").put(resource("testPassword4Spaces.pdf")).close();
         walk("inputs=text&maxChunkWords=60&maxBytes=700", body, true);
         // a caller that will send the file each time says so on the first request
         walk("inputs=text&maxChunkWords=60&maxBytes=700&keep=false", body, false);
-        walk("dpi=20&maxBytes=1", pdf(2), true);
+        walk("inputs=pages&dpi=20&maxBytes=1", pdf(2), true);
         assertEquals(emitted, chunkFiles(sharedUnpackDir()), "window files");
         assertEquals(uploaded, chunkFiles(uploads), "uploads");
     }

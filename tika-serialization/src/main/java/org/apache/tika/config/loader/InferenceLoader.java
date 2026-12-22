@@ -60,7 +60,7 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
     /** Segments a MEDIA binding embeds per document unless it says otherwise: a request may narrow the grid, not widen it past this. */
     static final int DEFAULT_MEDIA_MAX_CHUNKS = 480;
     /** Image types no embedding endpoint takes; a binding's own include list overrides. */
-    static final List<String> NON_RASTER = List.of("image/svg+xml", "image/vnd.dwg",
+    private static final List<String> NON_RASTER = List.of("image/svg+xml", "image/vnd.dwg",
             "image/vnd.dxf", "image/x-emf", "image/x-wmf", "image/wmf", "image/emf",
             "image/vnd.adobe.photoshop", "image/x-photoshop", "image/vnd.microsoft.icon",
             "image/x-icon", "image/x-win-bitmap", "image/x-os2-graphics");

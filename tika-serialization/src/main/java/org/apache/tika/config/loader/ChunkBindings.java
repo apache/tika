@@ -17,10 +17,13 @@
 package org.apache.tika.config.loader;
 
 import java.io.IOException;
-import java.util.HashSet;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -28,7 +31,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.tika.config.JsonConfig;
 import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.exception.TikaConfigException;
-import org.apache.tika.mime.MediaType;
+import org.apache.tika.extractor.DocumentSelector;
+import org.apache.tika.extractor.SkipEmbeddedDocumentSelector;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.inference.ChunkWindow;
 import org.apache.tika.parser.inference.InferenceBinding;
@@ -52,6 +56,8 @@ import org.apache.tika.parser.pages.TextPolicy;
 public final class ChunkBindings {
 
     private static final String PDF_PARSER = "pdf-parser";
+    /** The most text a TEXT window takes: what a text binding takes by default. */
+    public static final long MAX_TEXT_BYTES = InferenceLoader.DEFAULT_MAX_BYTES;
 
     private ChunkBindings() {
     }
@@ -61,8 +67,8 @@ public final class ChunkBindings {
         ClassLoader loader = ChunkBindings.class.getClassLoader();
         InputKind input = window.getInput();
         Modality modality = window.getModality();
-        if (input == null) {
-            throw new TikaConfigException("chunk-window needs an input");
+        if (input != InputKind.TEXT && input != InputKind.PAGES && input != InputKind.MEDIA) {
+            throw new TikaConfigException("chunk-window takes TEXT, PAGES or MEDIA, not " + input);
         }
         if (input == InputKind.MEDIA && modality != Modality.AUDIO && modality != Modality.VISUAL) {
             throw new TikaConfigException("a MEDIA chunk-window needs modality AUDIO or VISUAL");
@@ -74,13 +80,6 @@ public final class ChunkBindings {
                 .maxChunks(input == InputKind.MEDIA ? InferenceLoader.DEFAULT_MEDIA_MAX_CHUNKS : -1);
         if (input == InputKind.MEDIA) {
             builder.modality(modality);
-        }
-        if (input == InputKind.IMAGES) {
-            Set<MediaType> exclude = new HashSet<>();
-            for (String t : InferenceLoader.NON_RASTER) {
-                exclude.add(MediaType.parse(t));
-            }
-            builder.exclude(exclude);
         }
         if (input == InputKind.TEXT) {
             ObjectNode config = mapper.createObjectNode();
@@ -100,6 +99,25 @@ public final class ChunkBindings {
     }
 
     /**
+     * A TEXT window's text, as it was sent: markdown in UTF-8, read whole and never parsed.
+     */
+    public static String text(InputStream in) throws IOException, TikaConfigException {
+        byte[] bytes = in.readNBytes((int) MAX_TEXT_BYTES + 1);
+        if (bytes.length > MAX_TEXT_BYTES) {
+            throw new TikaConfigException("text is over " + MAX_TEXT_BYTES + " bytes");
+        }
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        } catch (CharacterCodingException e) {
+            throw new TikaConfigException("text must be UTF-8");
+        }
+    }
+
+    /**
      * Puts the window's own settings where its parse reads them. No {@code "inference"}
      * selection applies: the window's binding is not one of the configured ones.
      * <p>
@@ -112,6 +130,8 @@ public final class ChunkBindings {
             throws TikaConfigException, IOException {
         context.setJsonConfig(InferenceLoader.KEY, (JsonConfig) null);
         context.set(InferenceSelection.class, new InferenceSelection());
+        // pages and segments come from the document itself; nothing in it is opened
+        context.set(DocumentSelector.class, new SkipEmbeddedDocumentSelector());
         if (window.getInput() == InputKind.PAGES) {
             PagesConfig pages = new PagesConfig();
             pages.setInference(List.of(InputKind.PAGES));

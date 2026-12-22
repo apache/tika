@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -66,6 +67,7 @@ import org.apache.tika.parser.hook.ParseHooks;
 import org.apache.tika.parser.inference.ChunkCapture;
 import org.apache.tika.parser.inference.ChunkWindow;
 import org.apache.tika.parser.inference.InferenceDispatcher;
+import org.apache.tika.parser.inference.InputKind;
 import org.apache.tika.pipes.api.FetchEmitTuple;
 import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.api.PipesResult;
@@ -801,6 +803,24 @@ class PipesWorker implements Callable<PipesResult> {
         fetchNanos = System.nanoTime() - fetchStart;
         if (tisOrResult.pipesResult() != null) {
             return new ParseDataOrPipesResult(null, tisOrResult.pipesResult());
+        }
+
+        ChunkCapture capture = ChunkCapture.get(localContext);
+        if (capture != null && capture.getWindow().getInput() == InputKind.TEXT) {
+            // the caller's markdown as it is: chunked by the text stage, never parsed
+            try (TikaInputStream tis = tisOrResult.tis()) {
+                Metadata document = new Metadata();
+                document.set(TikaCoreProperties.TIKA_CONTENT, ChunkBindings.text(tis));
+                document.set(HttpHeaders.CONTENT_TYPE, "text/markdown");
+                return new ParseDataOrPipesResult(new MetadataListAndEmbeddedBytes(
+                        new ArrayList<>(List.of(document)), localContext.get(UnpackHandler.class)), null);
+            } catch (TikaConfigException e) {
+                return new ParseDataOrPipesResult(null, refuseChunkWindow(e.getMessage()));
+            } catch (IOException e) {
+                LOG.warn("fetch exception id={}", fetchEmitTuple.getId(), e);
+                return new ParseDataOrPipesResult(null, new PipesResult(
+                        PipesResult.RESULT_STATUS.UNSPECIFIED_CRASH, ExceptionUtils.format(e, parseContext)));
+            }
         }
 
         try (TikaInputStream tis = tisOrResult.tis()) {
