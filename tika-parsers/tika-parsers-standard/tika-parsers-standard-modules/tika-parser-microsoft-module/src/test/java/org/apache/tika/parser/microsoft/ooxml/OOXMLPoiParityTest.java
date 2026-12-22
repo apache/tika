@@ -156,19 +156,78 @@ public class OOXMLPoiParityTest extends TikaTest {
     @Test
     public void testStrictXlsxRelatedParts() throws Exception {
         String sst = "<sst " + sml(true) + "><si><t>strict cell</t></si></sst>";
-        String sheet = "<worksheet " + sml(true) + "><sheetData><row r=\"1\">"
+        String sheet = "<worksheet " + sml(true) + " xmlns:r=\"http://purl.oclc.org/"
+                + "ooxml/officeDocument/relationships\"><sheetData><row r=\"1\">"
                 + "<c r=\"A1\" t=\"s\"><v>0</v></c>"
                 + "<c r=\"B1\" t=\"inlineStr\"><is><t>inline</t></is></c>"
                 // an index past the end of the shared strings is an empty cell
                 + "<c r=\"C1\" t=\"s\"><v>99</v></c>"
-                + "</row></sheetData></worksheet>";
+                + "<c r=\"D1\" t=\"d\"><v>2008-01-04T00:00:00Z</v></c>"
+                + "</row></sheetData><hyperlinks><hyperlink ref=\"A1\" r:id=\"rId2\"/>"
+                + "</hyperlinks><drawing r:id=\"rId3\"/></worksheet>";
         String comments = "<comments " + sml(true) + "><authors><author>Author</author>"
                 + "</authors><commentList><comment ref=\"A1\" authorId=\"0\"><text><r>"
                 + "<t>strict comment</t></r></text></comment></commentList></comments>";
-        String xml = parse(xlsx(sst, sheet, comments, true, false));
+        Map<String, String> parts = xlsxParts(sst, sheet, comments, true, false);
+        String rel = "http://purl.oclc.org/ooxml/officeDocument/relationships";
+        parts.put("xl/worksheets/_rels/sheet1.xml.rels", "<Relationships xmlns=\"" + PKG_REL
+                + "\">" + rel("rId1", rel + "/comments", "../comments1.xml")
+                + "<Relationship Id=\"rId2\" Type=\"" + rel + "/hyperlink\" "
+                + "Target=\"http://tika.apache.org/strict\" TargetMode=\"External\"/>"
+                + rel("rId3", rel + "/drawing", "../drawings/drawing1.xml")
+                + "</Relationships>");
+        parts.put("xl/drawings/drawing1.xml", "<xdr:wsDr xmlns:xdr=\"http://purl.oclc.org/"
+                + "ooxml/drawingml/spreadsheetDrawing\" xmlns:a=\"http://purl.oclc.org/ooxml/"
+                + "drawingml/main\"><xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:bodyPr/><a:p>"
+                + "<a:r><a:t>strict shape</a:t></a:r></a:p></xdr:txBody></xdr:sp>"
+                + "</xdr:twoCellAnchor></xdr:wsDr>");
+        String xml = parse(zip(parts));
         assertContains("<td>strict cell", xml);
+        assertContains("<p>strict shape</p>", xml);
+        assertContains("<a href=\"http://tika.apache.org/strict\">", xml);
+        // an ISO 8601 date cell (t="d") is not formatted
+        assertContains("<td>2008-01-04T00:00:00Z</td>", xml);
         assertContains("<td>inline</td>", xml);
         assertContains("strict comment", xml);
+    }
+
+    @Test
+    public void testDocxCommentReplies() throws Exception {
+        String w = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
+                + "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
+        String document = "<w:document " + w + "><w:body><w:p><w:r><w:t>body text</w:t></w:r>"
+                + "<w:r><w:commentReference w:id=\"0\"/></w:r>"
+                + "<w:r><w:commentReference w:id=\"1\"/></w:r></w:p></w:body></w:document>";
+        // a comment is named by the paraId of its last paragraph
+        String comments = "<w:comments " + w + ">"
+                + "<w:comment w:id=\"0\" w:author=\"Alice\"><w:p w14:paraId=\"0000000A\">"
+                + "<w:r><w:t>a question</w:t></w:r></w:p></w:comment>"
+                + "<w:comment w:id=\"1\" w:author=\"Bob\"><w:p w14:paraId=\"0000000B\">"
+                + "<w:r><w:t>an answer</w:t></w:r></w:p><w:p w14:paraId=\"0000000c\">"
+                + "<w:r><w:t>second paragraph</w:t></w:r></w:p></w:comment></w:comments>";
+        String extended = "<w15:commentsEx xmlns:w15=\"http://schemas.microsoft.com/office/"
+                + "word/2012/wordml\"><w15:commentEx w15:paraId=\"0000000A\" w15:done=\"1\"/>"
+                + "<w15:commentEx w15:paraId=\"0000000C\" w15:paraIdParent=\"0000000A\" "
+                + "w15:done=\"1\"/></w15:commentsEx>";
+        String ct = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("[Content_Types].xml", types()
+                + override("/word/document.xml", ct + "document.main+xml")
+                + override("/word/comments.xml", ct + "comments+xml")
+                + override("/word/commentsExtended.xml", ct + "commentsExtended+xml")
+                + "</Types>");
+        parts.put("_rels/.rels", rels(rel("rId1", REL + "/officeDocument",
+                "word/document.xml")));
+        parts.put("word/_rels/document.xml.rels", rels(rel("rId1", REL + "/comments",
+                "comments.xml") + rel("rId2", "http://schemas.microsoft.com/office/2011/"
+                + "relationships/commentsExtended", "commentsExtended.xml")));
+        parts.put("word/document.xml", document);
+        parts.put("word/comments.xml", comments);
+        parts.put("word/commentsExtended.xml", extended);
+        String xml = parse(zip(parts));
+        assertContains("<div class=\"comment\"><p>a question</p>", xml);
+        assertContains("<div class=\"comment-reply\"><p>an answer</p>", xml);
+        assertContains("second paragraph", xml);
     }
 
     @Test
@@ -203,6 +262,12 @@ public class OOXMLPoiParityTest extends TikaTest {
 
     private static byte[] xlsx(String sharedStrings, String sheet, String comments,
                                boolean strict, boolean upperCaseMainType) throws Exception {
+        return zip(xlsxParts(sharedStrings, sheet, comments, strict, upperCaseMainType));
+    }
+
+    private static Map<String, String> xlsxParts(String sharedStrings, String sheet,
+                                                 String comments, boolean strict,
+                                                 boolean upperCaseMainType) {
         String rel = strict ? "http://purl.oclc.org/ooxml/officeDocument/relationships" : REL;
         String ct = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
         Map<String, String> parts = new LinkedHashMap<>();
@@ -223,7 +288,7 @@ public class OOXMLPoiParityTest extends TikaTest {
                 rels(rel("rId1", rel + "/comments", "../comments1.xml")));
         parts.put("xl/sharedStrings.xml", sharedStrings);
         parts.put("xl/comments1.xml", comments);
-        return zip(parts);
+        return parts;
     }
 
     private static byte[] pptx(String authors, String comments) throws Exception {

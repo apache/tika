@@ -303,7 +303,7 @@ public class OOXMLTikaBodyPartHandler
         for (String id : pendingCommentIds) {
             byte[] xml = inlinePartMap.getComment(id);
             if (xml != null) {
-                inlineNoteContent(xml, "comment");
+                inlineNoteContent(xml, inlinePartMap.getCommentClass(id));
                 emittedCommentIds.add(id);
             }
         }

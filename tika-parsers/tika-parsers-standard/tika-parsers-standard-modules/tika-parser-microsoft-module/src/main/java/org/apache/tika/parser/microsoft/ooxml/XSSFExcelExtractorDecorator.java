@@ -91,8 +91,6 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
     private static final String RELATION_HYPERLINK =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
-    private static final String NS_DRAWING_ML =
-            "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static final String RELATION_VML_DRAWING =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
     private static final String RELATION_COMMENTS =

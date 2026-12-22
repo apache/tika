@@ -44,6 +44,15 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
+     currently supported"). .pptx comments written by PowerPoint 365 (modernComment parts)
+     are extracted with their authors; a reply is a <p class="slide-comment-reply">
+     after its comment. A .docx comment that replies to another is a
+     <div class="comment-reply">, where it was a <div class="comment">. In .xlsx text, _xHHHH_ escapes are decoded (_x000D_ is a carriage
+     return) in cell strings and comment text. In .docx, symbols written as w16se:symEx
+     are in the text. A main part whose content type differs only in case is parsed
+     (TIKA-5135).
+
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
