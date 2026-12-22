@@ -23,8 +23,10 @@ import org.apache.tika.renderer.RenderSettings;
 
 /**
  * A request for one window of a document's chunks instead of an engine call: the chunks of
- * one input kind, from {@code index} on, until {@code maxBytes} of payload. The host that
- * runs the parse sets it; a request's own parse-context may not. Chunks are numbered in
+ * one input kind, from {@code index} on, until {@code maxBytes} of payload. Internal to
+ * tika-server's {@code /chunk}, which sets it and refuses a request's own; no other pipes
+ * front end supports it, and one that passes a caller's parse-context through should
+ * refuse it too. Chunks are numbered in
  * the order the embed task would send them, counting every candidate, so a page that fails
  * to render or a segment over the size limit keeps its number.
  *

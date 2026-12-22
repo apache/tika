@@ -391,6 +391,34 @@ public class ChunkCaptureParityTest {
         }
     }
 
+    /** No ffmpeg: the input has nothing and says why, on a window and on a probe; it is not a failure. */
+    @Test
+    public void testMissingFfmpegIsSaidNotThrown() throws Exception {
+        EmbedTask.segmenter = new EmbedTaskMediaContractTest.FakeSegmenter(false);
+        Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});
+        InferenceBinding binding = InferenceBinding.builder("video", "none", InputKind.MEDIA)
+                .modality(Modality.VISUAL).build();
+        for (boolean probe : new boolean[]{false, true}) {
+            ChunkWindow window = new ChunkWindow();
+            window.setInput(InputKind.MEDIA);
+            window.setProbe(probe);
+            InferenceDispatcher dispatcher = dispatcher(binding, null);
+            ParseContext context = context();
+            try (ChunkCapture capture = new ChunkCapture(window, dispatcher)) {
+                context.set(ChunkCapture.class, capture);
+                Metadata root = new Metadata();
+                dispatcher.start(root, context);
+                dispatcher.offer(InputKind.MEDIA, MediaType.video("mp4"), root, null, file, context);
+                dispatcher.flush(root, context);
+                assertNull(capture.failure());
+                assertTrue(capture.entries().isEmpty());
+                assertEquals(-1, capture.next());
+                assertEquals("video: ffmpeg/ffprobe not on the PATH",
+                        root.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+            }
+        }
+    }
+
     /** A probe counts every candidate and produces none. */
     @Test
     public void testProbeCutsNothing() throws Exception {

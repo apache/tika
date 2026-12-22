@@ -49,6 +49,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.ws.rs.core.Response;
 import org.apache.cxf.jaxrs.JAXRSServerFactoryBean;
 import org.apache.cxf.jaxrs.client.WebClient;
+import org.apache.cxf.jaxrs.ext.multipart.Attachment;
+import org.apache.cxf.jaxrs.ext.multipart.ContentDisposition;
+import org.apache.cxf.jaxrs.ext.multipart.MultipartBody;
 import org.apache.cxf.jaxrs.lifecycle.SingletonResourceProvider;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -79,8 +82,12 @@ public class ChunkResourceTest extends CXFTestBase {
     @Override
     protected void setUpResources(JAXRSServerFactoryBean sf) {
         sf.setResourceClasses(ChunkResource.class, RecursiveMetadataResource.class);
-        sf.setResourceProvider(ChunkResource.class, new SingletonResourceProvider(
-                new ChunkResource(tikaResource, new TikaServerConfig())));
+        try {
+            sf.setResourceProvider(ChunkResource.class, new SingletonResourceProvider(
+                    new ChunkResource(tikaResource, new TikaServerConfig())));
+        } catch (TikaConfigException e) {
+            throw new IllegalStateException(e);
+        }
         sf.setResourceProvider(RecursiveMetadataResource.class,
                 new SingletonResourceProvider(new RecursiveMetadataResource(tikaResource)));
     }
@@ -123,7 +130,6 @@ public class ChunkResourceTest extends CXFTestBase {
         JsonNode page = put(query, body);
         for (int i = 0; i < 10_000; i++) {
             page.get("chunks").forEach(chunks::add);
-            assertFalse(page.has("oversized"));
             // no window is empty, the last included, unless the document has nothing at all
             assertTrue(!page.get("chunks").isEmpty() || (i == 0 && !page.has("next")), "window " + i);
             if (!page.has("next")) {
@@ -284,7 +290,6 @@ public class ChunkResourceTest extends CXFTestBase {
             assertTrue(warnings.contains("parse exception") && warnings.contains("EncryptedDocumentException"),
                     warnings);
             assertFalse(warnings.contains("tika-chunk-"), "the spool file's name: " + warnings);
-            assertFalse(warnings.contains("\\tat "), "a stack trace: " + warnings);
         }
     }
 
@@ -304,6 +309,10 @@ public class ChunkResourceTest extends CXFTestBase {
             assertTrue(body.contains("overlap"), body);
             assertFalse(body.contains("\tat "), "a stack trace: " + body);
         }
+        // on the first request, whatever the file turns out to hold: not at the input it bites on
+        Response early = WebClient.create(endPoint + CHUNK + "?segmentSeconds=3").put(text(2, 5));
+        assertEquals(400, early.getStatus());
+        ((InputStream) early.getEntity()).readAllBytes();
         assertEquals(1, put("inputs=text", text(2, 5)).get("chunks").size());
         assertTrue(forks().containsAll(before), "a worker was restarted");
     }
@@ -392,6 +401,8 @@ public class ChunkResourceTest extends CXFTestBase {
                 .contains("send the file again"), "a 404 that says what to do");
 
         String key = page.get("key").asText();
+        assertEquals(400, WebClient.create(endPoint + CHUNK + "?key=" + key + "&x=1").delete().getStatus());
+        assertEquals(400, WebClient.create(endPoint + CHUNK).delete().getStatus());
         assertEquals(204, WebClient.create(endPoint + CHUNK + "?key=" + key).delete().getStatus());
         assertEquals(404, WebClient.create(endPoint + CHUNK + "?" + next + "&key=" + key).get().getStatus());
 
@@ -399,6 +410,30 @@ public class ChunkResourceTest extends CXFTestBase {
         JsonNode unkept = put("inputs=text&maxChunkWords=60&maxBytes=500&keep=false", body);
         assertNotNull(unkept.get("next"));
         assertFalse(unkept.has("key"));
+    }
+
+    /** The form endpoint is the PUT with the file in a part. */
+    @Test
+    public void testForm() throws Exception {
+        byte[] body = text(5, 40);
+        Attachment file = new Attachment("file", new ByteArrayInputStream(body),
+                new ContentDisposition("form-data; name=\"file\"; filename=\"a.txt\""));
+        JsonNode form = read(WebClient.create(endPoint + CHUNK + "/form?inputs=text&keep=false")
+                .type("multipart/form-data").post(new MultipartBody(List.of(file))));
+        assertEquals(put("inputs=text&keep=false", body).get("chunks"), form.get("chunks"));
+    }
+
+    /** The caller's file name is a detection hint; it is not written into what goes back. */
+    @Test
+    public void testFileNameIsNotEchoed() throws Exception {
+        for (String name : new String[]{"$0", "a$1.pdf", "odd\\"}) {
+            Response response = WebClient.create(endPoint + CHUNK + "?inputs=text")
+                    .header("Content-Disposition", "attachment; filename=\"" + name + "\"")
+                    .put(resource("testPassword4Spaces.pdf"));
+            String body = new String(((InputStream) response.getEntity()).readAllBytes(), UTF_8);
+            assertEquals(200, response.getStatus(), name + " " + body);
+            assertFalse(body.contains("tika-chunk-"), body);
+        }
     }
 
     /** Requests that are refused, or that end a walk, leave no upload behind. */

@@ -17,6 +17,7 @@
 package org.apache.tika.server.core.resource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -148,6 +149,21 @@ public class ChunkRequestTest {
         ChunkResource.Cursor cursor = new ChunkResource.Request(query(), CAP).cursor;
         cursor.prune(MediaType.parse(type));
         return cursor.inputs;
+    }
+
+    /** Windows waiting to be read are counted; one alone always passes, however large. */
+    @Test
+    public void testWindowsWaitingToBeReadAreBudgeted() {
+        ChunkResource.Budget budget = new ChunkResource.Budget(100);
+        assertTrue(budget.charge(500), "nothing else waits");
+        assertFalse(budget.charge(1), "over, with one waiting");
+        budget.release(500);
+        assertTrue(budget.charge(60));
+        assertTrue(budget.charge(40));
+        assertFalse(budget.charge(1));
+        budget.release(40);
+        assertTrue(budget.charge(40));
+        assertEquals(100, budget.pending());
     }
 
     /** /pipes and /async take a caller's tuple; neither may carry the window. */

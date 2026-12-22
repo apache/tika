@@ -43,6 +43,7 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.junit.jupiter.api.Test;
 
+import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.serialization.config.JsonConfigHelper;
 import org.apache.tika.server.core.CXFTestBase;
 import org.apache.tika.server.core.TikaServerConfig;
@@ -60,8 +61,12 @@ public class ChunkResourceOperatorConfigTest extends CXFTestBase {
     @Override
     protected void setUpResources(JAXRSServerFactoryBean sf) {
         sf.setResourceClasses(ChunkResource.class);
-        sf.setResourceProvider(ChunkResource.class, new SingletonResourceProvider(
-                new ChunkResource(tikaResource, new TikaServerConfig())));
+        try {
+            sf.setResourceProvider(ChunkResource.class, new SingletonResourceProvider(
+                    new ChunkResource(tikaResource, new TikaServerConfig())));
+        } catch (TikaConfigException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override
@@ -92,6 +97,9 @@ public class ChunkResourceOperatorConfigTest extends CXFTestBase {
                 """));
         ((ObjectNode) root.get("parse-context")).set("inference",
                 MAPPER.readTree("{ \"enabled\": false }"));
+        // a default for every request, with a setting only an operator may give
+        ((ObjectNode) root.get("parse-context")).set("pdf-parser", MAPPER.readTree(
+                "{ \"maxMainMemoryBytes\": 100000000, \"pages\": { \"render\": { \"dpi\": 40 } } }"));
         return new ByteArrayInputStream(MAPPER.writeValueAsString(config).getBytes(UTF_8));
     }
 
@@ -113,9 +121,9 @@ public class ChunkResourceOperatorConfigTest extends CXFTestBase {
 
     @Test
     public void testWindowGetsItsPagesWithinTheOperatorsRender() throws Exception {
-        // letter is 612 pt wide: 612 * 50 / 72, rounded down
-        assertEquals(424, pageWidth(""), "the parser's configured 50 dpi");
+        // letter is 612 pt wide: 612 * 40 / 72; the parse-context default goes over the parser's 50
+        assertEquals(340, pageWidth(""), "the operator's 40 dpi");
         assertEquals(170, pageWidth("&dpi=20"), "a request may ask for less");
-        assertEquals(424, pageWidth("&dpi=100"), "and not for more");
+        assertEquals(340, pageWidth("&dpi=100"), "and not for more");
     }
 }

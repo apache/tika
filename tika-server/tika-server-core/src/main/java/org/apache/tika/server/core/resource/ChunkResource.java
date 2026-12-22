@@ -27,6 +27,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -52,6 +54,8 @@ import org.apache.cxf.jaxrs.ext.multipart.Attachment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.apache.tika.config.loader.ChunkBindings;
+import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.extractor.DocumentSelector;
 import org.apache.tika.extractor.InlineOnlyDocumentSelector;
 import org.apache.tika.metadata.Metadata;
@@ -66,6 +70,7 @@ import org.apache.tika.parser.inference.Modality;
 import org.apache.tika.renderer.ImageFormat;
 import org.apache.tika.renderer.ImageType;
 import org.apache.tika.renderer.RenderSettings;
+import org.apache.tika.server.core.RequestCompletion;
 import org.apache.tika.server.core.TikaServerConfig;
 
 /**
@@ -103,6 +108,7 @@ public class ChunkResource {
     private static final Set<String> RETURNED = Set.of(
             TikaCoreProperties.TIKA_META_EXCEPTION_WARNING.getName(),
             TikaCoreProperties.CONTAINER_EXCEPTION.getName(),
+            TikaCoreProperties.WRITE_LIMIT_REACHED.getName(),
             org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE.getName());
     // a window and a probe for each input, at most
     private static final int MAX_PARSES = 2 * ALL_INPUTS.size();
@@ -110,8 +116,20 @@ public class ChunkResource {
     private final TikaResource tikaResource;
     private final ChunkUploadStore store;
     private final long maxResponseBytes;
+    private final Budget budget;
 
-    public ChunkResource(TikaResource tikaResource, TikaServerConfig config) {
+    public ChunkResource(TikaResource tikaResource, TikaServerConfig config)
+            throws TikaConfigException {
+        ChunkWindow text = new ChunkWindow();
+        text.setInput(InputKind.TEXT);
+        try {
+            // at startup, not on every request: the task and the chunker come with tika-inference
+            ChunkBindings.dispatcher(text);
+        } catch (TikaConfigException e) {
+            throw new TikaConfigException("the chunk endpoint needs tika-inference on the "
+                    + "classpath: " + e.getMessage(), e);
+        }
+        this.budget = new Budget(config.getMaxInFlightChunkBytes());
         this.tikaResource = tikaResource;
         this.store = new ChunkUploadStore(
                 tikaResource.getPipesParsingHelper().getInputTempDirectory(),
@@ -131,6 +149,9 @@ public class ChunkResource {
     @Produces("application/json")
     @jakarta.ws.rs.Path("form")
     public Response form(Attachment att, @Context UriInfo info) throws IOException {
+        if (att == null) {
+            throw bad("the form needs a file part");
+        }
         String fileName = att.getContentDisposition() == null ? null
                 : att.getContentDisposition().getParameter("filename");
         return upload(att.getObject(InputStream.class), fileName, info);
@@ -155,7 +176,15 @@ public class ChunkResource {
     }
 
     @DELETE
-    public Response delete(@QueryParam("key") String key) {
+    public Response delete(@QueryParam("key") String key, @Context UriInfo info) {
+        for (String name : info.getQueryParameters().keySet()) {
+            if (!"key".equals(name)) {
+                throw bad("unknown parameter '" + name + "'; DELETE /chunk takes key");
+            }
+        }
+        if (key == null) {
+            throw bad("DELETE /chunk needs key");
+        }
         if (!store.remove(key)) {
             throw refusal(Response.Status.NOT_FOUND, "no upload is kept under that key");
         }
@@ -192,41 +221,53 @@ public class ChunkResource {
             throw bad("next belongs to a file of " + cursor.length
                     + " bytes; this one has " + upload.size());
         }
-        PipesParsingHelper.ChunkWindowResult window = null;
+        Held held = null;
         List<String> warnings = new ArrayList<>();
-        // a document that failed to parse: what was salvaged is returned, as /rmeta returns it
-        boolean[] broken = new boolean[1];
         try {
             int parses = 0;
             // the first input that has anything from the cursor on
-            while (window == null && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
-                PipesParsingHelper.ChunkWindowResult result =
-                        parse(upload, cursor, request.maxBytes, false, warnings, broken);
+            while (held == null && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
+                Parsed parsed = parse(upload, cursor, request.maxBytes, false);
+                PipesParsingHelper.ChunkWindowResult result = parsed.result();
+                warnings.addAll(parsed.warnings());
                 if (result.count() > 0) {
-                    window = result;
+                    held = hold(result);
                     cursor.advance(result.next());
                     continue;
                 }
                 discard(result);
-                if (result.failed() != null && !broken[0]) {
+                if (result.failed() != null && !parsed.broken()) {
                     throw PipesParsingHelper.parseExceptionResponse(scrub(result.failed(), upload));
                 }
-                // a broken document's input that gave nothing will give nothing again
-                cursor.advance(broken[0] ? -1 : result.next());
+                if (result.failed() == null && result.next() >= 0) {
+                    // it closed on chunks that were never written: the parse did not finish
+                    warnings.add(cursor.inputs.get(0) + ": the parse ended early; "
+                            + "nothing more of it is returned");
+                }
+                // an input that gave nothing will give nothing again
+                cursor.advance(-1);
             }
             // and no pointer to an input that has nothing: the walk does not end on an empty window
             while (cursor.index == 0 && !cursor.inputs.isEmpty() && parses++ < MAX_PARSES) {
-                PipesParsingHelper.ChunkWindowResult probe =
-                        parse(upload, cursor, request.maxBytes, true, new ArrayList<>(), broken);
-                discard(probe);
-                // only the text of a broken document survives its parse
-                if (probe.candidates() > 0 && !(broken[0] && !"text".equals(cursor.inputs.get(0)))) {
+                Parsed probe = parse(upload, cursor, request.maxBytes, true);
+                discard(probe.result());
+                if (probe.result().failed() != null) {
+                    // for the request that asks for this input to report
                     break;
                 }
+                // only the text of a broken document survives its parse
+                if (probe.result().candidates() > 0
+                        && !(probe.broken() && !"text".equals(cursor.inputs.get(0)))) {
+                    break;
+                }
+                // dropped here, so what it said goes with this response
+                warnings.addAll(probe.warnings());
                 cursor.advance(-1);
             }
         } catch (IOException | RuntimeException e) {
-            discard(window);
+            if (held != null) {
+                held.release();
+            }
             throw e;
         }
         boolean more = !cursor.inputs.isEmpty();
@@ -241,13 +282,17 @@ public class ChunkResource {
             store.remove(key);
             key = null;
         }
-        return Response.ok(body(window, warnings, key, more ? cursor.encode() : null)).build();
+        return Response.ok(body(held, warnings, key, more ? cursor.encode() : null)).build();
+    }
+
+    /** What one parse gave: its window, what it warned of, and whether the document failed. */
+    private record Parsed(PipesParsingHelper.ChunkWindowResult result, List<String> warnings,
+                          boolean broken) {
     }
 
     /** One parse: a window of the cursor's input, or a count of what it has. */
-    private PipesParsingHelper.ChunkWindowResult parse(ChunkUploadStore.Upload upload,
-            Cursor cursor, long maxBytes, boolean probe, List<String> warnings, boolean[] broken)
-            throws IOException {
+    private Parsed parse(ChunkUploadStore.Upload upload, Cursor cursor, long maxBytes,
+                         boolean probe) throws IOException {
         Metadata metadata = tikaResource.newRequestMetadata();
         if (upload.fileName() != null) {
             metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, upload.fileName());
@@ -260,13 +305,18 @@ public class ChunkResource {
             if (result.refused() != null) {
                 throw bad(result.refused());
             }
+            List<String> warnings = new ArrayList<>();
+            boolean broken = false;
             for (int i = 0; i < result.metadataList().size(); i++) {
                 Metadata document = result.metadataList().get(i);
+                // as the worker formatted it: exception-reporting decides how much is said
                 String stack = i == 0 ? document.get(TikaCoreProperties.CONTAINER_EXCEPTION) : null;
                 if (stack != null) {
-                    broken[0] = true;
-                    warnings.add("parse exception: "
-                            + scrub(stack.lines().findFirst().orElse(""), upload));
+                    broken = true;
+                    warnings.add("parse exception: " + scrub(stack, upload));
+                }
+                if (i == 0 && "true".equals(document.get(TikaCoreProperties.WRITE_LIMIT_REACHED))) {
+                    warnings.add("write limit reached: the text is cut short");
                 }
                 for (String w : document.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING)) {
                     warnings.add(scrub(w, upload));
@@ -277,7 +327,7 @@ public class ChunkResource {
                         .get(org.apache.tika.metadata.HttpHeaders.CONTENT_TYPE)));
             }
             handled = true;
-            return result;
+            return new Parsed(result, warnings, broken);
         } finally {
             if (!handled) {
                 discard(result);
@@ -287,8 +337,72 @@ public class ChunkResource {
 
     /** The spool file is the server's business: its path and name do not go back to a caller. */
     private static String scrub(String message, ChunkUploadStore.Upload upload) {
-        return message.replaceAll("\\S*" + Pattern.quote(upload.relativeName()),
-                upload.fileName() == null ? "the upload" : upload.fileName());
+        return message.replaceAll("\\S*" + Pattern.quote(upload.relativeName()), "the upload");
+    }
+
+    /** A window on disk until its caller has read it, counted against the server's budget. */
+    private final class Held {
+        private final PipesParsingHelper.ChunkWindowResult result;
+        private final long bytes;
+        private final AtomicBoolean released = new AtomicBoolean();
+
+        private Held(PipesParsingHelper.ChunkWindowResult result, long bytes) {
+            this.result = result;
+            this.bytes = bytes;
+        }
+
+        void release() {
+            if (released.compareAndSet(false, true)) {
+                discard(result);
+                budget.release(bytes);
+            }
+        }
+    }
+
+    /** Bytes of windows parsed and not yet read by their callers, against a cap. */
+    static final class Budget {
+        private final long maxBytes;
+        private final AtomicLong pending = new AtomicLong();
+
+        Budget(long maxBytes) {
+            this.maxBytes = maxBytes;
+        }
+
+        /** One window always passes when nothing else waits, as one chunk is always returned. */
+        boolean charge(long bytes) {
+            while (true) {
+                long current = pending.get();
+                if (current > 0 && bytes > maxBytes - current) {
+                    return false;
+                }
+                if (pending.compareAndSet(current, current + bytes)) {
+                    return true;
+                }
+            }
+        }
+
+        void release(long bytes) {
+            pending.addAndGet(-bytes);
+        }
+
+        long pending() {
+            return pending.get();
+        }
+    }
+
+    private Held hold(PipesParsingHelper.ChunkWindowResult result) throws IOException {
+        long bytes = result.chunksFile() == null ? 0 : Files.size(result.chunksFile());
+        if (!budget.charge(bytes)) {
+            discard(result);
+            throw new WebApplicationException(Response.status(Response.Status.TOO_MANY_REQUESTS)
+                    .header(HttpHeaders.RETRY_AFTER, 1)
+                    .entity("too many /chunk responses are waiting to be read; try again")
+                    .type(jakarta.ws.rs.core.MediaType.TEXT_PLAIN).build());
+        }
+        Held held = new Held(result, bytes);
+        // whatever becomes of the response; the body's own finally is for a server with no Jetty
+        RequestCompletion.run(held::release);
+        return held;
     }
 
     private static void discard(PipesParsingHelper.ChunkWindowResult result) {
@@ -301,8 +415,8 @@ public class ChunkResource {
         }
     }
 
-    private static StreamingOutput body(PipesParsingHelper.ChunkWindowResult result,
-                                        List<String> warnings, String key, String next) {
+    private static StreamingOutput body(Held held, List<String> warnings, String key,
+                                        String next) {
         ObjectNode tail = MAPPER.createObjectNode();
         if (!warnings.isEmpty()) {
             ArrayNode array = tail.putArray("warnings");
@@ -314,7 +428,7 @@ public class ChunkResource {
         if (next != null) {
             tail.put("next", next);
         }
-        Path chunks = result == null ? null : result.chunksFile();
+        Path chunks = held == null ? null : held.result.chunksFile();
         return out -> {
             try {
                 out.write("{\"chunks\":".getBytes(StandardCharsets.UTF_8));
@@ -328,7 +442,9 @@ public class ChunkResource {
                 out.write((tail.isEmpty() ? "}" : "," + rest.substring(1))
                         .getBytes(StandardCharsets.UTF_8));
             } finally {
-                discard(result);
+                if (held != null) {
+                    held.release();
+                }
             }
         };
     }
@@ -340,6 +456,9 @@ public class ChunkResource {
         window.setIndex(cursor.index);
         window.setMaxBytes(maxBytes);
         window.setProbe(probe);
+        // on every window: a pair the worker cannot cut is refused at once, not mid-walk
+        window.setSegmentSeconds(cursor.segmentSeconds);
+        window.setSegmentOverlap(cursor.segmentOverlap);
         switch (input) {
             case "text" -> {
                 window.setInput(InputKind.TEXT);
@@ -362,8 +481,6 @@ public class ChunkResource {
             default -> {
                 window.setInput(InputKind.MEDIA);
                 window.setModality("audio".equals(input) ? Modality.AUDIO : Modality.VISUAL);
-                window.setSegmentSeconds(cursor.segmentSeconds);
-                window.setSegmentOverlap(cursor.segmentOverlap);
             }
         }
         context.set(ChunkWindow.class, window);

@@ -107,13 +107,13 @@ public class TikaServerProcess {
     private static final Logger LOG = LoggerFactory.getLogger(TikaServerProcess.class);
     public static int DO_NOT_RESTART_EXIT_VALUE = -100;
 
-    private static final List<String> VALID_ENDPOINTS = List.of("tika", "rmeta", "meta",
+    static final List<String> VALID_ENDPOINTS = List.of("tika", "rmeta", "meta",
             "unpack", "chunk", "detect", "language", "mime", "mime-types", "detectors",
             "parsers", "version", "status", "pipes", "async");
 
-    // Bound when 'endpoints' is not set; status/pipes/async are opt-in.
-    private static final Set<String> DEFAULT_ENDPOINTS = Set.of("tika", "rmeta", "meta",
-            "unpack", "chunk", "detect", "language", "mime", "mime-types", "detectors",
+    // Bound when 'endpoints' is not set; status/chunk/pipes/async are opt-in.
+    static final Set<String> DEFAULT_ENDPOINTS = Set.of("tika", "rmeta", "meta",
+            "unpack", "detect", "language", "mime", "mime-types", "detectors",
             "parsers", "version");
 
     private static Options getOptions() {
@@ -509,7 +509,6 @@ public class TikaServerProcess {
             resourceProviders.add(new SingletonResourceProvider(new LanguageResource()));
             resourceProviders.add(new SingletonResourceProvider(tikaResource));
             resourceProviders.add(new SingletonResourceProvider(new UnpackerResource(tikaResource)));
-            resourceProviders.add(new SingletonResourceProvider(new ChunkResource(tikaResource, tikaServerConfig)));
             resourceProviders.add(new SingletonResourceProvider(new TikaMimeTypes(tikaResource)));
             resourceProviders.add(new SingletonResourceProvider(new TikaDetectors(tikaResource)));
             resourceProviders.add(new SingletonResourceProvider(new TikaParsers(tikaResource)));
@@ -518,7 +517,7 @@ public class TikaServerProcess {
                 addAsyncResource = true;
                 addPipesResource = true;
             }
-            // status is a plain opt-in endpoint: it is only served when explicitly
+            // status and chunk are plain opt-in endpoints: served only when explicitly
             // listed under "endpoints" (handled in the else branch below), not in
             // this default set.
         } else {

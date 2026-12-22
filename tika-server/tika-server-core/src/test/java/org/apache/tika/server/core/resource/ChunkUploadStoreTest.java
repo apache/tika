@@ -25,6 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -84,6 +86,8 @@ public class ChunkUploadStoreTest {
                 assertNull(store.get(key));
                 assertNull(again.key());
                 assertEquals(1, files());
+                assertEquals(10, store.keptBytes(), "still on disk, so still counted");
+                assertFalse(store.keep(again), "a removed upload does not come back");
             }
             assertEquals(0, files());
             assertEquals(0, store.keptBytes());
@@ -93,9 +97,10 @@ public class ChunkUploadStoreTest {
 
     @Test
     public void testRoomIsMadeFromTheLongestIdleNeverFromOneInUse() throws Exception {
-        try (ChunkUploadStore store = new ChunkUploadStore(dir, 25, 60_000)) {
+        AtomicLong now = new AtomicLong();
+        try (ChunkUploadStore store = new ChunkUploadStore(dir, 25, 60_000, now::get)) {
             String oldest = kept(store, 10);
-            Thread.sleep(5);
+            now.addAndGet(1);
             String newer = kept(store, 10);
             // 10 more does not fit: the oldest idle one goes
             String third = kept(store, 10);
@@ -134,11 +139,13 @@ public class ChunkUploadStoreTest {
 
     @Test
     public void testOnlyAUseThatServedTheCallerRenewsTheLease() throws Exception {
-        try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 200)) {
+        AtomicLong now = new AtomicLong();
+        long step = TimeUnit.MILLISECONDS.toNanos(50);
+        try (ChunkUploadStore store = new ChunkUploadStore(dir, 100, 200, now::get)) {
             String key = kept(store, 10);
             // looked up again and again by requests that got nothing: not renewed
             for (int i = 0; i < 6; i++) {
-                Thread.sleep(50);
+                now.addAndGet(step);
                 ChunkUploadStore.Upload looked = store.get(key);
                 if (looked != null) {
                     looked.close();
@@ -148,7 +155,7 @@ public class ChunkUploadStoreTest {
 
             String renewed = kept(store, 10);
             for (int i = 0; i < 6; i++) {
-                Thread.sleep(50);
+                now.addAndGet(step);
                 try (ChunkUploadStore.Upload served = store.get(renewed)) {
                     assertNotNull(served, "round " + i);
                     served.touch();

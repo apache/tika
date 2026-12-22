@@ -31,6 +31,7 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,6 +74,7 @@ public class ChunkUploadStore implements Closeable {
             return entry.size;
         }
 
+        /** The caller's name for it: a hint for detection, and nothing else. */
         public String fileName() {
             return entry.fileName;
         }
@@ -80,7 +82,7 @@ public class ChunkUploadStore implements Closeable {
         /** The request it served did something for its caller: the time to live starts over. */
         public void touch() {
             synchronized (ChunkUploadStore.this) {
-                entry.lastUsedNanos = System.nanoTime();
+                entry.lastUsedNanos = clock.getAsLong();
             }
         }
 
@@ -93,7 +95,7 @@ public class ChunkUploadStore implements Closeable {
                 closed = true;
                 entry.inUse--;
                 if (!entry.kept && entry.inUse == 0) {
-                    delete(entry.path);
+                    release(entry);
                 }
             }
         }
@@ -105,8 +107,12 @@ public class ChunkUploadStore implements Closeable {
         private final long size;
         private final String fileName;
         private int inUse;
-        private long lastUsedNanos = System.nanoTime();
+        private long lastUsedNanos;
         private boolean kept;
+        // counted in used: from keep until the file is deleted
+        private boolean charged;
+        // taken out of the store: not to be kept again
+        private boolean dropped;
 
         private Entry(String key, Path path, long size, String fileName) {
             this.key = key;
@@ -121,9 +127,16 @@ public class ChunkUploadStore implements Closeable {
     private final long ttlNanos;
     private final Map<String, Entry> entries = new HashMap<>();
     private final ScheduledExecutorService sweeper;
+    private final LongSupplier clock;
     private long used;
 
     public ChunkUploadStore(Path directory, long maxBytes, long ttlMillis) {
+        this(directory, maxBytes, ttlMillis, System::nanoTime);
+    }
+
+    /** {@code nanoClock} in place of the system's, for a test that cannot wait. */
+    ChunkUploadStore(Path directory, long maxBytes, long ttlMillis, LongSupplier nanoClock) {
+        this.clock = nanoClock;
         this.directory = directory;
         this.maxBytes = maxBytes;
         this.ttlNanos = TimeUnit.MILLISECONDS.toNanos(ttlMillis);
@@ -165,7 +178,7 @@ public class ChunkUploadStore implements Closeable {
         if (entry.kept) {
             return true;
         }
-        if (upload.closed || maxBytes <= 0 || entry.size > maxBytes) {
+        if (upload.closed || entry.dropped || maxBytes <= 0 || entry.size > maxBytes) {
             return false;
         }
         if (used + entry.size > maxBytes) {
@@ -190,8 +203,9 @@ public class ChunkUploadStore implements Closeable {
             }
         }
         used += entry.size;
+        entry.charged = true;
         entry.kept = true;
-        entry.lastUsedNanos = System.nanoTime();
+        entry.lastUsedNanos = clock.getAsLong();
         entries.put(entry.key, entry);
         return true;
     }
@@ -216,13 +230,13 @@ public class ChunkUploadStore implements Closeable {
         return true;
     }
 
-    /** Bytes of kept uploads. */
+    /** Bytes of kept uploads, and of removed ones a request is still reading. */
     public synchronized long keptBytes() {
         return used;
     }
 
     private boolean expired(Entry entry) {
-        return entry.inUse == 0 && System.nanoTime() - entry.lastUsedNanos > ttlNanos;
+        return entry.inUse == 0 && clock.getAsLong() - entry.lastUsedNanos > ttlNanos;
     }
 
     private synchronized void sweep() {
@@ -237,11 +251,20 @@ public class ChunkUploadStore implements Closeable {
 
     // holds the lock; the caller has taken the entry out of the map
     private void drop(Entry entry) {
-        used -= entry.size;
         entry.kept = false;
+        entry.dropped = true;
         if (entry.inUse == 0) {
-            delete(entry.path);
+            release(entry);
         }
+    }
+
+    // holds the lock; nothing reads the file any more
+    private void release(Entry entry) {
+        if (entry.charged) {
+            used -= entry.size;
+            entry.charged = false;
+        }
+        delete(entry.path);
     }
 
     private static void delete(Path path) {

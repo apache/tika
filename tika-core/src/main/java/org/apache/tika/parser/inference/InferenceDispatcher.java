@@ -206,7 +206,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                     continue;
                 }
                 if (binding.getMaxBytes() >= 0 && size > binding.getMaxBytes()) {
-                    state.dropped.merge(binding.getId() + " over maxBytes", 1, Integer::sum);
+                    state.dropped.merge(tooLarge(binding, context), 1, Integer::sum);
                     continue;
                 }
                 long payload = ChunkCapture.encodedLength(size);
@@ -293,13 +293,13 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                     } catch (Exception e) {
                         LOG.warn("inference binding {} failed", b.binding().getId(), e);
                         root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                                "inference binding " + b.binding().getId() + ": " + reason(e));
+                                label(context) + b.binding().getId() + ": " + reason(e));
                     }
                 }
             }
             for (Map.Entry<String, Integer> e : state.dropped.entrySet()) {
                 root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                        "inference binding " + e.getKey() + ": skipped " + e.getValue() + " units");
+                        label(context) + e.getKey() + ": skipped " + e.getValue() + " units");
             }
         } finally {
             try {
@@ -388,8 +388,8 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 units.add(new InferenceUnit(type, metadata, null, text));
             }
             if (skipped > 0) {
-                root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING, "inference binding "
-                        + binding.getId() + " over maxBytes: skipped " + skipped + " units");
+                root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING, label(context)
+                        + tooLarge(binding, context) + ": skipped " + skipped + " units");
             }
             if (units.isEmpty()) {
                 continue;
@@ -405,7 +405,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 } catch (Exception e) {
                     LOG.warn("inference binding {} failed", binding.getId(), e);
                     root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                            "inference binding " + binding.getId() + ": " + reason(e));
+                            label(context) + binding.getId() + ": " + reason(e));
                 }
             }
         }
@@ -450,6 +450,17 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
             context.set(State.class, state);
         }
         return state;
+    }
+
+    // a chunk window's bindings are the caller's inputs, not configured ones
+    private static String label(ParseContext context) {
+        return ChunkCapture.get(context) == null ? "inference binding " : "";
+    }
+
+    // a window has a maxBytes of its own; this is the limit on one unit
+    private static String tooLarge(InferenceBinding binding, ParseContext context) {
+        return ChunkCapture.get(context) == null ? binding.getId() + " over maxBytes"
+                : binding.getId() + " larger than " + binding.getMaxBytes() + " bytes";
     }
 
     /** A refused connection has no message. */

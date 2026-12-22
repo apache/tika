@@ -125,6 +125,9 @@ public class TikaServerConfig {
     /** Default cap on the payload bytes one /chunk response may be asked for: 100 MiB. */
     public static final long DEFAULT_MAX_CHUNK_RESPONSE_BYTES = 100L * 1024L * 1024L;
 
+    /** Default cap on /chunk windows parsed and waiting to be read: 1 GiB. */
+    public static final long DEFAULT_MAX_IN_FLIGHT_CHUNK_BYTES = 1024L * 1024L * 1024L;
+
     /** How long a full /async queue blocks a POST before it is rejected with 429. */
     public static final long DEFAULT_MAX_QUEUE_PAUSE_MILLIS = 60000;
 
@@ -136,6 +139,7 @@ public class TikaServerConfig {
     private long chunkStoreMaxBytes = DEFAULT_CHUNK_STORE_MAX_BYTES;
     private long chunkStoreTtlMillis = DEFAULT_CHUNK_STORE_TTL_MILLIS;
     private long maxChunkResponseBytes = DEFAULT_MAX_CHUNK_RESPONSE_BYTES;
+    private long maxInFlightChunkBytes = DEFAULT_MAX_IN_FLIGHT_CHUNK_BYTES;
     private long maxRequestSizeBytes = DEFAULT_MAX_REQUEST_SIZE_BYTES;
     private long maxRequestReadMillis = DEFAULT_MAX_REQUEST_READ_MILLIS;
     private long maxResponseWriteMillis = DEFAULT_MAX_RESPONSE_WRITE_MILLIS;
@@ -461,6 +465,10 @@ public class TikaServerConfig {
             throw new TikaConfigException("maxChunkResponseBytes must be positive, not "
                     + maxChunkResponseBytes);
         }
+        if (maxInFlightChunkBytes < maxChunkResponseBytes) {
+            throw new TikaConfigException("maxInFlightChunkBytes (" + maxInFlightChunkBytes
+                    + ") must be at least maxChunkResponseBytes (" + maxChunkResponseBytes + ")");
+        }
         if (!allowPipes) {
             List<String> requirePipes = new ArrayList<>();
             for (String endpoint : endpoints) {
@@ -708,6 +716,15 @@ public class TikaServerConfig {
 
     public void setMaxChunkResponseBytes(long maxChunkResponseBytes) {
         this.maxChunkResponseBytes = maxChunkResponseBytes;
+    }
+
+    /** The most bytes of /chunk windows held on disk for callers still reading them. */
+    public long getMaxInFlightChunkBytes() {
+        return maxInFlightChunkBytes;
+    }
+
+    public void setMaxInFlightChunkBytes(long maxInFlightChunkBytes) {
+        this.maxInFlightChunkBytes = maxInFlightChunkBytes;
     }
 
     /** Null when the config has no {@code tlsConfig} block, i.e. plain HTTP. */

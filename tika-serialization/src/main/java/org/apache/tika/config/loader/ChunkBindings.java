@@ -39,7 +39,8 @@ import org.apache.tika.parser.inference.InputKind;
 import org.apache.tika.parser.inference.MediaConfig;
 import org.apache.tika.parser.inference.Modality;
 import org.apache.tika.parser.inference.TextChunker;
-import org.apache.tika.renderer.RenderSettings;
+import org.apache.tika.parser.pages.PagesConfig;
+import org.apache.tika.parser.pages.TextPolicy;
 
 /**
  * The one-binding dispatcher a {@link ChunkWindow} runs on: the {@code embed} task with an
@@ -102,42 +103,28 @@ public final class ChunkBindings {
      * Puts the window's own settings where its parse reads them. No {@code "inference"}
      * selection applies: the window's binding is not one of the configured ones.
      * <p>
-     * PAGES: a request-level {@code pdf-parser.pages}, the last layer the PDF parser resolves,
-     * so a configured {@code pages} at any tier does not undo it, and, being request JSON,
-     * bounded by the operator's render limits where the parser resolves it. The page's text
-     * is not read and nothing is emitted: only the renders are wanted. MEDIA: the configured
-     * {@code media} with the window's segment length and overlap.
+     * PAGES: a {@link PagesConfig.LastLayer} for the PDF parser, so a configured {@code pages}
+     * at any tier does not undo it and its render is held to what the operator's config
+     * resolves to. The page's text is not read and nothing is emitted: only the renders are
+     * wanted. MEDIA: the configured {@code media} with the window's segment length and overlap.
      */
     public static void apply(ChunkWindow window, ParseContext context)
             throws TikaConfigException, IOException {
         context.setJsonConfig(InferenceLoader.KEY, (JsonConfig) null);
         context.set(InferenceSelection.class, new InferenceSelection());
         if (window.getInput() == InputKind.PAGES) {
-            ObjectMapper mapper = TikaObjectMapperFactory.getPlainMapper();
-            JsonConfig existing = context.getJsonConfig(PDF_PARSER);
-            ObjectNode parser = existing == null ? mapper.createObjectNode()
-                    : (ObjectNode) mapper.readTree(existing.json());
-            ObjectNode pages = parser.withObject("/pages");
-            pages.putArray("inference").add(InputKind.PAGES.name());
-            pages.put("text", "NONE");
-            pages.withObject("/emit").put("enabled", false);
-            RenderSettings render = window.getRender();
-            if (render != null) {
-                ObjectNode node = pages.withObject("/render");
-                if (render.getDpi() != null) {
-                    node.put("dpi", render.getDpi());
-                }
-                if (render.getImageFormat() != null) {
-                    node.put("imageFormat", render.getImageFormat().name());
-                }
-                if (render.getImageType() != null) {
-                    node.put("imageType", render.getImageType().name());
-                }
+            PagesConfig pages = new PagesConfig();
+            pages.setInference(List.of(InputKind.PAGES));
+            pages.setText(TextPolicy.NONE);
+            pages.emit().setEnabled(false);
+            if (window.getRender() != null) {
+                pages.setRender(window.getRender());
             }
-            // untrusted, as the request it stands for: the parser clamps its render to the operator's
-            context.setJsonConfig(PDF_PARSER, mapper.writeValueAsString(parser), false);
-        } else if (window.getInput() == InputKind.MEDIA
-                && (window.getSegmentSeconds() >= 0 || window.getSegmentOverlap() >= 0)) {
+            // over the operator's own pdf-parser block, which stays as trusted as it was
+            context.set(PagesConfig.LastLayer.class, new PagesConfig.LastLayer(PDF_PARSER, pages));
+        }
+        // checked on every window, so a pair that cannot be cut is refused on the first
+        if (window.getSegmentSeconds() >= 0 || window.getSegmentOverlap() >= 0) {
             MediaConfig configured = ParseContextConfig.getConfig(context, "media",
                     MediaConfig.class, new MediaConfig());
             MediaConfig media = new MediaConfig();
@@ -147,6 +134,9 @@ public final class ChunkBindings {
             media.getSegment().setOverlap(window.getSegmentOverlap() >= 0
                     ? window.getSegmentOverlap() : configured.getSegment().getOverlap());
             media.initialize();
+            if (window.getInput() != InputKind.MEDIA) {
+                return;
+            }
             context.setJsonConfig("media", (JsonConfig) null);
             context.set(MediaConfig.class, media);
         }

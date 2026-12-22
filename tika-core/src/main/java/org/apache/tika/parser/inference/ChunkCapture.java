@@ -173,16 +173,14 @@ public final class ChunkCapture implements TransientParseState, Closeable {
     }
 
     /**
-     * The producer stopped on a failure, not at the end: the window closes after what it
-     * holds, so the candidates it did not reach are still to come, and the failure is kept
-     * for whoever reads the window.
+     * The producer stopped on a failure, not at the end: the window closes after the last
+     * chunk it was handed, so what was admitted and never written is still to come, and the
+     * failure is kept for whoever reads the window.
      */
     public void fail(String message) {
         failure = message == null ? "failed" : message;
-        if (stoppedAt < 0) {
-            stoppedAt = admitted.isEmpty() ? window.getIndex()
-                    : admitted.get(admitted.size() - 1) + 1;
-        }
+        stoppedAt = entries.isEmpty() ? window.getIndex()
+                : entries.get(entries.size() - 1).index() + 1;
     }
 
     /** Why the producer stopped early; null when it did not. */

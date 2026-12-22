@@ -706,7 +706,8 @@ public class EmbedTask implements InferenceTask {
         MediaConfig config = mediaConfig(context);
         MediaFormats formats = mediaFormats(context);
         if (!segmenter.available()) {
-            throw new TikaException("ffmpeg/ffprobe not on the PATH");
+            // as the embed run: the file's audio and video are skipped, and said to be
+            return new TikaException("ffmpeg/ffprobe not on the PATH");
         }
         Modality modality = binding.getModality();
         int cap = config.getMaxSegments() >= 0 ? config.getMaxSegments() : Integer.MAX_VALUE;
