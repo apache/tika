@@ -109,7 +109,7 @@ class XSSFSharedStringsShim {
         @Override
         public void startElement(String uri, String localName, String qName,
                                  Attributes attributes) {
-            if ((uri == null || NS.equals(uri)) && "sst".equals(localName)) {
+            if ((uri == null || StrictOOXML.isSpreadsheetML(uri)) && "sst".equals(localName)) {
                 String uniqueCount = attributes.getValue("uniqueCount");
                 if (uniqueCount != null) {
                     try {
@@ -155,6 +155,7 @@ class XSSFSharedStringsShim {
         private boolean inR;
         private boolean inRPh;
         private int spanStart;
+        private int tStart;
         private boolean runHasRPr;
         private Tag runTag;
         private boolean entryHasRuns;
@@ -196,7 +197,7 @@ class XSSFSharedStringsShim {
         @Override
         public void startElement(String uri, String localName, String qName,
                                  Attributes attributes) {
-            if (uri != null && !NS.equals(uri)) {
+            if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
                 return;
             }
             if (entryName.equals(localName)) {
@@ -231,6 +232,7 @@ class XSSFSharedStringsShim {
                     break;
                 case "t":
                     tIsOpen = true;
+                    tStart = characters.length();
                     break;
                 case "rPh":
                     inRPh = true;
@@ -246,7 +248,7 @@ class XSSFSharedStringsShim {
 
         @Override
         public void endElement(String uri, String localName, String qName) {
-            if ((uri != null && !NS.equals(uri)) || !inEntry) {
+            if ((uri != null && !StrictOOXML.isSpreadsheetML(uri)) || !inEntry) {
                 return;
             }
             if (entryName.equals(localName)) {
@@ -265,6 +267,7 @@ class XSSFSharedStringsShim {
                     break;
                 case "t":
                     tIsOpen = false;
+                    XStringDecoder.decode(characters, tStart);
                     break;
                 case "rPh":
                     inRPh = false;

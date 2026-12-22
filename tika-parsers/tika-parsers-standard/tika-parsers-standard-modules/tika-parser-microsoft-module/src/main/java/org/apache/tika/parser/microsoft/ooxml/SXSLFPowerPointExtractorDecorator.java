@@ -76,6 +76,12 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
             };
 
     private final Metadata metadata;
+    // PowerPoint 365's threaded comments, ppt/comments/modernComment_*.xml and ppt/authors.xml
+    private static final String MODERN_COMMENTS_RELATION =
+            "http://schemas.microsoft.com/office/2018/10/relationships/comments";
+    private static final String MODERN_AUTHORS_RELATION =
+            "http://schemas.microsoft.com/office/2018/10/relationships/authors";
+
     private final CommentAuthors commentAuthors = new CommentAuthors();
     private PackagePart mainDocument = null;
     /**
@@ -192,9 +198,14 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
     }
 
     private void loadCommentAuthors() {
+        loadCommentAuthors(XSLFRelation.COMMENT_AUTHORS.getRelation());
+        loadCommentAuthors(MODERN_AUTHORS_RELATION);
+    }
+
+    private void loadCommentAuthors(String relation) {
         PackageRelationshipCollection prc = null;
         try {
-            prc = mainDocument.getRelationshipsByType(XSLFRelation.COMMENT_AUTHORS.getRelation());
+            prc = mainDocument.getRelationshipsByType(relation);
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
@@ -291,6 +302,8 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         }
         handleGeneralTextContainingPart(XSLFRelation.COMMENTS.getRelation(), null, slidePart,
                 metadata, new XSLFCommentsHandler(xhtml, commentAuthors));
+        handleGeneralTextContainingPart(MODERN_COMMENTS_RELATION, null, slidePart,
+                metadata, new XSLFModernCommentsHandler(xhtml, commentAuthors));
 
         handleGeneralTextContainingPart(AbstractOOXMLExtractor.RELATION_DIAGRAM_DATA,
                 "diagram-data", slidePart, metadata,

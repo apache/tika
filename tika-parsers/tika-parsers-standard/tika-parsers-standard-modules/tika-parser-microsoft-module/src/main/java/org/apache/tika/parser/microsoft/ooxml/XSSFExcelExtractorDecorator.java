@@ -46,6 +46,7 @@ import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
 import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler.SheetContentsHandler;
 import org.apache.poi.xssf.usermodel.XSSFComment;
+import org.apache.poi.xssf.usermodel.XSSFRelation;
 import org.apache.poi.xssf.usermodel.helpers.HeaderFooterHelper;
 import org.xml.sax.Attributes;
 import org.xml.sax.ContentHandler;
@@ -92,8 +93,6 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
     private static final String NS_DRAWING_ML =
             "http://schemas.openxmlformats.org/drawingml/2006/main";
-    private static final String NS_RELATIONSHIPS =
-            "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static final String RELATION_VML_DRAWING =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing";
     private static final String RELATION_COMMENTS =
@@ -159,7 +158,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         XSSFReader xssfReader;
         XSSFStylesShim stylesShim = null;
         try {
-            xssfReader = new XSSFReader(container);
+            xssfReader = new XSSFReader(container, true);
             iter = (XSSFReader.SheetIterator) xssfReader.getSheetsData();
         } catch (OpenXML4JException | RuntimeException e) {
             throw new IOException(e);
@@ -167,13 +166,15 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         // Styles and shared strings are optional — if either part is missing or
         // unreadable, log to metadata and continue with degraded extraction.
         try {
-            stylesShim = new XSSFStylesShim(xssfReader.getStylesData(), context);
+            stylesShim = new XSSFStylesShim(workbookData(container,
+                    xssfReader.getStylesData(), XSSFRelation.STYLES), context);
         } catch (Exception e) {
             XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
         try {
-            stringsShim = new XSSFSharedStringsShim(xssfReader.getSharedStringsData(),
+            stringsShim = new XSSFSharedStringsShim(workbookData(container,
+                    xssfReader.getSharedStringsData(), XSSFRelation.SHARED_STRINGS),
                     config.isConcatenatePhoneticRuns(),
                     stylesShim != null && stylesShim.hasScriptFont(), context);
         } catch (Exception e) {
@@ -288,6 +289,33 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     }
 
     /**
+     * @return {@code fromReader}, or if POI's reader found nothing, the part that the
+     * workbook's Strict relationship names
+     */
+    private static InputStream workbookData(OPCPackage container, InputStream fromReader,
+                                            XSSFRelation relation)
+            throws InvalidFormatException, IOException {
+        String strict = relation.getStrictRelation();
+        if (fromReader != null || strict == null) {
+            return fromReader;
+        }
+        PackageRelationship coreDocRelationship = StrictOOXML.relationships(container,
+                PackageRelationshipTypes.CORE_DOCUMENT).getRelationship(0);
+        PackagePart workbookPart =
+                coreDocRelationship == null ? null : container.getPart(coreDocRelationship);
+        if (workbookPart == null) {
+            return null;
+        }
+        for (PackageRelationship rel : workbookPart.getRelationshipsByType(strict)) {
+            PackagePart part = safeGetRelatedPart(workbookPart, rel);
+            if (part != null) {
+                return part.getInputStream();
+            }
+        }
+        return null;
+    }
+
+    /**
      * Extracts external data sources from the workbook including:
      * - External workbook links
      * - Data connections (database, web queries)
@@ -296,8 +324,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     private void extractExternalDataSources(OPCPackage container, XHTMLContentHandler xhtml)
             throws InvalidFormatException, TikaException, IOException, SAXException {
 
-        PackageRelationship coreDocRelationship = container.getRelationshipsByType(
-                PackageRelationshipTypes.CORE_DOCUMENT).getRelationship(0);
+        PackageRelationship coreDocRelationship = StrictOOXML.relationships(container, PackageRelationshipTypes.CORE_DOCUMENT).getRelationship(0);
         if (coreDocRelationship == null) {
             return;
         }
@@ -329,7 +356,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
      */
     private void extractPivotCacheExternalData(PackagePart workbookPart, XHTMLContentHandler xhtml)
             throws InvalidFormatException {
-        PackageRelationshipCollection coll = workbookPart.getRelationshipsByType(PIVOT_CACHE_DEFINITION_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(workbookPart, PIVOT_CACHE_DEFINITION_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
         }
@@ -382,7 +409,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
      */
     private void extractExternalLinks(PackagePart workbookPart, XHTMLContentHandler xhtml)
             throws InvalidFormatException, SAXException {
-        PackageRelationshipCollection coll = workbookPart.getRelationshipsByType(EXTERNAL_LINK_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(workbookPart, EXTERNAL_LINK_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
         }
@@ -420,7 +447,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
      */
     private void extractConnections(PackagePart workbookPart, XHTMLContentHandler xhtml)
             throws InvalidFormatException, SAXException {
-        PackageRelationshipCollection coll = workbookPart.getRelationshipsByType(CONNECTIONS_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(workbookPart, CONNECTIONS_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
         }
@@ -452,7 +479,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
      */
     private void extractQueryTables(PackagePart sheetPart, XHTMLContentHandler xhtml)
             throws InvalidFormatException, SAXException {
-        PackageRelationshipCollection coll = sheetPart.getRelationshipsByType(QUERY_TABLE_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(sheetPart, QUERY_TABLE_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
         }
@@ -503,7 +530,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                 throws SAXException {
             // Look for externalBook element with r:id attribute
             if ("externalBook".equals(localName)) {
-                String rId = atts.getValue("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+                String rId = StrictOOXML.relationshipId(atts);
                 // The actual URL is in the relationship, not directly in the XML
                 // For now, we note that there's an external book reference
             }
@@ -516,7 +543,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             }
             // Look for oleLink with r:id (OLE links to external files)
             if ("oleLink".equals(localName)) {
-                String rId = atts.getValue("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+                String rId = StrictOOXML.relationshipId(atts);
                 if (rId != null) {
                     emitExternalRef(xhtml, "oleLink", "relationship:" + rId);
                 }
@@ -646,7 +673,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             if ("worksheetSource".equals(localName)) {
                 String ref = atts.getValue("ref");
                 String sheet = atts.getValue("sheet");
-                String rId = atts.getValue("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+                String rId = StrictOOXML.relationshipId(atts);
                 // If there's a relationship ID, it likely points to external workbook
                 if (rId != null) {
                     hasExternalData = true;
@@ -666,7 +693,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     private void getThreadedComments(OPCPackage container, PackagePart sheetPart, XHTMLContentHandler xhtml) throws TikaException,
             InvalidFormatException, SAXException, IOException {
         //consider caching the person id -> person names in getPersons and injecting that into the xhtml per comment?
-        PackageRelationshipCollection coll = sheetPart.getRelationshipsByType(OPCPackageWrapper.THREADED_COMMENT_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(sheetPart, OPCPackageWrapper.THREADED_COMMENT_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
         }
@@ -683,8 +710,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
 
     private void getPersons(OPCPackage container, Metadata metadata) throws TikaException, InvalidFormatException,
             IOException, SAXException {
-        PackageRelationship coreDocRelationship = container.getRelationshipsByType(
-                PackageRelationshipTypes.CORE_DOCUMENT).getRelationship(0);
+        PackageRelationship coreDocRelationship = StrictOOXML.relationships(container, PackageRelationshipTypes.CORE_DOCUMENT).getRelationship(0);
         if (coreDocRelationship == null) {
             return;
         }
@@ -693,7 +719,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         if (workbookPart == null) {
             return;
         }
-        PackageRelationshipCollection coll = workbookPart.getRelationshipsByType(OPCPackageWrapper.PERSON_RELATION);
+        PackageRelationshipCollection coll = StrictOOXML.relationships(workbookPart, OPCPackageWrapper.PERSON_RELATION);
         if (coll == null) {
             return;
         }
@@ -710,8 +736,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
 
     protected void addDrawingHyperLinks(PackagePart sheetPart) {
         try {
-            for (PackageRelationship rel : sheetPart
-                    .getRelationshipsByType(RELATION_DRAWING)) {
+            for (PackageRelationship rel : StrictOOXML.relationships(sheetPart, RELATION_DRAWING)) {
                 if (rel.getTargetMode() == TargetMode.INTERNAL) {
                     PackagePartName relName = PackagingURIHelper.createPartName(rel.getTargetURI());
                     PackagePart part = rel.getPackage().getPart(relName);
@@ -719,8 +744,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                     if (part == null) {
                         continue;
                     }
-                    for (PackageRelationship drawRel : part
-                            .getRelationshipsByType(RELATION_HYPERLINK)) {
+                    for (PackageRelationship drawRel : StrictOOXML.relationships(part, RELATION_HYPERLINK)) {
                         drawingHyperlinks.put(drawRel.getId(), drawRel.getTargetURI().toString());
                     }
                 }
@@ -738,8 +762,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             throws SAXException {
         try {
             boolean first = true;
-            for (PackageRelationship rel : sheetPart
-                    .getRelationshipsByType(RELATION_HYPERLINK)) {
+            for (PackageRelationship rel : StrictOOXML.relationships(sheetPart, RELATION_HYPERLINK)) {
                 if (!first) {
                     xhtml.characters(" ");
                 }
@@ -763,8 +786,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     protected void processDrawings(PackagePart sheetPart, XHTMLContentHandler xhtml)
             throws SAXException {
         try {
-            for (PackageRelationship rel : sheetPart
-                    .getRelationshipsByType(RELATION_DRAWING)) {
+            for (PackageRelationship rel : StrictOOXML.relationships(sheetPart, RELATION_DRAWING)) {
                 if (rel.getTargetMode() != TargetMode.INTERNAL) {
                     continue;
                 }
@@ -829,7 +851,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                 inT = true;
                 textBuffer.setLength(0);
             } else if ("hlinkClick".equals(localName) || "hlinkHover".equals(localName)) {
-                String rId = atts.getValue(NS_RELATIONSHIPS, "id");
+                String rId = StrictOOXML.relationshipId(atts);
                 if (rId == null) {
                     // try non-namespace-aware fallback
                     rId = atts.getValue("r:id");
@@ -903,7 +925,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     private XSSFCommentsShim parseSheetComments(PackagePart sheetPart) {
         try {
             PackageRelationshipCollection rels =
-                    sheetPart.getRelationshipsByType(RELATION_COMMENTS);
+                    StrictOOXML.relationships(sheetPart, RELATION_COMMENTS);
             if (rels.isEmpty()) {
                 return null;
             }
@@ -942,8 +964,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
 
             // If it has drawings, return those too
             try {
-                for (PackageRelationship rel : part
-                        .getRelationshipsByType(RELATION_DRAWING)) {
+                for (PackageRelationship rel : StrictOOXML.relationships(part, RELATION_DRAWING)) {
                     if (rel.getTargetMode() == TargetMode.INTERNAL) {
                         PackagePartName relName =
                                 PackagingURIHelper.createPartName(rel.getTargetURI());
@@ -952,8 +973,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                         recordImagesOnSheet(drawingPart, sheetNumber);
                     }
                 }
-                for (PackageRelationship rel : part
-                        .getRelationshipsByType(RELATION_VML_DRAWING)) {
+                for (PackageRelationship rel : StrictOOXML.relationships(part, RELATION_VML_DRAWING)) {
                     if (rel.getTargetMode() == TargetMode.INTERNAL) {
                         PackagePartName relName =
                                 PackagingURIHelper.createPartName(rel.getTargetURI());
@@ -1365,7 +1385,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         }
         PackageRelationshipCollection prc;
         try {
-            prc = drawingPart.getRelationshipsByType(PackageRelationshipTypes.IMAGE_PART);
+            prc = StrictOOXML.relationships(drawingPart, PackageRelationshipTypes.IMAGE_PART);
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
             return;

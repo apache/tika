@@ -138,7 +138,7 @@ public class OOXMLExtractorFactory {
             } else if (coreContentType != null) {
                 // Try DOCX
                 for (XWPFRelation relation : XWPFWordExtractor.SUPPORTED_TYPES) {
-                    if (coreContentType.equals(relation.getContentType())) {
+                    if (coreContentType.equalsIgnoreCase(relation.getContentType())) {
                         XWPFEventBasedWordExtractor wordExtractor =
                                 new XWPFEventBasedWordExtractor(pkg);
                         extractor = new SXWPFWordExtractorDecorator(metadata, context,
@@ -152,7 +152,7 @@ public class OOXMLExtractorFactory {
                 // Try PPTX
                 if (extractor == null) {
                     for (XSLFRelation relation : XSLF_RELATIONS) {
-                        if (relation.getContentType().equals(coreContentType)) {
+                        if (relation.getContentType().equalsIgnoreCase(coreContentType)) {
                             XSLFEventBasedPowerPointExtractor pptExtractor =
                                     new XSLFEventBasedPowerPointExtractor(pkg);
                             extractor = new SXSLFPowerPointExtractorDecorator(metadata, context,
@@ -163,7 +163,7 @@ public class OOXMLExtractorFactory {
                         }
                     }
                     if (extractor == null &&
-                            XSLFRelation.THEME_MANAGER.getContentType().equals(coreContentType)) {
+                            XSLFRelation.THEME_MANAGER.getContentType().equalsIgnoreCase(coreContentType)) {
                         XSLFEventBasedPowerPointExtractor pptExtractor =
                                 new XSLFEventBasedPowerPointExtractor(pkg);
                         extractor = new SXSLFPowerPointExtractorDecorator(metadata, context,
@@ -176,14 +176,14 @@ public class OOXMLExtractorFactory {
                 // Try XLSB
                 if (extractor == null &&
                         XSSFRelation.XLSB_BINARY_WORKBOOK.getContentType()
-                                .equals(coreContentType)) {
+                                .equalsIgnoreCase(coreContentType)) {
                     extractor = new XSSFBExcelExtractorDecorator(context, pkg, locale);
                 }
 
                 // Try XLSX
                 if (extractor == null) {
                     for (XSSFRelation relation : XSSF_RELATIONS) {
-                        if (relation.getContentType().equals(coreContentType)) {
+                        if (relation.getContentType().equalsIgnoreCase(coreContentType)) {
                             extractor = new XSSFExcelExtractorDecorator(context, pkg, locale);
                             break;
                         }

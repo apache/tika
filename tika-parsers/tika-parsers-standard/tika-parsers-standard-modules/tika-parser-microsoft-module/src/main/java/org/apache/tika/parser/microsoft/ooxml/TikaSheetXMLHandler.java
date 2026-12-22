@@ -44,9 +44,6 @@ class TikaSheetXMLHandler extends DefaultHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(TikaSheetXMLHandler.class);
 
-    private static final String NS_SPREADSHEETML =
-            "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-
     enum XssfDataType {
         BOOLEAN,
         ERROR,
@@ -140,7 +137,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
     @Override
     public void startElement(String uri, String localName, String qName,
                              Attributes attributes) throws SAXException {
-        if (uri != null && !uri.equals(NS_SPREADSHEETML)) {
+        if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
             return;
         }
         if (isIsOpen || "is".equals(localName)) {
@@ -241,7 +238,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
     @Override
     public void endElement(String uri, String localName, String qName)
             throws SAXException {
-        if (uri != null && !uri.equals(NS_SPREADSHEETML)) {
+        if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
             return;
         }
         if (isIsOpen) {
@@ -320,10 +317,10 @@ class TikaSheetXMLHandler extends DefaultHandler {
                                 thisStr = formatter.formatRawCellContents(
                                         d, this.formatIndex, this.formatString);
                             } catch (Exception e) {
-                                thisStr = fv;
+                                thisStr = XStringDecoder.decode(fv);
                             }
                         } else {
-                            thisStr = fv;
+                            thisStr = XStringDecoder.decode(fv);
                         }
                     }
                     break;
@@ -332,7 +329,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
                         thisStr = inlineString.getText();
                         scripted = toScriptedText(inlineString.getRuns());
                     } else {
-                        thisStr = value.toString();
+                        thisStr = XStringDecoder.decode(value.toString());
                     }
                     break;
                 case SST_STRING:
@@ -340,8 +337,11 @@ class TikaSheetXMLHandler extends DefaultHandler {
                     if (!sstIndex.isEmpty() && sharedStringsShim != null) {
                         try {
                             int idx = Integer.parseInt(sstIndex);
-                            thisStr = sharedStringsShim.getItemAt(idx);
-                            scripted = toScriptedText(sharedStringsShim.getScriptedRunsAt(idx));
+                            if (idx >= 0 && idx < sharedStringsShim.getCount()) {
+                                thisStr = sharedStringsShim.getItemAt(idx);
+                                scripted = toScriptedText(
+                                        sharedStringsShim.getScriptedRunsAt(idx));
+                            }
                         } catch (NumberFormatException ex) {
                             LOG.error("Failed to parse SST index '{}'", sstIndex, ex);
                         }

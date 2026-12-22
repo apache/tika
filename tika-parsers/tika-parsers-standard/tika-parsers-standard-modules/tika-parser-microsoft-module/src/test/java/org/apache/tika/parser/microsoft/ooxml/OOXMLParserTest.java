@@ -34,7 +34,6 @@ import org.apache.poi.util.LocaleUtil;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 
@@ -171,7 +170,6 @@ public class OOXMLParserTest extends MultiThreadedTikaTest {
     }
 
     @Test
-    @Disabled("OOXML-Strict not currently supported by POI, see #57699")
     public void testExcelStrict() throws Exception {
         Metadata metadata = new Metadata();
         ParseContext context = new ParseContext();
@@ -183,7 +181,8 @@ public class OOXMLParserTest extends MultiThreadedTikaTest {
                 metadata.get(HttpHeaders.CONTENT_TYPE));
         assertEquals("Sample Spreadsheet", metadata.get(TikaCoreProperties.TITLE));
         assertEquals("Nick Burch", metadata.get(TikaCoreProperties.CREATOR));
-        assertEquals("Spreadsheet for testing", metadata.get(TikaCoreProperties.DESCRIPTION));
+        assertEquals("This is a sample spreadsheet, for use when testing things",
+                metadata.get(TikaCoreProperties.DESCRIPTION));
         assertContains("Test spreadsheet", content);
         assertContains("This one is red", content);
         assertContains("cb=10", content);

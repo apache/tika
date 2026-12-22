@@ -1,0 +1,287 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.tika.parser.microsoft.ooxml;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import org.junit.jupiter.api.Test;
+
+import org.apache.tika.TikaTest;
+import org.apache.tika.io.TikaInputStream;
+import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.Office;
+
+public class OOXMLPoiParityTest extends TikaTest {
+
+    private static final String REL =
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    private static final String PKG_REL =
+            "http://schemas.openxmlformats.org/package/2006/relationships";
+    private static final String PML =
+            "http://schemas.openxmlformats.org/presentationml/2006/main";
+    private static final String DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    private static final String P188 =
+            "http://schemas.microsoft.com/office/powerpoint/2018/8/main";
+    private static final String MS_REL = "http://schemas.microsoft.com/office/2018/10/relationships";
+
+    @Test
+    public void testXlsxEscapes() throws Exception {
+        String sst = "<sst " + sml(false) + ">"
+                + "<si><t>line1_x000D__x000A_line2</t></si>"
+                + "<si><t>_x0041_BC</t></si>"
+                + "<si><r><t>run_x0042_</t></r><r><rPr><b/></rPr><t>two</t></r></si>"
+                // _x005F_ escapes the underscore of a literal _xHHHH_
+                + "<si><t>lit_x005F_x0041_</t></si>"
+                + "<si><t>not_x00G1_hex_x41_short_x0041</t></si>"
+                + "</sst>";
+        String sheet = "<worksheet " + sml(false) + "><sheetData><row r=\"1\">"
+                + "<c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c>"
+                + "<c r=\"C1\" t=\"s\"><v>2</v></c><c r=\"D1\" t=\"s\"><v>3</v></c>"
+                + "<c r=\"E1\" t=\"s\"><v>4</v></c>"
+                + "<c r=\"F1\" t=\"inlineStr\"><is><t>in_x0043_line</t></is></c>"
+                + "<c r=\"G1\" t=\"str\"><f>\"x\"</f><v>formula_x0044_</v></c>"
+                + "</row></sheetData></worksheet>";
+        String comments = "<comments " + sml(false) + "><authors><author>Author</author>"
+                + "</authors><commentList><comment ref=\"A1\" authorId=\"0\"><text><r>"
+                + "<t>com_x0046_ment</t></r></text></comment></commentList></comments>";
+        String xml = parse(xlsx(sst, sheet, comments, false, false));
+        assertContains("line1\r\nline2", xml.replace("&#13;", "\r"));
+        assertContains("<td>ABC</td>", xml);
+        assertContains("<td>runBtwo</td>", xml);
+        assertContains("<td>lit_x0041_</td>", xml);
+        assertContains("<td>not_x00G1_hex_x41_short_x0041</td>", xml);
+        assertContains("<td>inCline</td>", xml);
+        assertContains("<td>formulaD</td>", xml);
+        assertContains("comFment", xml);
+    }
+
+    @Test
+    public void testXStringDecoder() {
+        assertEquals("A", XStringDecoder.decode("_x0041_"));
+        assertEquals("aAb", XStringDecoder.decode("a_x0041_b"));
+        assertEquals("AB", XStringDecoder.decode("_x0041__x0042_"));
+        assertEquals("_x0041_", XStringDecoder.decode("_x005F_x0041_"));
+        assertEquals("_x_x0041", XStringDecoder.decode("_x_x0041"));
+        assertEquals("_xA", XStringDecoder.decode("_x_x0041_"));
+        assertEquals("_x004", XStringDecoder.decode("_x004"));
+        // a surrogate pair is two escapes
+        assertEquals("\uD83D\uDE00", XStringDecoder.decode("_xD83D__xDE00_"));
+        assertEquals("_x\u0661234_", XStringDecoder.decode("_x\u0661234_"));
+    }
+
+    @Test
+    public void testPptxModernComments() throws Exception {
+        String alice = "{11111111-AAAA-4BBB-8CCC-000000000001}";
+        String bob = "{11111111-AAAA-4BBB-8CCC-000000000002}";
+        String authors = "<p188:authorLst xmlns:p188=\"" + P188 + "\">"
+                + "<p188:author id=\"" + alice + "\" name=\"Alice Author\" initials=\"AA\" "
+                + "userId=\"a\" providerId=\"AD\"/>"
+                + "<p188:author id=\"" + bob + "\" name=\"Bob Builder\" userId=\"b\" "
+                + "providerId=\"AD\"/></p188:authorLst>";
+        // the replies come before the text of the comment they reply to
+        String comments = "<p188:cmLst xmlns:p188=\"" + P188 + "\" xmlns:a=\"" + DML + "\">"
+                + "<p188:cm id=\"{22222222-AAAA-4BBB-8CCC-000000000001}\" authorId=\"" + alice
+                + "\" created=\"2026-12-21T09:30:00.000\">"
+                + "<p188:replyLst><p188:reply id=\"{22222222-AAAA-4BBB-8CCC-000000000002}\" "
+                + "authorId=\"" + bob + "\" created=\"2026-12-21T09:31:00.000\">"
+                + "<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>First reply</a:t></a:r>"
+                + "</a:p><a:p><a:r><a:t>second line</a:t></a:r></a:p></p188:txBody>"
+                + "</p188:reply></p188:replyLst>"
+                + "<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Open thread: a question"
+                + "</a:t></a:r></a:p></p188:txBody></p188:cm>"
+                + "<p188:cm id=\"{22222222-AAAA-4BBB-8CCC-000000000004}\" authorId=\"" + bob
+                + "\" status=\"resolved\" created=\"2026-12-21T09:30:00.000\">"
+                + "<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Resolved thread: please fix"
+                + "</a:t></a:r></a:p></p188:txBody></p188:cm></p188:cmLst>";
+        XMLResult r = parseResult(pptx(authors, comments));
+        assertContains("<p class=\"slide-comment\"><b>Alice Author (AA)</b>"
+                + "Open thread: a question</p>", r.xml);
+        assertContains("<p class=\"slide-comment-reply\"><b>Bob Builder</b>First reply\n"
+                + "second line</p>", r.xml);
+        assertContains("<p class=\"slide-comment\"><b>Bob Builder</b>"
+                + "Resolved thread: please fix</p>", r.xml);
+        assertTrue(r.xml.indexOf("Open thread") < r.xml.indexOf("First reply"));
+        assertEquals(List.of("Alice Author", "Bob Builder"), sorted(
+                r.metadata.getValues(Office.COMMENT_PERSONS)));
+    }
+
+    @Test
+    public void testDocxSymEx() throws Exception {
+        String xml = getXML("testWORD_symEx.docx").xml;
+        assertContains("Symbols: [\uD83D\uDE00] [\uD835\uDFD8]", xml);
+    }
+
+    @Test
+    public void testDocxSdtRowsAndRuns() throws Exception {
+        assertContains("<td>SDT Cell 1</td>\t<td>SDT Cell 2</td>",
+                getXML("testWORD_sdt_table_row.docx").xml);
+        String xml = getXML("testWORD_sdt_paragraph.docx").xml;
+        assertContains("<p>Before <b>SDT Run with RPr</b> After</p>", xml);
+        assertContains("<p>Before No RPr SDT Run without RPr After</p>", xml);
+        assertContains("<p><b>First</b> Middle <i>Second</i></p>", xml);
+    }
+
+    @Test
+    public void testXlsxThreadedComment() throws Exception {
+        XMLResult r = getXML("testEXCEL_threaded_comment.xlsx");
+        assertContains("<div class=\"threaded-comment\"><p>testing", r.xml);
+        assertEquals("true", r.metadata.get(Office.HAS_COMMENTS));
+    }
+
+    @Test
+    public void testStrictXlsxRelatedParts() throws Exception {
+        String sst = "<sst " + sml(true) + "><si><t>strict cell</t></si></sst>";
+        String sheet = "<worksheet " + sml(true) + "><sheetData><row r=\"1\">"
+                + "<c r=\"A1\" t=\"s\"><v>0</v></c>"
+                + "<c r=\"B1\" t=\"inlineStr\"><is><t>inline</t></is></c>"
+                // an index past the end of the shared strings is an empty cell
+                + "<c r=\"C1\" t=\"s\"><v>99</v></c>"
+                + "</row></sheetData></worksheet>";
+        String comments = "<comments " + sml(true) + "><authors><author>Author</author>"
+                + "</authors><commentList><comment ref=\"A1\" authorId=\"0\"><text><r>"
+                + "<t>strict comment</t></r></text></comment></commentList></comments>";
+        String xml = parse(xlsx(sst, sheet, comments, true, false));
+        assertContains("<td>strict cell", xml);
+        assertContains("<td>inline</td>", xml);
+        assertContains("strict comment", xml);
+    }
+
+    @Test
+    public void testContentTypeCase() throws Exception {
+        String xml = parse(xlsx("<sst " + sml(false) + "><si><t>cased</t></si></sst>",
+                "<worksheet " + sml(false) + "><sheetData><row r=\"1\">"
+                        + "<c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData></worksheet>",
+                "<comments " + sml(false) + "/>", false, true));
+        assertContains("<td>cased</td>", xml);
+    }
+
+    private static List<String> sorted(String[] values) {
+        String[] copy = values.clone();
+        Arrays.sort(copy);
+        return List.of(copy);
+    }
+
+    private String parse(byte[] bytes) throws Exception {
+        return parseResult(bytes).xml;
+    }
+
+    private XMLResult parseResult(byte[] bytes) throws Exception {
+        try (TikaInputStream tis = TikaInputStream.get(bytes)) {
+            return getXML(tis, AUTO_DETECT_PARSER, new Metadata());
+        }
+    }
+
+    private static String sml(boolean strict) {
+        return "xmlns=\"" + (strict ? "http://purl.oclc.org/ooxml/spreadsheetml/main"
+                : "http://schemas.openxmlformats.org/spreadsheetml/2006/main") + "\"";
+    }
+
+    private static byte[] xlsx(String sharedStrings, String sheet, String comments,
+                               boolean strict, boolean upperCaseMainType) throws Exception {
+        String rel = strict ? "http://purl.oclc.org/ooxml/officeDocument/relationships" : REL;
+        String ct = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("[Content_Types].xml", types()
+                + override("/xl/workbook.xml", upperCaseMainType
+                ? (ct + "sheet.main+xml").toUpperCase(Locale.ROOT) : ct + "sheet.main+xml")
+                + override("/xl/worksheets/sheet1.xml", ct + "worksheet+xml")
+                + override("/xl/sharedStrings.xml", ct + "sharedStrings+xml")
+                + override("/xl/comments1.xml", ct + "comments+xml") + "</Types>");
+        parts.put("_rels/.rels", rels(rel("rId1", rel + "/officeDocument", "xl/workbook.xml")));
+        parts.put("xl/_rels/workbook.xml.rels",
+                rels(rel("rId1", rel + "/worksheet", "worksheets/sheet1.xml")
+                        + rel("rId2", rel + "/sharedStrings", "sharedStrings.xml")));
+        parts.put("xl/workbook.xml", "<workbook " + sml(strict) + " xmlns:r=\"" + rel + "\"><sheets>"
+                + "<sheet name=\"Sheet1\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>");
+        parts.put("xl/worksheets/sheet1.xml", sheet);
+        parts.put("xl/worksheets/_rels/sheet1.xml.rels",
+                rels(rel("rId1", rel + "/comments", "../comments1.xml")));
+        parts.put("xl/sharedStrings.xml", sharedStrings);
+        parts.put("xl/comments1.xml", comments);
+        return zip(parts);
+    }
+
+    private static byte[] pptx(String authors, String comments) throws Exception {
+        String ct = "application/vnd.openxmlformats-officedocument.presentationml.";
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("[Content_Types].xml", types()
+                + override("/ppt/presentation.xml", ct + "presentation.main+xml")
+                + override("/ppt/slides/slide1.xml", ct + "slide+xml")
+                + override("/ppt/authors.xml", "application/vnd.ms-powerpoint.authors+xml")
+                + override("/ppt/comments/modernComment_100_0.xml",
+                "application/vnd.ms-powerpoint.comments+xml") + "</Types>");
+        parts.put("_rels/.rels", rels(rel("rId1", REL + "/officeDocument",
+                "ppt/presentation.xml")));
+        parts.put("ppt/_rels/presentation.xml.rels",
+                rels(rel("rId2", REL + "/slide", "slides/slide1.xml")
+                        + rel("rId3", MS_REL + "/authors", "authors.xml")));
+        parts.put("ppt/presentation.xml", "<p:presentation xmlns:p=\"" + PML + "\" xmlns:r=\""
+                + REL + "\"><p:sldIdLst><p:sldId id=\"256\" r:id=\"rId2\"/></p:sldIdLst>"
+                + "</p:presentation>");
+        parts.put("ppt/slides/slide1.xml", "<p:sld xmlns:p=\"" + PML + "\" xmlns:a=\"" + DML
+                + "\"><p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/><a:p><a:r><a:t>slide text"
+                + "</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>");
+        parts.put("ppt/slides/_rels/slide1.xml.rels",
+                rels(rel("rId1", MS_REL + "/comments", "../comments/modernComment_100_0.xml")));
+        parts.put("ppt/authors.xml", authors);
+        parts.put("ppt/comments/modernComment_100_0.xml", comments);
+        return zip(parts);
+    }
+
+    private static String types() {
+        return "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-"
+                + "package.relationships+xml\"/>"
+                + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>";
+    }
+
+    private static String override(String part, String contentType) {
+        return "<Override PartName=\"" + part + "\" ContentType=\"" + contentType + "\"/>";
+    }
+
+    private static String rel(String id, String type, String target) {
+        return "<Relationship Id=\"" + id + "\" Type=\"" + type + "\" Target=\"" + target
+                + "\"/>";
+    }
+
+    private static String rels(String relationships) {
+        return "<Relationships xmlns=\"" + PKG_REL + "\">" + relationships + "</Relationships>";
+    }
+
+    private static byte[] zip(Map<String, String> parts) throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(bos)) {
+            for (Map.Entry<String, String> e : parts.entrySet()) {
+                zos.putNextEntry(new ZipEntry(e.getKey()));
+                zos.write(e.getValue().getBytes(UTF_8));
+                zos.closeEntry();
+            }
+        }
+        return bos.toByteArray();
+    }
+}

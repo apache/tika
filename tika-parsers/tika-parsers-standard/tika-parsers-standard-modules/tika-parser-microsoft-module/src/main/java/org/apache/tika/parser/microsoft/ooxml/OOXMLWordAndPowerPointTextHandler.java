@@ -62,6 +62,10 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String PPR_CHANGE = "pPrChange";
     private final static String T = "t";
     private final static String TAB = "tab";
+    // w16se:symEx, a symbol by its Unicode code point; the font is only a rendering hint
+    private final static String SYM_EX = "symEx";
+    private final static String SYM_EX_NS =
+            "http://schemas.microsoft.com/office/word/2015/wordml/symex";
     private final static String B = "b";
     private final static String ILVL = "ilvl";
     private final static String NUM_ID = "numId";
@@ -335,6 +339,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inT = true;
         } else if (TAB.equals(localName)) {
             runBuffer.append(TAB_CHAR);
+        } else if (SYM_EX.equals(localName) && SYM_EX_NS.equals(uri)) {
+            appendSymEx(atts.getValue(SYM_EX_NS, "char"));
         } else if (P.equals(localName)) {
             lastStartElementWasP = true;
             // Push a fresh frame for this <w:p>. A nested <w:p> (e.g., inside
@@ -959,6 +965,22 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         inR = false;
         runBuffer.setLength(0);
         currRunProperties.reset();
+    }
+
+    private void appendSymEx(String hex) {
+        if (hex == null) {
+            return;
+        }
+        try {
+            int codePoint = Integer.parseInt(hex, 16);
+            if (codePoint > 0 && Character.isValidCodePoint(codePoint)
+                    && !(codePoint >= Character.MIN_SURROGATE
+                    && codePoint <= Character.MAX_SURROGATE)) {
+                runBuffer.appendCodePoint(codePoint);
+            }
+        } catch (NumberFormatException e) {
+            //swallow
+        }
     }
 
     @Override
