@@ -28,6 +28,8 @@ import org.apache.poi.openxml4j.opc.PackagePartName;
 import org.apache.poi.openxml4j.opc.PackageRelationship;
 import org.apache.poi.openxml4j.opc.PackageRelationshipCollection;
 import org.apache.poi.openxml4j.opc.PackagingURIHelper;
+import org.apache.poi.xssf.binary.XSSFBCommentsTable;
+import org.apache.poi.xssf.binary.XSSFBSharedStringsTable;
 import org.apache.poi.xssf.binary.XSSFBSheetHandler;
 import org.apache.poi.xssf.binary.XSSFBStylesTable;
 import org.apache.poi.xssf.eventusermodel.XSSFBReader;
@@ -63,7 +65,7 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
             throws SAXException, IOException {
         OPCPackage container = opcPackage;
 
-        TikaXSSFBSharedStringsTable strings;
+        XSSFBSharedStringsTable strings;
         XSSFBReader.SheetIterator iter;
         XSSFBReader xssfReader;
         XSSFBStylesTable styles;
@@ -75,7 +77,7 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
             }
             styles = xssfReader.getXSSFBStylesTable();
             iter = (XSSFBReader.SheetIterator) xssfReader.getSheetsData();
-            strings = new TikaXSSFBSharedStringsTable(container);
+            strings = new XSSFBSharedStringsTable(container);
         } catch (OpenXML4JException e) {
             throw new IOException(e);
         }
@@ -88,9 +90,8 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
 
             SheetTextAsHTML sheetExtractor = new SheetTextAsHTML(config, xhtml);
 
-            // Parse comments with our own binary parser that avoids xmlbeans
-            TikaXSSFBCommentsTable tikaComments = parseBinaryComments(sheetPart);
-            if (tikaComments != null && tikaComments.hasComments()) {
+            XSSFBCommentsTable comments = parseBinaryComments(sheetPart);
+            if (comments != null && !comments.getAddresses().isEmpty()) {
                 metadata.set(Office.HAS_COMMENTS, true);
             }
 
@@ -100,21 +101,13 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
             xhtml.startElement("table");
             xhtml.startElement("tbody");
 
-            // Pass null for POI's comments table to avoid xmlbeans dependency.
-            // Comments are emitted separately after sheet processing.
             XSSFBSheetHandler xssfbSheetHandler =
-                    new XSSFBSheetHandler(stream, styles, null, strings,
+                    new XSSFBSheetHandler(stream, styles, comments, strings,
                             sheetExtractor, formatter, false);
             xssfbSheetHandler.parse();
 
             xhtml.endElement("tbody");
             xhtml.endElement("table");
-
-            // Emit comments after the table (since we bypass POI's inline
-            // comment handling to avoid xmlbeans dependency)
-            if (tikaComments != null) {
-                tikaComments.emitAllComments(xhtml);
-            }
 
             for (String header : sheetExtractor.headers) {
                 extractHeaderFooter(header, xhtml);
@@ -131,7 +124,7 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
     private static final String RELATION_COMMENTS =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments";
 
-    private TikaXSSFBCommentsTable parseBinaryComments(PackagePart sheetPart) {
+    private XSSFBCommentsTable parseBinaryComments(PackagePart sheetPart) {
         try {
             PackageRelationshipCollection rels =
                     sheetPart.getRelationshipsByType(RELATION_COMMENTS);
@@ -146,9 +139,10 @@ public class XSSFBExcelExtractorDecorator extends XSSFExcelExtractorDecorator {
                 return null;
             }
             try (InputStream is = commentsPart.getInputStream()) {
-                return new TikaXSSFBCommentsTable(is);
+                return new XSSFBCommentsTable(is);
             }
-        } catch (InvalidFormatException | IOException e) {
+        } catch (InvalidFormatException | IOException | RuntimeException e) {
+            // comments are not critical; POI throws on e.g. an author index out of range
             return null;
         }
     }
