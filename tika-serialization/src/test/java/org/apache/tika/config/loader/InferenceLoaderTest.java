@@ -158,6 +158,21 @@ public class InferenceLoaderTest {
                 "a TEXT binding adds nothing to the chain");
     }
 
+    /** A binding sends text whole only by asking: this module has no markdown-chunker to default to. */
+    @Test
+    public void testTextBindingWithoutAChunker() throws Exception {
+        TikaLoader none = load("{" + ENGINES + ", \"inference\": [ { \"engine\": \"one\","
+                + " \"input\": \"TEXT\", \"tasks\": [\"test-task\"], \"chunker\": \"none\" } ] }");
+        assertNull(none.get(InferenceDispatcher.class).getBound().get(0).binding().getChunker());
+
+        TikaConfigException e = assertThrows(TikaConfigException.class,
+                () -> load("{" + ENGINES + ", \"inference\": [ { \"id\": \"t\", \"engine\": \"one\","
+                        + " \"input\": \"TEXT\", \"tasks\": [\"test-task\"] } ] }")
+                        .get(InferenceDispatcher.class));
+        assertTrue(e.getMessage().contains("\"t\"") && e.getMessage().contains("\"chunker\": \"none\""),
+                e.getMessage());
+    }
+
     @Test
     public void testChunkerMisconfigurationsFailLoad() {
         String[] bad = {
@@ -167,6 +182,8 @@ public class InferenceLoaderTest {
                     + " \"tasks\": [\"test-task\"], \"chunker\": { \"no-such-chunker\": {} } } ] }",
             "{" + ENGINES + ", \"inference\": [ { \"engine\": \"one\", \"input\": \"TEXT\","
                     + " \"tasks\": [\"test-task\"], \"chunker\": \"test-chunker\" } ] }",
+            "{" + ENGINES + ", \"inference\": [ { \"engine\": \"one\", \"input\": \"IMAGES\","
+                    + " \"tasks\": [\"test-task\"], \"chunker\": \"none\" } ] }",
             "{" + ENGINES + ", \"inference\": [ { \"engine\": \"one\", \"input\": \"TEXT\","
                     + " \"tasks\": [\"test-task\"], \"chunker\": { \"test-engine\": {} } } ] }",
         };

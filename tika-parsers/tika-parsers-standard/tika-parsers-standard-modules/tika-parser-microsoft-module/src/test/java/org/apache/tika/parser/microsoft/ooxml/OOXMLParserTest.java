@@ -505,6 +505,9 @@ public class OOXMLParserTest extends MultiThreadedTikaTest {
         assertContains("test comment2", xml);
 
         assertContains("comment4 (end of row)", xml);
+        // a comment is written in its own cell
+        assertContains("<td>comment6<br />", xml);
+        assertNotContained("cell-comment", xml);
 
 
         assertContains("<td>1/4</td>", xml);

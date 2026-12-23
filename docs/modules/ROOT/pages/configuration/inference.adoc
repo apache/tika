@@ -206,7 +206,12 @@ A list of bindings. Each names an engine, says what it is fed, and what to ask:
   document; for `TEXT`, how many chunks across the tree; for `MEDIA`, how many segments of one
   file (480 unless set: the ceiling a request's `media` block cannot raise); -1 for no limit.
 `chunker`:: `TEXT` only: how a document's text is cut, `{ "markdown-chunker": { "maxChunkWords":
-  500, "overlapWords": 60 } }`. Without one the whole text is one chunk. See <<markdown-chunker>>.
+  500, "overlapWords": 60 } }`. Without one, `markdown-chunker` cuts it at its defaults.
+  `"chunker": "none"` sends a document's text whole, as one chunk: only for an engine whose
+  input limit your longest document fits, since a longer text is rejected or cut short by the
+  engine, and one over `maxBytes` is skipped. Text is never sent whole unasked: where
+  `markdown-chunker` is not on the classpath (it is in `tika-inference`), a `TEXT` binding that
+  names no chunker fails at startup. See <<markdown-chunker>>.
 `maxBytes`:: Largest unit the binding accepts (20 MB unless set; -1 for no limit); larger
   ones are skipped and counted. For `MEDIA` the unit is one cut segment, not the file: a
   film of any size is offered, and a segment over the limit is the one that is skipped.

@@ -107,6 +107,18 @@ public class TikaServerIntegrationTest extends IntegrationTestBase {
         assertNotEquals(0, process.exitValue());
     }
 
+    /** /chunk is opt-in: a server with the default endpoints has no such path. */
+    @Test
+    public void testChunkOffByDefault() throws Exception {
+        startProcess(new String[]{"-config", getConfig("tika-config-server-default-endpoints.json")});
+        testBaseline();
+        Response response = WebClient
+                .create(endPoint + "/chunk")
+                .query("inputs", "text")
+                .put("# heading");
+        assertEquals(404, response.getStatus());
+    }
+
     @Test
     public void test1WayTLS() throws Exception {
         startProcess(new String[]{"-config", ProcessUtils.escapeCommandLine(TIKA_TLS_ONE_WAY_CONFIG

@@ -576,6 +576,13 @@ forks starving each other of CPU is what "too large for this host" looks like. N
 raises an error naming `numClients`, so size it deliberately — see
 xref:pipes/cpu-sizing.adoc[Forked-JVM CPU and Heap Sizing].
 
+=== `/chunk`: Tika's Chunks Without an Engine
+
+New in 4.x, with no 3.x counterpart: `/chunk` returns the chunks `inference` would send to an
+engine -- pieces of Markdown, a PDF's rendered pages, audio and video segments -- so you can
+run the embedding jobs yourself. It is off by default: list `chunk` under `server.endpoints`.
+See xref:using-tika/server/index.adoc#_chunks_for_your_own_embedding_chunk[Chunks for your own embedding].
+
 === Performance Optimizations
 
 * TCP_NODELAY enabled for reduced latency on small requests

@@ -40,6 +40,7 @@ import org.apache.tika.parser.inference.InferenceTask;
 import org.apache.tika.parser.inference.InputKind;
 import org.apache.tika.parser.inference.Modality;
 import org.apache.tika.parser.inference.TextChunker;
+import org.apache.tika.serialization.ComponentNameResolver;
 
 /**
  * Loads {@code "inference"}: bindings of a named engine to an input kind and tasks. Every
@@ -51,6 +52,10 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
     private static final Logger LOG = LoggerFactory.getLogger(InferenceLoader.class);
 
     static final String KEY = "inference";
+    /** What cuts a TEXT binding's text when the binding does not say. */
+    static final String DEFAULT_CHUNKER = "markdown-chunker";
+    /** A TEXT binding's {@code "chunker"} value for no chunker: the whole text is one chunk. */
+    static final String NO_CHUNKER = "none";
     private static final Set<String> KNOWN = Set.of("id", "engine", "input", "tasks",
             "maxChunks", "maxBytes", "enabled", "_mime-include", "_mime-exclude", "chunker",
             "minWidth", "minHeight", "modality");
@@ -210,21 +215,42 @@ class InferenceLoader implements ComponentLoader<InferenceDispatcher> {
         }
     }
 
-    /** {@code "chunker": {"<name>": {...}}} on a TEXT binding; absent means one chunk per document. */
+    /**
+     * {@code "chunker": {"<name>": {...}}} on a TEXT binding. Absent means
+     * {@value #DEFAULT_CHUNKER} at its defaults; {@code "none"} means one chunk per document.
+     */
     private static TextChunker chunker(JsonNode entry, String id, InputKind input,
                                        LoaderContext context) throws TikaConfigException {
         if (!entry.has("chunker")) {
-            return null;
+            if (input != InputKind.TEXT) {
+                return null;
+            }
+            try {
+                ComponentNameResolver.resolveClass(DEFAULT_CHUNKER, context.getClassLoader());
+            } catch (ClassNotFoundException e) {
+                // never the whole text by default: that is asked for
+                throw new TikaConfigException("binding \"" + id + "\" is on TEXT and names no "
+                        + "chunker, and the default, " + DEFAULT_CHUNKER + " (in tika-inference), "
+                        + "is not on the classpath; name a chunker, or say \"chunker\": \""
+                        + NO_CHUNKER + "\" to send each document's text whole");
+            }
+            return ComponentInstantiator.instantiateComponent(DEFAULT_CHUNKER,
+                    context.getObjectMapper().createObjectNode(), context.getObjectMapper(),
+                    context.getClassLoader(), TextChunker.class, true);
         }
         if (input != InputKind.TEXT) {
             throw new TikaConfigException("binding \"" + id + "\": \"chunker\" applies to TEXT "
                     + "bindings; " + input + " units are not chunked");
         }
         JsonNode node = entry.get("chunker");
+        if (node.isTextual() && NO_CHUNKER.equals(node.asText())) {
+            return null;
+        }
         if (!node.isObject() || node.size() != 1) {
             throw new TikaConfigException("binding \"" + id + "\": \"chunker\" must be one "
                     + "{\"<chunker>\": {...}} object, e.g. {\"markdown-chunker\": "
-                    + "{\"maxChunkWords\": 500}}");
+                    + "{\"maxChunkWords\": 500}}, or \"" + NO_CHUNKER + "\" to send a document's "
+                    + "text whole");
         }
         Map.Entry<String, JsonNode> type = node.fields().next();
         try {

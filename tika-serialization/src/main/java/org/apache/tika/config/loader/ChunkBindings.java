@@ -89,7 +89,7 @@ public final class ChunkBindings {
             if (window.getOverlapWords() >= 0) {
                 config.put("overlapWords", window.getOverlapWords());
             }
-            builder.chunker(ComponentInstantiator.instantiateComponent("markdown-chunker", config,
+            builder.chunker(ComponentInstantiator.instantiateComponent(InferenceLoader.DEFAULT_CHUNKER, config,
                     mapper, loader, TextChunker.class, true));
         }
         InferenceTask task = ComponentInstantiator.instantiateComponent("embed",
