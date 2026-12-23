@@ -64,6 +64,15 @@ public interface ParseHook {
     }
 
     /**
+     * Whether this hook wants this page, asked once per page, in order, before it is rendered
+     * for the hooks, by a parser that got true from {@link #wantsPages}.
+     */
+    default boolean wantsPage(MediaType renderType, Metadata document, int page,
+                              ParseContext context) throws TikaException {
+        return true;
+    }
+
+    /**
      * A page of {@code document} rendered by its own parser; {@code page} is 1-based,
      * {@code bytes} and {@code parent} as in {@link #offer}.
      */

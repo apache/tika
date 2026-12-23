@@ -114,6 +114,30 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
         return wants(InputKind.PAGES, renderType, context);
     }
 
+    /** Numbers the page for a {@link ChunkCapture} and declines one outside its window. */
+    @Override
+    public boolean wantsPage(MediaType renderType, Metadata document, int page,
+                             ParseContext context) throws TikaException {
+        ChunkCapture capture = ChunkCapture.get(context);
+        if (capture == null) {
+            return true;
+        }
+        State state = state(context);
+        state.page = -1;
+        for (Bound b : bound) {
+            InferenceBinding binding = b.binding();
+            if (runs(binding, context) && binding.accepts(InputKind.PAGES, renderType, document)) {
+                state.page = capture.claim();
+                return capture.wants(state.page) && underMaxChunks(binding, state.page);
+            }
+        }
+        return false;
+    }
+
+    private static boolean underMaxChunks(InferenceBinding binding, int index) {
+        return binding.getMaxChunks() < 0 || index < binding.getMaxChunks();
+    }
+
     @Override
     public void offerPage(MediaType type, Metadata document, Metadata parent, int page,
                           Path bytes, ParseContext context) throws IOException, TikaException {
@@ -168,9 +192,38 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
         State state = state(context);
         long size = Files.size(source);
         InferenceUnit unit = null;
+        ChunkCapture capture = ChunkCapture.get(context);
         for (Bound b : bound) {
             InferenceBinding binding = b.binding();
             if (!runs(binding, context) || !binding.accepts(kind, type, target)) {
+                continue;
+            }
+            if (capture != null && kind != InputKind.MEDIA) {
+                // maxChunks counts candidates here: an unrendered page's size is not known
+                int index = page >= 0 ? state.page : capture.claim();
+                state.page = -1;
+                if (!capture.wants(index) || !underMaxChunks(binding, index)) {
+                    continue;
+                }
+                if (binding.getMaxBytes() >= 0 && size > binding.getMaxBytes()) {
+                    state.dropped.merge(tooLarge(binding, context), 1, Integer::sum);
+                    continue;
+                }
+                long payload = ChunkCapture.encodedLength(size);
+                if (capture.remaining() < payload && !capture.admitted().isEmpty()) {
+                    // closes the window without a copy
+                    capture.admit(index, payload);
+                    continue;
+                }
+                // the unit first: an admitted candidate always has one
+                ParseHooks.Run run = context.get(ParseHooks.Run.class);
+                InferenceUnit captured = new InferenceUnit(kind, type, target, parent,
+                        idPath(target, run), parent == null ? null : idPath(parent, run),
+                        held(source, parent, page, state), page);
+                if (capture.admit(index, payload)) {
+                    state.byBinding.computeIfAbsent(binding.getId(), k -> new ArrayList<>())
+                            .add(captured);
+                }
                 continue;
             }
             // a media unit is the whole file; maxBytes and maxChunks bound its segments, in the task
@@ -230,6 +283,9 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 }
                 List<InferenceUnit> kept = aim(units, root, lookup);
                 for (InferenceTask task : b.tasks()) {
+                    if (ChunkCapture.get(context) != null && !task.captures()) {
+                        continue;
+                    }
                     try {
                         task.run(b.binding(), kept, b.engine(), context);
                     } catch (TempLimitReachedException e) {
@@ -237,13 +293,13 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                     } catch (Exception e) {
                         LOG.warn("inference binding {} failed", b.binding().getId(), e);
                         root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                                "inference binding " + b.binding().getId() + ": " + reason(e));
+                                label(context) + b.binding().getId() + ": " + reason(e));
                     }
                 }
             }
             for (Map.Entry<String, Integer> e : state.dropped.entrySet()) {
                 root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                        "inference binding " + e.getKey() + ": skipped " + e.getValue() + " units");
+                        label(context) + e.getKey() + ": skipped " + e.getValue() + " units");
             }
         } finally {
             try {
@@ -332,13 +388,16 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 units.add(new InferenceUnit(type, metadata, null, text));
             }
             if (skipped > 0) {
-                root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING, "inference binding "
-                        + binding.getId() + " over maxBytes: skipped " + skipped + " units");
+                root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING, label(context)
+                        + tooLarge(binding, context) + ": skipped " + skipped + " units");
             }
             if (units.isEmpty()) {
                 continue;
             }
             for (InferenceTask task : b.tasks()) {
+                if (ChunkCapture.get(context) != null && !task.captures()) {
+                    continue;
+                }
                 try {
                     task.run(binding, units, b.engine(), context);
                 } catch (TempLimitReachedException e) {
@@ -346,7 +405,7 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
                 } catch (Exception e) {
                     LOG.warn("inference binding {} failed", binding.getId(), e);
                     root.add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
-                            "inference binding " + binding.getId() + ": " + reason(e));
+                            label(context) + binding.getId() + ": " + reason(e));
                 }
             }
         }
@@ -393,6 +452,17 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
         return state;
     }
 
+    // a chunk window's bindings are the caller's inputs, not configured ones
+    private static String label(ParseContext context) {
+        return ChunkCapture.get(context) == null ? "inference binding " : "";
+    }
+
+    // a window has a maxBytes of its own; this is the limit on one unit
+    private static String tooLarge(InferenceBinding binding, ParseContext context) {
+        return ChunkCapture.get(context) == null ? binding.getId() + " over maxBytes"
+                : binding.getId() + " larger than " + binding.getMaxBytes() + " bytes";
+    }
+
     /** A refused connection has no message. */
     private static String reason(Exception e) {
         return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
@@ -403,6 +473,8 @@ public final class InferenceDispatcher implements ParseHook, TransientParseState
         final Map<String, List<InferenceUnit>> byBinding = new LinkedHashMap<>();
         final Map<String, Integer> dropped = new LinkedHashMap<>();
         final TemporaryResources tmp = new TemporaryResources();
+        // the number wantsPage gave the page being offered
+        int page = -1;
         private Set<String> selected;
         private boolean resolved;
 
