@@ -73,6 +73,7 @@ public final class TikaServerMetrics implements AutoCloseable {
     static final String REQUESTS = "tika_server_requests";
     static final String REQUEST_SIZE = "tika_server_request_size_bytes";
     static final String REJECTED = "tika_server_rejected_total";
+    static final String RESPONSES_CUT_OFF = "tika_server_responses_cut_off_total";
     static final String TASKS_ACTIVE = "tika_server_tasks_active";
     static final String REQUEST_BYTES_IN_FLIGHT = "tika_server_request_body_in_flight_bytes";
     static final String PIPES_WORKERS = "tika_pipes_workers";
@@ -173,6 +174,15 @@ public final class TikaServerMetrics implements AutoCloseable {
                     .register(registry)
                     .increment();
         }
+    }
+
+    /** A response that ended before its body was written; its request is already counted with the status sent. */
+    public void recordResponseCutOff(String reason) {
+        Counter.builder(RESPONSES_CUT_OFF)
+                .tag(TAG_REASON, reason)
+                .description("Responses cut off before the body was written")
+                .register(registry)
+                .increment();
     }
 
     void recordRequestSize(String endpoint, long bytes) {

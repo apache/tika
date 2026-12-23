@@ -148,6 +148,13 @@ Release 4.4.0 - ???
      
   SERVER, PIPES AND OPERATIONS
 
+   * tika-server: a client that closes the connection while its response is being written,
+     or stops reading it until idleTimeoutMillis closes the connection, is one INFO line
+     from the TransferLimitLog logger. It was an ERROR, two WARNs and their stack traces.
+     The new metric tika_server_responses_cut_off_total counts these (reason="client_gone",
+     "idle_timeout") and responses cut off by maxResponseWriteMillis
+     (reason="write_timeout") (TIKA-5140).
+
    * tika-server: /chunk returns the chunks the embed task would send to an engine, to the
      caller instead: chunks of Markdown the caller sends, a PDF's page renders, and audio
      and video segments. The request says which the upload is (inputs); nothing is

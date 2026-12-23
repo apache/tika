@@ -330,6 +330,8 @@ public class TikaServerProcess {
             metricsServer = new MetricsServer(tikaServerConfig.getHost(),
                     tikaServerConfig.getMetricsPort(), metrics);
         }
+        providers.add(new ResponseWriteDeadlineInterceptor(tikaServerConfig.getMaxResponseWriteMillis(),
+                metrics == null ? null : metrics::recordResponseCutOff));
 
         sf.setResourceProviders(resourceProviders);
 
@@ -469,7 +471,6 @@ public class TikaServerProcess {
         writers.add(new MaxRequestSizeFilter.RequestTooLargeExceptionMapper());
         writers.add(new MaxRequestSizeFilter.RequestTimeoutExceptionMapper());
         writers.add(new MaxRequestSizeFilter.RequestBudgetExceededExceptionMapper());
-        writers.add(new ResponseWriteDeadlineInterceptor(tikaServerConfig.getMaxResponseWriteMillis()));
         writers.add(new ResponseWriteDeadlineInterceptor.ResponseWriteTimeoutExceptionMapper());
 
         // setRequestLogLevel rejects anything but debug/info, so no validation needed here.
