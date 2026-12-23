@@ -391,7 +391,9 @@ nothing else. It does not count, and Tika has no way to cap:
 
 * temp files written inside the third-party libraries Tika parses with;
 * anything an external program writes (tesseract, unrar, readpst, pdftoppm, dwgread,
-  ffmpeg): its output and its own scratch files.
+  ffmpeg): its output and its own scratch files. For ffmpeg, the segments cut for a MEDIA
+  inference binding, the number on disk at once is bounded another way; see
+  xref:configuration/inference.adoc#media[Media].
 
 Nor does it count what tika-server holds outside the fork: an uploaded document, which the
 server spools itself and `maxRequestSizeBytes` bounds, and the copy of the finished zip
