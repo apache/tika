@@ -49,6 +49,7 @@ public class ChunkWindow implements Serializable {
     private long maxBytes = 1024 * 1024;
     private int maxChunkWords = -1;
     private int overlapWords = -1;
+    private boolean plainText;
     private boolean probe;
     private int segmentSeconds = -1;
     private int segmentOverlap = -1;
@@ -120,6 +121,15 @@ public class ChunkWindow implements Serializable {
 
     public void setOverlapWords(int overlapWords) {
         this.overlapWords = overlapWords;
+    }
+
+    /** TEXT only: the text is not Markdown, and is cut by the plain-text chunker. */
+    public boolean isPlainText() {
+        return plainText;
+    }
+
+    public void setPlainText(boolean plainText) {
+        this.plainText = plainText;
     }
 
     /** MEDIA only: the {@code media.segment} length; -1 for the configured one. */

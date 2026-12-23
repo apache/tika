@@ -499,8 +499,8 @@ It does not extract. You say what the upload is with `inputs`, and it is taken a
 |`inputs` |The upload |You get
 
 |`text`
-|Markdown, in UTF-8
-|Text chunks. The Markdown is chunked as you sent it: nothing is parsed, detected or escaped.
+|Markdown, in UTF-8; or plain text, with `format=text`
+|Text chunks. The text is chunked as you sent it: nothing is parsed, detected or escaped.
 
 |`pages`
 |A PDF
@@ -514,7 +514,14 @@ It does not extract. You say what the upload is with `inputs`, and it is taken a
 To chunk a document's text, extract it first: send the `tk:content` that `/rmeta` or
 `/unpack` gave you for it, from the same version of Tika, and the chunks are the ones
 `inference` would have sent, page locators included. Markdown from anywhere else is chunked
-the same way. Plain text is not a separate case yet: it is read as Markdown.
+the same way.
+
+Text is read as Markdown unless you say otherwise: a line that starts with `# ` is a heading
+and starts a chunk, a fenced code block is kept whole or closed where it is cut, and
+`<!-- page 3 -->` gives a chunk its page and is left out of its text. For text that is not
+Markdown (a log, a transcript, another extractor's plain text) send `format=text`: none of
+that is read, paragraphs are gathered between blank lines, and each chunk's text is exactly
+the range of the upload its `text` locator gives. Which it is is not guessed.
 
 `/chunk` is off unless you list it: it renders pages and runs `ffmpeg` on what callers send,
 keeps their uploads between requests, and takes its settings from the request without
@@ -602,10 +609,16 @@ in the order you want them. `text` and `pages` each stand alone. An upload that 
 `inputs` says is a `400`: Markdown that is not UTF-8, a file with no pages that is not a PDF,
 a file `ffmpeg` has nothing to cut from that is not audio or video.
 
+|`format`
+|`markdown`
+|With `text`. `markdown`, or `text` for text that is not Markdown, which the
+xref:configuration/inference.adoc#plain-text-chunker[plain-text chunker] cuts.
+
 |`maxChunkWords`, `overlapWords`
 |`500`, an eighth of that
 |With `text`. The xref:configuration/inference.adoc#markdown-chunker[Markdown chunker]'s size
-and overlap. The overlap may be at most half the size. Markdown may be at most 20 MB.
+and overlap, which the plain-text chunker shares. The overlap may be at most half the size.
+The text may be at most 20 MB.
 
 |`segmentSeconds`, `segmentOverlap`
 |the server's `media` block (`25`, `5`)
@@ -777,7 +790,7 @@ same time ranges. Where the two differ:
 text is the same only for Markdown from the same version of Tika and the same server
 configuration (OCR included).
 * A text binding may say `"chunker": "none"` to send a whole document as one chunk; `/chunk`
-always runs the Markdown chunker.
+always chunks, with the Markdown chunker or, for `format=text`, the plain-text chunker.
 * `inference` runs over a container's attachments and sends a document's images to an image
 binding; `/chunk` does neither.
 * Markdown over the 20 MB a binding takes by default is a `400`; a page or segment over it is

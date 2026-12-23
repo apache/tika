@@ -59,6 +59,8 @@ public final class ChunkBindings {
     /** The most text a TEXT window takes: what a text binding takes by default. */
     public static final long MAX_TEXT_BYTES = InferenceLoader.DEFAULT_MAX_BYTES;
 
+    private static final String PLAIN_TEXT_CHUNKER = "plain-text-chunker";
+
     private ChunkBindings() {
     }
 
@@ -89,7 +91,8 @@ public final class ChunkBindings {
             if (window.getOverlapWords() >= 0) {
                 config.put("overlapWords", window.getOverlapWords());
             }
-            builder.chunker(ComponentInstantiator.instantiateComponent(InferenceLoader.DEFAULT_CHUNKER, config,
+            builder.chunker(ComponentInstantiator.instantiateComponent(
+                    window.isPlainText() ? PLAIN_TEXT_CHUNKER : InferenceLoader.DEFAULT_CHUNKER, config,
                     mapper, loader, TextChunker.class, true));
         }
         InferenceTask task = ComponentInstantiator.instantiateComponent("embed",

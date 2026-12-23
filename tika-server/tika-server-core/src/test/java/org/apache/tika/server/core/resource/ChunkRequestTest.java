@@ -97,9 +97,14 @@ public class ChunkRequestTest {
         assertRefused("inputs", "text", "segmentSeconds", "10");
         assertRefused("inputs", "pages", "segmentOverlap", "2");
         assertRefused("inputs", "video", "overlapWords", "2");
+        assertRefused("inputs", "pages", "format", "text");
+        assertRefused("inputs", "audio", "format", "markdown");
+        assertRefused("inputs", "text", "format", "html");
+        assertRefused("inputs", "text", "format", "");
         for (String[] ok : new String[][]{{"inputs", "text", "maxChunkWords", "100"},
             {"inputs", "pages", "dpi", "72", "imageFormat", "jpeg", "imageType", "rgb"},
-            {"inputs", "audio", "segmentSeconds", "10"}, {"inputs", "audio,video"}}) {
+            {"inputs", "audio", "segmentSeconds", "10"}, {"inputs", "audio,video"},
+            {"inputs", "text", "format", "text"}, {"inputs", "text", "format", " Markdown"}}) {
             new ChunkResource.Request(query(ok), CAP);
         }
     }
@@ -131,6 +136,15 @@ public class ChunkRequestTest {
         assertEquals(72, back.dpi);
         assertEquals("JPEG", back.imageFormat);
 
+        // markdown unless said: a pointer from before format existed still reads
+        assertFalse(back.plainText);
+        assertFalse(new ChunkResource.Request(query("inputs", "text", "format", "markdown"), CAP).cursor.plainText);
+        ChunkResource.Request plain = new ChunkResource.Request(query("inputs", "text",
+                "format", "text"), CAP);
+        plain.cursor.length = 7;
+        assertTrue(new ChunkResource.Request(query("next", plain.cursor.encode()), CAP).cursor.plainText);
+        assertRefused("next", next, "format", "text");
+
         // a setting beside the pointer would be silently ignored: say so
         assertRefused("next", next, "maxChunkWords", "5");
         assertRefused("next", next, "inputs", "text");
@@ -148,6 +162,9 @@ public class ChunkRequestTest {
             "{" + base + ",\"w\":-1,\"o\":-1,\"s\":10,\"so\":-1,\"dpi\":-1}",
             "{" + base + ",\"w\":-1,\"o\":-1,\"s\":-1,\"so\":-1,\"dpi\":72}",
             "{" + base + "}",
+            "{" + base + unset + ",\"f\":\"html\"}",
+            "{" + base + unset + ",\"f\":true}",
+            "{\"v\":1,\"in\":[\"pages\"],\"i\":0,\"len\":10" + unset + ",\"f\":\"text\"}",
             "{\"v\":1,\"in\":[\"text\"],\"i\":-1,\"len\":10" + unset + "}",
             "{\"v\":1,\"in\":[\"text\"],\"i\":0,\"len\":-1" + unset + "}",
             "{\"v\":1,\"in\":[\"text\",\"text\"],\"i\":0,\"len\":10" + unset + "}",

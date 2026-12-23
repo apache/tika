@@ -218,7 +218,8 @@ A list of bindings. Each names an engine, says what it is fed, and what to ask:
   input limit your longest document fits, since a longer text is rejected or cut short by the
   engine, and one over `maxBytes` is skipped. Text is never sent whole unasked: where
   `markdown-chunker` is not on the classpath (it is in `tika-inference`), a `TEXT` binding that
-  names no chunker fails at startup. See <<markdown-chunker>>.
+  names no chunker fails at startup. See <<markdown-chunker>>. For content that is not
+  Markdown, `{ "plain-text-chunker": {} }`: see <<plain-text-chunker>>.
 `maxBytes`:: Largest unit the binding accepts (20 MB unless set; -1 for no limit); larger
   ones are skipped and counted. For `MEDIA` the unit is one cut segment, not the file: a
   film of any size is offered, and a segment over the limit is the one that is skipped.
@@ -398,6 +399,29 @@ ceiling, set both `maxChunkWords` and `maxChunkChars`. `overlapChars` with `maxC
 Sentence and character boundaries come from the running JVM's Unicode rules, so the same text
 may be cut at a slightly different offset on another Java version. The offsets a chunk carries
 always address the text it was embedded from.
+
+[[plain-text-chunker]]
+=== The plain-text chunker
+
+`plain-text-chunker` is for text that is not Markdown: a server whose content handler writes
+plain text, or text that came from somewhere else. It gathers paragraphs, set apart by a
+blank line, into a chunk while they fit, and cuts a paragraph too long for one chunk at the
+end of a sentence, else a line break, else whitespace, else between two characters.
+
+Nothing is read as markup. A line that starts with `#` is not a heading, backticks open no
+code, a line that starts with `|` is not a table row, and `<!-- page 3 -->` is text: it stays
+in the chunk and gives it no `paginated` locator. A chunk's text is always the range of the
+document its `text` locator gives.
+
+[source,json]
+----
+"chunker": { "plain-text-chunker": { "maxChunkWords": 500, "overlapWords": 60 } }
+----
+
+`maxChunkWords`:: As the Markdown chunker's: 500 unless set, and at least 1.
+`overlapWords`:: As the Markdown chunker's: an eighth of `maxChunkWords` unless set.
+
+A chunk is also never longer than 12 characters for each of its `maxChunkWords`.
 
 [[media]]
 == Media

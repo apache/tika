@@ -648,9 +648,9 @@ public class MarkdownChunkerTest {
     @Test
     public void testUnclosedFenceRunsToTheEnd() {
         assertEquals(List.of(5, 25), java.util.Arrays.stream(
-                MarkdownChunker.fencedCode("text\n```java\n# x\n\n# y\nend")).boxed().toList());
+                MarkdownStructure.fencedCode("text\n```java\n# x\n\n# y\nend")).boxed().toList());
         // a backtick in the info string: not a fence
-        assertEquals(0, MarkdownChunker.fencedCode("```a`b\n# x").length);
+        assertEquals(0, MarkdownStructure.fencedCode("```a`b\n# x").length);
     }
 
     @Test

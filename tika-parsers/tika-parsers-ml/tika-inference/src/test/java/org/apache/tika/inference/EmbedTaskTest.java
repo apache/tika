@@ -294,6 +294,21 @@ public class EmbedTaskTest {
                 chunks.get(1).getStartOffset(), chunks.get(1).getEndOffset()),
                 "offsets are into the stored content");
 
+        // text that is not Tika's Markdown: a marker is text, sent as it is, and no page
+        doc = new Metadata();
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        InferenceBinding plain = InferenceBinding.builder("text-vectors", "clip", InputKind.TEXT)
+                .chunker(new PlainTextChunker()).build();
+        task.run(plain, List.of(new InferenceUnit(MediaType.TEXT_PLAIN, doc, null, content)),
+                engine, new ParseContext());
+        input = MAPPER.readTree(server.takeRequest().body()).get("input");
+        assertEquals(1, input.size());
+        assertEquals(content, input.get(0).asText());
+        chunks = ChunkSerializer.fromJson(doc.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertTrue(chunks.get(0).getLocators() == null
+                || chunks.get(0).getLocators().getPaginated() == null
+                || chunks.get(0).getLocators().getPaginated().isEmpty());
+
         // splitOnPages off: one chunk, which names every page it has text of
         doc = new Metadata();
         MarkdownChunker acrossPages = new MarkdownChunker(1000, 0);

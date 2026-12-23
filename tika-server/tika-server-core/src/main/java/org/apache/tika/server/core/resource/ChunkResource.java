@@ -73,7 +73,7 @@ import org.apache.tika.server.core.TikaServerConfig;
 
 /**
  * The chunks Tika would send to an embedding engine, handed to the caller instead, a window
- * at a time: pieces of markdown, a PDF's rendered pages, and audio and video segments. The
+ * at a time: pieces of markdown or plain text, a PDF's rendered pages, and audio and video segments. The
  * same task that fills an engine's requests builds them; nothing here needs an engine or an
  * {@code "inference"} binding. The request says which the upload is ({@code inputs}); it is
  * not guessed.
@@ -85,7 +85,8 @@ import org.apache.tika.server.core.TikaServerConfig;
  * length, the render) is set on the first request and rides in {@code next}.
  * <p>
  * No document is parsed for its text: markdown is chunked as it was sent, so a caller
- * extracts first ({@code /rmeta}, {@code /unpack}) and sends {@code tk:content}. Nothing
+ * extracts first ({@code /rmeta}, {@code /unpack}) and sends {@code tk:content}. Text that is
+ * not markdown says so ({@code format=text}) and is cut with nothing read as markup. Nothing
  * embedded is read either: unpack a container with {@code /unpack} and send each part.
  */
 @jakarta.ws.rs.Path("/chunk")
@@ -95,11 +96,11 @@ public class ChunkResource {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     static final long DEFAULT_MAX_BYTES = 1024L * 1024L;
     private static final List<String> ALL_INPUTS = List.of("text", "pages", "audio", "video");
-    private static final Set<String> SETTINGS = Set.of("inputs", "maxChunkWords", "overlapWords",
+    private static final Set<String> SETTINGS = Set.of("inputs", "format", "maxChunkWords", "overlapWords",
             "segmentSeconds", "segmentOverlap", "dpi", "imageFormat", "imageType");
     private static final Set<String> PARAMETERS = Set.of("maxBytes", "next", "key", "keep",
-            "inputs", "maxChunkWords", "overlapWords", "segmentSeconds", "segmentOverlap", "dpi",
-            "imageFormat", "imageType");
+            "inputs", "format", "maxChunkWords", "overlapWords", "segmentSeconds", "segmentOverlap",
+            "dpi", "imageFormat", "imageType");
     private static final int MAX_WORDS = 100_000;
     // the markdown chunker's own, for a request that sets only the overlap
     private static final int DEFAULT_CHUNK_WORDS = 500;
@@ -479,6 +480,7 @@ public class ChunkResource {
                 window.setInput(InputKind.TEXT);
                 window.setMaxChunkWords(cursor.maxChunkWords);
                 window.setOverlapWords(cursor.overlapWords);
+                window.setPlainText(cursor.plainText);
             }
             case "pages" -> {
                 window.setInput(InputKind.PAGES);
@@ -571,6 +573,9 @@ public class ChunkResource {
         long length = -1;
         int maxChunkWords = -1;
         int overlapWords = -1;
+        // format=text; markdown is what text is unless said
+        boolean plainText;
+        boolean formatGiven;
         int segmentSeconds = -1;
         int segmentOverlap = -1;
         int dpi = -1;
@@ -582,7 +587,7 @@ public class ChunkResource {
             String inputs = params.getFirst("inputs");
             if (inputs == null) {
                 // said, not guessed from the upload
-                throw bad("inputs is needed: text (markdown), pages (a PDF), or audio and/or "
+                throw bad("inputs is needed: text (markdown, or plain text with format=text), pages (a PDF), or audio and/or "
                         + "video (a media file)");
             }
             for (String input : inputs.split(",", -1)) {
@@ -594,6 +599,15 @@ public class ChunkResource {
                 if (!c.inputs.contains(name)) {
                     c.inputs.add(name);
                 }
+            }
+            String format = params.getFirst("format");
+            if (format != null) {
+                String name = format.trim().toLowerCase(Locale.ROOT);
+                if (!name.equals("markdown") && !name.equals("text")) {
+                    throw bad("format may be markdown or text, not '" + format.trim() + "'");
+                }
+                c.formatGiven = true;
+                c.plainText = name.equals("text");
             }
             c.maxChunkWords = (int) number(params, "maxChunkWords", -1, 1, MAX_WORDS);
             c.overlapWords = (int) number(params, "overlapWords", -1, 0, MAX_WORDS);
@@ -640,6 +654,9 @@ public class ChunkResource {
             if (!text && (maxChunkWords >= 0 || overlapWords >= 0)) {
                 return "maxChunkWords and overlapWords go with inputs=text";
             }
+            if (!text && (formatGiven || plainText)) {
+                return "format goes with inputs=text";
+            }
             if (!pages && (dpi >= 0 || imageFormat != null || imageType != null)) {
                 return "dpi, imageFormat and imageType go with inputs=pages";
             }
@@ -677,6 +694,9 @@ public class ChunkResource {
             node.put("len", length);
             node.put("w", maxChunkWords);
             node.put("o", overlapWords);
+            if (plainText) {
+                node.put("f", "text");
+            }
             node.put("s", segmentSeconds);
             node.put("so", segmentOverlap);
             node.put("dpi", dpi);
@@ -708,6 +728,12 @@ public class ChunkResource {
                 c.length = node.path("len").asLong(-1);
                 c.maxChunkWords = setting(node, "w", 1, MAX_WORDS, true);
                 c.overlapWords = setting(node, "o", 0, MAX_WORDS, true);
+                if (node.has("f")) {
+                    if (!"text".equals(node.get("f").asText())) {
+                        throw new IllegalArgumentException();
+                    }
+                    c.plainText = true;
+                }
                 c.segmentSeconds = setting(node, "s", 1, MAX_SEGMENT_SECONDS, true);
                 c.segmentOverlap = setting(node, "so", 0, MAX_SEGMENT_SECONDS, true);
                 c.dpi = setting(node, "dpi", 1, MAX_DPI, true);

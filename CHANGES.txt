@@ -148,6 +148,13 @@ Release 4.4.0 - ???
      
   SERVER, PIPES AND OPERATIONS
 
+   * tika-server: /chunk?inputs=text takes format=text for text that is not Markdown; the
+     default, format=markdown, is unchanged. Plain text is cut by the new
+     plain-text-chunker, which a TEXT inference binding can also name as its chunker: it
+     gathers paragraphs and cuts at sentences, lines and words as markdown-chunker does,
+     with the same maxChunkWords and overlapWords, and reads no heading, code, table or
+     page marker (TIKA-5143).
+
    * tika-server: /chunk returns the chunks the embed task would send to an engine, to the
      caller instead: chunks of Markdown the caller sends, a PDF's page renders, and audio
      and video segments. The request says which the upload is (inputs); nothing is

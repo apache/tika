@@ -261,6 +261,35 @@ public class ChunkResourceTest extends CXFTestBase {
         assertEquals(marked.strip(), text.strip(), "not escaped, not rewritten");
     }
 
+    /** format=text: what Markdown would cut at, keep whole or read as a page is only text. */
+    @Test
+    public void testPlainTextIsNotReadAsMarkdown() throws Exception {
+        String text = "# not a heading\n\nalpha\n\n<!-- page 2 -->\n\n# nor this\n\nbeta";
+        JsonNode plain = put("inputs=text&format=text", text.getBytes(UTF_8));
+        assertEquals(1, plain.get("chunks").size(), plain.toString());
+        JsonNode chunk = plain.get("chunks").get(0);
+        assertEquals(text, chunk.get("text").asText(), "the marker is text, and sent");
+        assertFalse(chunk.get("locators").has("paginated"), chunk.toString());
+        assertEquals(2, put("inputs=text", text.getBytes(UTF_8)).get("chunks").size(),
+                "as Markdown, the default: a chunk a heading");
+
+        // the format rides in next
+        StringBuilder log = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            log.append("# line ").append(i).append(" | ").append("word ".repeat(20)).append("```\n\n");
+        }
+        List<JsonNode> chunks = walk("inputs=text&format=text&maxChunkWords=60&overlapWords=0&maxBytes=1",
+                log.toString().getBytes(UTF_8), true);
+        assertTrue(chunks.size() >= 12 && chunks.size() <= 22, String.valueOf(chunks.size()));
+        for (JsonNode c : chunks) {
+            JsonNode span = c.get("locators").get("text").get(0);
+            assertEquals(log.substring(span.get("start_offset").asInt(), span.get("end_offset").asInt()),
+                    c.get("text").asText(), "no fence added, nothing left out");
+        }
+        assertEquals(400, WebClient.create(endPoint + "/chunk?inputs=text&format=html")
+                .put("x".getBytes(UTF_8)).getStatus());
+    }
+
     /** The request says what the upload is; an upload that is something else is refused, not guessed at. */
     @Test
     public void testUploadIsWhatInputsSays() throws Exception {

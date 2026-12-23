@@ -807,11 +807,12 @@ class PipesWorker implements Callable<PipesResult> {
 
         ChunkCapture capture = ChunkCapture.get(localContext);
         if (capture != null && capture.getWindow().getInput() == InputKind.TEXT) {
-            // the caller's markdown as it is: chunked by the text stage, never parsed
+            // the caller's text as it is: chunked by the text stage, never parsed
             try (TikaInputStream tis = tisOrResult.tis()) {
                 Metadata document = new Metadata();
                 document.set(TikaCoreProperties.TIKA_CONTENT, ChunkBindings.text(tis));
-                document.set(HttpHeaders.CONTENT_TYPE, "text/markdown");
+                document.set(HttpHeaders.CONTENT_TYPE,
+                        capture.getWindow().isPlainText() ? "text/plain" : "text/markdown");
                 return new ParseDataOrPipesResult(new MetadataListAndEmbeddedBytes(
                         new ArrayList<>(List.of(document)), localContext.get(UnpackHandler.class)), null);
             } catch (TikaConfigException e) {

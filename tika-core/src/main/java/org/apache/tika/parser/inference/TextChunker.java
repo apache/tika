@@ -31,6 +31,17 @@ public interface TextChunker {
     List<int[]> spans(String text);
 
     /**
+     * Whether the text holds Tika's page, slide and sheet markers
+     * ({@code <!-- page 3 -->}), which give a chunk its page and are left out of what is
+     * sent. False for text that is not Tika's Markdown.
+     *
+     * @since Apache Tika 4.4
+     */
+    default boolean readsUnitMarkers() {
+        return true;
+    }
+
+    /**
      * A chunk: its half-open character range of the document, and the text to send for it.
      *
      * @since Apache Tika 4.4
