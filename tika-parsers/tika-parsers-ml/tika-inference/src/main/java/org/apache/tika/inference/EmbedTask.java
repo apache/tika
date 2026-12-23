@@ -442,9 +442,11 @@ public class EmbedTask implements InferenceTask {
      * window being the engine's {@code maxBatchSize} x {@code maxConcurrentRequests} cells:
      * its cuts share {@code media-formats.segmentThreads} cores between the ffmpeg running at
      * once, are sent like any other batches (see {@link #send}), written, and deleted before
-     * the next window is cut. A cell whose cut fails or is over {@code maxBytes} is skipped
-     * and reported; a request the engine rejects is retried one cell at a time from the same
-     * cut files. The unit's temp dir is gone on every exit. A timeout or an
+     * the next window is cut. The duration is the file's own claim: at the first cell with
+     * nothing in it the unit ends, with what came before it embedded and a warning on its
+     * document. A cell whose cut fails or is over {@code maxBytes} is skipped and reported; a
+     * request the engine rejects is retried one cell at a time from the same cut files. The
+     * unit's temp dir is gone on every exit. A timeout or an
      * {@link IOException}, cutting or sending, stops the whole task; the windows before it,
      * and whatever the failing window embedded, are already written.
      */
@@ -454,7 +456,7 @@ public class EmbedTask implements InferenceTask {
         MediaConfig config;
         MediaFormats formats;
         try {
-            config = ParseContextConfig.getConfig(context, "media", MediaConfig.class,
+            config = ParseContextConfig.getConfig(context, MediaConfig.KEY, MediaConfig.class,
                     new MediaConfig());
             // a programmatic block skipped the loader's check
             config.initialize();
@@ -496,26 +498,36 @@ public class EmbedTask implements InferenceTask {
             if (modality == Modality.AUDIO ? !probe.hasAudio() : !probe.hasVideo()) {
                 continue;
             }
-            List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
+            int cells = MediaSegmenter.count(probe.durationMs(), config, cap);
             Path dir = Files.createTempDirectory("tika-media-");
             // on disk at once: the cuts of one round of requests
             int window = batchSize * Math.max(1, embedder.getMaxConcurrentRequests());
             try {
-                for (int from = 0; from < cells.size(); from += window) {
-                    List<MediaSegmenter.Cell> part =
-                            cells.subList(from, Math.min(from + window, cells.size()));
+                boolean ended = false;
+                for (int from = 0, to = 0; from < cells && !ended; from = to) {
+                    to = (int) Math.min((long) from + window, cells);
                     List<Cut> cuts = new ArrayList<>();
                     try {
                         // the cores are shared out: few cells get several threads each, many get one
-                        int atOnce = Math.max(1, Math.min(part.size(), formats.getSegmentThreads()));
+                        int atOnce = Math.max(1, Math.min(to - from, formats.getSegmentThreads()));
                         int threads = formats.getSegmentThreads() / atOnce;
                         List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
-                        for (MediaSegmenter.Cell cell : part) {
+                        for (int i = from; i < to; i++) {
+                            MediaSegmenter.Cell cell = MediaSegmenter.cell(i, probe.durationMs(), config);
                             jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
                         }
                         for (Cut cut : each(jobs, atOnce, c -> c.fatal() != null, context)) {
                             if (cut.fatal() != null) {
                                 rethrow(cut.fatal());
+                            }
+                            if (cut.pastEnd()) {
+                                // the declared duration overstates the file: no later cell is cut
+                                ended = true;
+                                unit.getDestination().add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
+                                        "inference binding " + binding.getId() + ": nothing to embed from "
+                                                + cut.cell().startMs() + " ms on, of the "
+                                                + probe.durationMs() + " ms the file declares");
+                                break;
                             }
                             if (cut.rejected() != null) {
                                 first = first == null ? cut.rejected() : first;
@@ -577,8 +589,14 @@ public class EmbedTask implements InferenceTask {
         }
     }
 
-    /** A cell's cut file, or why there is none: the cell alone is skipped, or the task stops. */
+    /**
+     * A cell's cut file, or why there is none: the cell alone is skipped, the task stops, or
+     * (none of the three) the file ended before the cell.
+     */
     private record Cut(MediaSegmenter.Cell cell, Path path, TikaException rejected, Exception fatal) {
+        boolean pastEnd() {
+            return path == null && rejected == null && fatal == null;
+        }
     }
 
     /** One ffmpeg; a cut over maxBytes is deleted at once. Never throws. */
@@ -596,6 +614,8 @@ public class EmbedTask implements InferenceTask {
             return new Cut(cell, path, null, null);
         } catch (MediaSegmenter.Timeout | TikaTimeoutException | IOException | RuntimeException e) {
             return new Cut(cell, null, null, e);
+        } catch (MediaSegmenter.PastEnd e) {
+            return new Cut(cell, null, null, null);
         } catch (TikaException e) {
             return new Cut(cell, null, e, null);
         }

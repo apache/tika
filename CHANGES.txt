@@ -143,6 +143,10 @@ Release 4.4.0 - ???
      and media. Vectors already received are kept. Before, every remaining request was
      still sent and waited out (TIKA-5104).
 
+   * A request's media.maxSegments may lower the server's but no longer raise it. An audio
+     or video file shorter than the duration it declares is embedded as far as it goes;
+     before, each segment past its end was sent to the engine as an empty file (TIKA-5137).
+
    * Embedding requests for one document can go out several at once: maxConcurrentRequests,
      an openai-embedding-engine option, 1 unless set (in turn, as before). An audio or
      video file is cut by several ffmpeg processes at once that share

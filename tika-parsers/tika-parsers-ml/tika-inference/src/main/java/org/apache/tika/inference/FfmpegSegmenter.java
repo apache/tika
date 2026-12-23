@@ -48,6 +48,9 @@ final class FfmpegSegmenter implements MediaSegmenter {
     private static final Pattern NOT_ALLOWED =
             Pattern.compile("\\[([A-Za-z0-9_,]+) @ [^\\]]*\\] Format not on whitelist");
 
+    // with -abort_on empty_output: a cut that starts past the last packet
+    private static final String EMPTY_OUTPUT = "Output file is empty";
+
     private static volatile Boolean available;
 
     /** Whether ffmpeg and ffprobe answer on the PATH; probed once per JVM, outside any parse budget. */
@@ -138,7 +141,8 @@ final class FfmpegSegmenter implements MediaSegmenter {
         // Decoder, filters and encoder each get n, so one ffmpeg can run more than n threads.
         String n = Integer.toString(Math.max(1, threads));
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-hide_banner", "-loglevel", "error",
-                "-nostdin", "-y", "-filter_threads", n, "-threads", n));
+                "-nostdin", "-y", "-abort_on", "empty_output", "-filter_threads", n,
+                "-threads", n));
         cmd.addAll(List.of("-ss", ms(cell.startMs()), "-t", ms(cell.endMs() - cell.startMs()),
                 "-format_whitelist", String.join(",", formats.getAllowedFormats()),
                 "-i", media.toAbsolutePath().toString()));
@@ -161,6 +165,9 @@ final class FfmpegSegmenter implements MediaSegmenter {
         }
         if (r.getExitValue() != 0 || !Files.exists(out)) {
             checkFormatAllowed(r.getStderr());
+            if (r.getStderr().contains(EMPTY_OUTPUT)) {
+                throw new PastEnd("nothing to cut at " + cell.startMs() + " ms");
+            }
             throw new TikaException("ffmpeg failed on segment " + cell.index() + ": "
                     + r.getStderr());
         }

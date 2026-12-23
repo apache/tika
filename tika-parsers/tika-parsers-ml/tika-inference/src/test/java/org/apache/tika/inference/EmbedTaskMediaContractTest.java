@@ -70,6 +70,8 @@ public class EmbedTaskMediaContractTest {
         int timeoutOnCut = -1;
         int ioOnCut = -1;
         int engineTimeoutOnCut = -1;
+        int endsBeforeCut = Integer.MAX_VALUE;
+        final Set<Integer> asked = ConcurrentHashMap.newKeySet();
         Runnable onCut = () -> { };
         long durationMs = 65_000;
         final Set<Integer> threads = ConcurrentHashMap.newKeySet();
@@ -104,6 +106,10 @@ public class EmbedTaskMediaContractTest {
             Path out = dir.resolve(cell.index() + ".bin");
             if (Files.exists(out)) {
                 return out;
+            }
+            asked.add(cell.index());
+            if (cell.index() >= endsBeforeCut) {
+                throw new PastEnd("nothing at " + cell.index());
             }
             if (cell.index() == timeoutOnCut) {
                 throw new Timeout("budget gone on " + cell.index());
@@ -462,6 +468,25 @@ public class EmbedTaskMediaContractTest {
             Thread.interrupted();
         }
         assertEquals(0, server.getRequestCount());
+        assertReleased();
+    }
+
+    /**
+     * The file claims 185 s (nine cells) and ends inside the second: one segment is sent, and
+     * nothing past the window the end was found in is cut.
+     */
+    @Test
+    public void testFileShorterThanItsDurationStopsAtItsEnd() throws Exception {
+        fake.durationMs = 185_000;
+        fake.endsBeforeCut = 1;
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
+        InferenceUnit first = unit("a.mp4");
+        new EmbedTask().run(binding(), List.of(first), engine, cuts(1));
+        assertEquals(1, chunks(first).size());
+        assertEquals(1, server.getRequestCount(), "an empty segment is never sent");
+        assertEquals(Set.of(0, 1), fake.asked, "no window after the end is cut");
+        String warning = first.getDestination().get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
+        assertTrue(warning.contains("from 20000 ms on, of the 185000 ms"), warning);
         assertReleased();
     }
 

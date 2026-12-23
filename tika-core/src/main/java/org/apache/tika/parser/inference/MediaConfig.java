@@ -33,6 +33,8 @@ public class MediaConfig implements Serializable, Initializable {
 
     private static final long serialVersionUID = 1L;
 
+    public static final String KEY = "media";
+
     public static class Segment implements Serializable {
         private static final long serialVersionUID = 1L;
         private int seconds = 25;
@@ -74,6 +76,26 @@ public class MediaConfig implements Serializable, Initializable {
 
     public void setMaxSegments(int maxSegments) {
         this.maxSegments = maxSegments;
+    }
+
+    /**
+     * This block, or a copy with {@code maxSegments} lowered to {@code ceiling}'s: a request
+     * may choose its own grid and a lower limit than the operator's, not a higher one.
+     */
+    public MediaConfig tightenedTo(MediaConfig ceiling) {
+        if (ceiling.maxSegments < 0 || (maxSegments >= 0 && maxSegments <= ceiling.maxSegments)) {
+            return this;
+        }
+        MediaConfig tightened = new MediaConfig();
+        tightened.segment = segment;
+        tightened.maxSegments = ceiling.maxSegments;
+        return tightened;
+    }
+
+    @Override
+    public String toString() {
+        return "media{segment=" + segment.seconds + "/" + segment.overlap
+                + ", maxSegments=" + maxSegments + "}";
     }
 
     /** Runs at config load and per request; the task checks again for a programmatic block. */

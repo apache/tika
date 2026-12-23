@@ -48,23 +48,51 @@ public class FfmpegSegmenterTest {
     public void testCells() throws Exception {
         MediaConfig config = new MediaConfig();
         // defaults 25/5: [0,25] [20,44]; the next start (40) is inside the last cell
-        List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(44_000, config, Integer.MAX_VALUE);
-        assertEquals(2, cells.size(), "a tail inside the previous cell's overlap is not a cell");
-        assertEquals(20_000, cells.get(1).startMs());
-        assertEquals(44_000, cells.get(1).endMs());
-        assertEquals(1, MediaSegmenter.cells(25_000, config, Integer.MAX_VALUE).size());
-        assertEquals(2, MediaSegmenter.cells(30_000, config, Integer.MAX_VALUE).size(),
+        assertEquals(2, MediaSegmenter.count(44_000, config, Integer.MAX_VALUE),
+                "a tail inside the previous cell's overlap is not a cell");
+        MediaSegmenter.Cell last = MediaSegmenter.cell(1, 44_000, config);
+        assertEquals(20_000, last.startMs());
+        assertEquals(44_000, last.endMs());
+        assertEquals(1, MediaSegmenter.count(25_000, config, Integer.MAX_VALUE));
+        assertEquals(2, MediaSegmenter.count(30_000, config, Integer.MAX_VALUE),
                 "a 30 s file is two cells: no cell may reach a 30 s audio cap");
-        assertEquals(1, MediaSegmenter.cells(1_000, config, Integer.MAX_VALUE).size());
-        assertEquals(0, MediaSegmenter.cells(0, config, Integer.MAX_VALUE).size());
+        assertEquals(3, MediaSegmenter.count(65_000, config, Integer.MAX_VALUE));
+        assertEquals(1, MediaSegmenter.count(1_000, config, Integer.MAX_VALUE));
+        assertEquals(0, MediaSegmenter.count(0, config, Integer.MAX_VALUE));
         // a container may claim any duration: the cap bounds the work, not the claim
-        assertEquals(3, MediaSegmenter.cells(Long.MAX_VALUE / 2, config, 3).size());
+        assertEquals(3, MediaSegmenter.count(Long.MAX_VALUE / 2, config, 3));
+        assertEquals(Integer.MAX_VALUE,
+                MediaSegmenter.count(Long.MAX_VALUE, config, Integer.MAX_VALUE),
+                "counted, never listed");
         config.getSegment().setOverlap(-5);
-        assertThrows(TikaException.class, () -> MediaSegmenter.cells(52_000, config, 10),
+        assertThrows(TikaException.class, () -> MediaSegmenter.count(52_000, config, 10),
                 "a negative overlap would leave gaps");
         config.getSegment().setOverlap(25);
-        assertThrows(TikaException.class, () -> MediaSegmenter.cells(52_000, config, 10),
+        assertThrows(TikaException.class, () -> MediaSegmenter.count(52_000, config, 10),
                 "overlap equal to the window is a zero stride");
+    }
+
+    /** A cut that starts past the last packet is refused, for sound and for picture. */
+    @Test
+    public void testCutPastTheEndIsNotAFile() throws Exception {
+        FfmpegSegmenter segmenter = new FfmpegSegmenter();
+        assumeTrue(segmenter.available(), "ffmpeg not on the PATH");
+        Path clip = tmp.resolve("clip.mp4");
+        assertEquals(0, ProcessUtils.execute(new ProcessBuilder("ffmpeg", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=64x64:rate=5",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:v", "libx264",
+                "-c:a", "aac", clip.toString()), 60_000, 10_000, 10_000).getExitValue());
+        Path dir = Files.createDirectory(tmp.resolve("cuts"));
+        MediaSegmenter.Cell past = new MediaSegmenter.Cell(3, 60_000, 85_000);
+        for (Modality modality : List.of(Modality.AUDIO, Modality.VISUAL)) {
+            assertThrows(MediaSegmenter.PastEnd.class, () -> segmenter.cut(clip, past, modality,
+                    dir, new MediaFormats(), 1, new ParseContext()), modality.toString());
+        }
+        try (java.util.stream.Stream<Path> left = Files.list(dir)) {
+            assertEquals(0, left.count(), "no empty file is left behind");
+        }
+        assertTrue(Files.size(segmenter.cut(clip, new MediaSegmenter.Cell(0, 0, 2_000),
+                Modality.VISUAL, dir, new MediaFormats(), 1, new ParseContext())) > 0);
     }
 
     @Test

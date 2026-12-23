@@ -18,8 +18,6 @@ package org.apache.tika.inference;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.parser.ParseContext;
@@ -49,6 +47,13 @@ interface MediaSegmenter {
         }
     }
 
+    /** Nothing to cut at the cell: the file ends before it, whatever duration it declares. */
+    final class PastEnd extends TikaException {
+        PastEnd(String message) {
+            super(message);
+        }
+    }
+
     /** Whether the tool answers; a MEDIA binding stands by without it. */
     boolean available();
 
@@ -58,32 +63,46 @@ interface MediaSegmenter {
     /**
      * Writes one cell's audio or picture into {@code dir} and returns the file. Idempotent
      * per cell: an existing cut is returned, not redone, so a retried request re-reads it.
-     * {@code threads} is this cut's share of the cores.
+     * {@code threads} is this cut's share of the cores. A cell with nothing in it is a
+     * {@link PastEnd}, never an empty file.
      */
     Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
              int threads, ParseContext context)
             throws IOException, TikaException;
 
     /**
-     * The grid over a duration: fixed windows, each starting {@code seconds - overlap} after
-     * the last, at most {@code cap} of them. A tail inside the previous cell is not a cell.
+     * How many cells the grid has over a duration: fixed windows, each starting
+     * {@code seconds - overlap} after the last, at most {@code cap} of them. A tail inside the
+     * previous cell is not a cell. Arithmetic only: the duration is the file's own claim, so
+     * nothing is allocated from it.
      */
-    static List<Cell> cells(long durationMs, MediaConfig config, int cap) throws TikaException {
+    static int count(long durationMs, MediaConfig config, int cap) throws TikaException {
+        long window = config.getSegment().getSeconds() * 1000L;
+        long stride = stride(config);
+        if (durationMs <= 0 || cap <= 0) {
+            return 0;
+        }
+        if (durationMs <= window) {
+            return 1;
+        }
+        long afterFirst = (durationMs - window - 1) / stride + 1;
+        return (int) Math.min(cap, 1 + afterFirst);
+    }
+
+    /** The grid's cell at {@code index}, which must be under {@link #count}. */
+    static Cell cell(int index, long durationMs, MediaConfig config) throws TikaException {
+        long start = index * stride(config);
+        return new Cell(index, start,
+                Math.min(start + config.getSegment().getSeconds() * 1000L, durationMs));
+    }
+
+    private static long stride(MediaConfig config) throws TikaException {
         long window = config.getSegment().getSeconds() * 1000L;
         long stride = window - config.getSegment().getOverlap() * 1000L;
         if (window <= 0 || stride <= 0 || stride > window) {
             throw new TikaException("media.segment needs seconds > overlap >= 0");
         }
-        List<Cell> cells = new ArrayList<>();
-        long start = 0;
-        long lastEnd = -1;
-        while (start < durationMs && lastEnd < durationMs && cells.size() < cap) {
-            long end = Math.min(start + window, durationMs);
-            cells.add(new Cell(cells.size(), start, end));
-            lastEnd = end;
-            start += stride;
-        }
-        return cells;
+        return stride;
     }
 
     /** The cell's id on its document: the chunks every binding writes for it carry this. */
