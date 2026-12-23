@@ -33,6 +33,7 @@ import org.apache.cxf.jaxrs.utils.JAXRSUtils;
 import org.apache.cxf.message.Message;
 import org.apache.cxf.transport.http.AbstractHTTPDestination;
 import org.eclipse.jetty.ee11.servlet.ServletContextRequest;
+import org.eclipse.jetty.io.EofException;
 import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.util.thread.Scheduler;
 
@@ -45,6 +46,9 @@ import org.eclipse.jetty.util.thread.Scheduler;
  * CXF drains the unread request body inside that write, which the read deadline bounds.
  * Aborted, not closed: closing would end a chunked body cleanly, passing a truncated document
  * off as complete.
+ * <p>
+ * Also where a client that went away mid-response ends: one {@link TransferLimitLog} line
+ * instead of CXF's error, a mapped 500 nobody reads, and their stack traces.
  */
 @Provider
 public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
@@ -62,41 +66,45 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
     public void aroundWriteTo(WriterInterceptorContext context) throws IOException {
         Message message = JAXRSUtils.getCurrentMessage();
         ServletContextRequest request = JettyRequests.of(message);
+        Message inMessage = message == null || message.getExchange() == null
+                ? null : message.getExchange().getInMessage();
+        DeadlineOutputStream out;
         // without a Jetty connection there is nothing to abort; on HTTP/2 the abort would end
         // every stream on the connection (see allowHttp2)
         if (maxResponseWriteMillis >= 0 && request != null
                 && request.getConnectionMetaData().getHttpVersion().getVersion() < 20) {
-            Message inMessage = message.getExchange().getInMessage();
             BooleanSupplier committed = inMessage.get(AbstractHTTPDestination.HTTP_RESPONSE)
                     instanceof HttpServletResponse response ? response::isCommitted : () -> true;
-            DeadlineOutputStream out = new DeadlineOutputStream(context.getOutputStream(),
+            DeadlineOutputStream deadline = new DeadlineOutputStream(context.getOutputStream(),
                     maxResponseWriteMillis, request.getComponents().getScheduler(), committed,
                     () -> request.getConnectionMetaData().getConnection().getEndPoint()
                             .close(new ResponseWriteTimeoutException("maxResponseWriteMillis exceeded")),
                     inMessage);
-            Request.addCompletionListener(request, failure -> out.complete());
-            context.setOutputStream(out);
-            // CXF closes the message's stream after the writer; ours skips that once aborted
-            if (message.getContent(OutputStream.class) == out.getDelegate()) {
-                message.setContent(OutputStream.class, out);
-            }
-            try {
-                context.proceed();
-            } catch (ResponseWriteTimeoutException e) {
-                // the timer logged it and closed the connection; CXF would log it again as an error
-                if (!out.isAborted()) {
-                    throw e;
-                }
-            }
-            return;
+            Request.addCompletionListener(request, failure -> deadline.complete());
+            out = deadline;
+        } else {
+            out = new DeadlineOutputStream(context.getOutputStream(), inMessage);
         }
-        context.proceed();
+        context.setOutputStream(out);
+        // CXF closes the message's stream after the writer; ours skips that once aborted
+        if (message != null && message.getContent(OutputStream.class) == out.getDelegate()) {
+            message.setContent(OutputStream.class, out);
+        }
+        try {
+            context.proceed();
+        } catch (IOException e) {
+            // logged where it happened, and the connection is gone; CXF would log it again as an error
+            if (!out.isAborted() && !out.isClientGone()) {
+                throw e;
+            }
+        }
     }
 
     /**
      * From the first write, waits for the response to commit, then arms the deadline. The
      * timer and the request's completion race to end it, and exactly one wins: once completed
-     * it never aborts; once aborted, writes fail and flush and close do nothing.
+     * it never aborts; once aborted, writes fail and flush and close do nothing. A client
+     * that closes the connection is logged once, and flush and close do nothing after it.
      */
     static final class DeadlineOutputStream extends FilterOutputStream {
 
@@ -114,6 +122,7 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
         private final Message request;
         private final AtomicInteger state = new AtomicInteger(WRITING);
         private volatile Scheduler.Task timer;
+        private volatile boolean clientGone;
 
         /**
          * @param abort closes the connection under any blocked write
@@ -127,6 +136,11 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
             this.committed = committed;
             this.abort = abort;
             this.request = request;
+        }
+
+        /** No deadline: only a client going away is handled. */
+        DeadlineOutputStream(OutputStream out, Message request) {
+            this(out, -1, null, () -> true, () -> { }, request);
         }
 
         private OutputStream getDelegate() {
@@ -155,29 +169,37 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
 
         @Override
         public void flush() throws IOException {
-            if (state.get() == ABORTED) {
+            if (state.get() == ABORTED || clientGone) {
                 return;
             }
             try {
                 out.flush();
             } catch (IOException e) {
-                throw timedOutOr(e);
+                IOException failure = timedOutOr(e);
+                if (!clientGone) {
+                    throw failure;
+                }
             }
         }
 
         @Override
         public void close() throws IOException {
-            if (state.get() == ABORTED) {
+            if (state.get() == ABORTED || clientGone) {
                 return;
             }
             try {
                 out.close();
             } catch (IOException e) {
-                // aborted during the final flush: already logged, and the connection is gone
-                if (state.get() != ABORTED) {
+                // aborted, or the client left, during the final flush: already logged
+                timedOutOr(e);
+                if (state.get() != ABORTED && !clientGone) {
                     throw e;
                 }
             }
+        }
+
+        boolean isClientGone() {
+            return clientGone;
         }
 
         boolean isAborted() {
@@ -197,7 +219,7 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
             if (state.get() == ABORTED) {
                 throw timeout();
             }
-            if (timer == null && state.get() == WRITING) {
+            if (scheduler != null && timer == null && state.get() == WRITING) {
                 awaitCommit();
             }
         }
@@ -220,8 +242,27 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
             }
         }
 
+        /** The timeout if the timer aborted the write; else {@code e}, noted if the client left. */
         private IOException timedOutOr(IOException e) {
-            return state.get() == ABORTED ? timeout() : e;
+            if (state.get() == ABORTED) {
+                return timeout();
+            }
+            if (!clientGone && isClientGone(e)) {
+                clientGone = true;
+                complete();
+                TransferLimitLog.log(request, "client closed the connection before the response was written");
+            }
+            return e;
+        }
+
+        /** Jetty's own exception for a peer that reset or closed the connection. */
+        private static boolean isClientGone(Throwable t) {
+            for (int depth = 0; t != null && depth < 10; t = t.getCause(), depth++) {
+                if (t instanceof EofException) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private ResponseWriteTimeoutException timeout() {

@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.eclipse.jetty.io.EofException;
 import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -126,6 +127,78 @@ public class ResponseWriteDeadlineInterceptorTest {
         Thread.sleep(3 * DEADLINE_MILLIS);
         assertEquals(0, aborts.get());
         assertEquals(100, sink.count);
+    }
+
+    /** A client that left is noted where the write fails; CXF's flush and close then say nothing. */
+    @Test
+    public void testClientGoneOnWrite() throws Exception {
+        GoneSink sink = new GoneSink(true);
+        DeadlineOutputStream out = new DeadlineOutputStream(sink, null);
+        assertThrows(EofException.class, () -> out.write(new byte[10]));
+        assertTrue(out.isClientGone());
+        out.flush();
+        out.close();
+        assertEquals(1, sink.calls);
+    }
+
+    /** A small body fails only when CXF closes the stream, outside the writer. */
+    @Test
+    public void testClientGoneOnClose() throws Exception {
+        GoneSink sink = new GoneSink(false);
+        DeadlineOutputStream out = new DeadlineOutputStream(sink, DEADLINE_MILLIS, scheduler,
+                () -> true, () -> { }, null);
+        out.write(1);
+        out.close();
+        assertTrue(out.isClientGone());
+        assertFalse(out.isAborted());
+    }
+
+    @Test
+    public void testOtherWriteFailuresStillThrow() {
+        DeadlineOutputStream out = new DeadlineOutputStream(new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw new IOException("disk");
+            }
+
+            @Override
+            public void close() throws IOException {
+                throw new IOException("disk");
+            }
+        }, null);
+        assertThrows(IOException.class, () -> out.write(1));
+        assertFalse(out.isClientGone());
+        assertThrows(IOException.class, out::close);
+    }
+
+    /** Fails as Jetty does once the peer has reset the connection. */
+    private static final class GoneSink extends OutputStream {
+        private final boolean onWrite;
+        private int calls;
+
+        GoneSink(boolean onWrite) {
+            this.onWrite = onWrite;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            calls++;
+            if (onWrite) {
+                throw new EofException(new IOException("Connection reset by peer"));
+            }
+        }
+
+        @Override
+        public void flush() throws IOException {
+            calls++;
+            throw new EofException("Closed");
+        }
+
+        @Override
+        public void close() throws IOException {
+            calls++;
+            throw new EofException("Closed");
+        }
     }
 
     /** A write that blocks until the connection is closed under it, as a full socket does. */
