@@ -67,11 +67,13 @@ as do an unknown host, a refused connection and a TLS failure. The retries cover
 collisions between a few parse workers; they do not turn more workers than the key allows
 into throughput. Keep `numClients` (tika-server, Pipes) x `maxConcurrentRequests` within
 what the key allows, counting every engine the workers call, and raise the key's tier before
-raising either.
+raising either. The VLM parsers take the same `maxRetries`.
 
-An engine that still answers 429, 502, 503 or 504 after the retries stops the binding for
-that document: the vectors already received are kept, and the request is not resent one
-item at a time, which would only add to the load.
+An engine that still answers 429 or 503 after the retries stops the binding for that
+document: the vectors already received are kept, and the request is not resent one item at
+a time, which would only add to the load. A 502 or 504 that outlasts the retries is treated
+as a rejected request and resent one item at a time: behind a proxy, one item the engine
+chokes on gets the same answer, and the rest keep their vectors.
 
 One document's units go out up to `maxConcurrentRequests` requests at once (1 unless set,
 which sends them in turn), each of up to `maxBatchSize` items. Raise it for an engine with
@@ -81,7 +83,6 @@ holds that many requests' images in memory. A request waiting in a slow engine's
 still on its `timeoutMillis` clock: lower `maxConcurrentRequests`, or raise the timeout, for
 an engine that answers one request at a time. Cutting audio and video has its own limit,
 `segmentThreads` (see <<media>>).
-The VLM parsers take the same `maxRetries`.
 
 === Vendor keys: `requestParameters`
 

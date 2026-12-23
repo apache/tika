@@ -194,8 +194,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
         } catch (HttpStatusException e) {
             if (e.isBusy()) {
                 // not a bad request: smaller requests would only add to the load
-                throw new IOException("the engine is still busy after " + maxRetries
-                        + " retries: " + e.getMessage(), e);
+                throw new IOException("the engine is busy: " + e.getMessage(), e);
             }
             throw e;
         }

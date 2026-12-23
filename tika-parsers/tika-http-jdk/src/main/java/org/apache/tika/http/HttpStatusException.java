@@ -32,8 +32,11 @@ public class HttpStatusException extends TikaException {
         return status;
     }
 
-    /** 429, 502, 503 or 504: the service is there but not taking the request now. */
+    /**
+     * 429 or 503: the service is not taking requests now. Not 502 or 504: behind a proxy
+     * those are also what one request the backend chokes on gets.
+     */
     public boolean isBusy() {
-        return TikaHttpClient.RETRYABLE.contains(status);
+        return status == 429 || status == 503;
     }
 }

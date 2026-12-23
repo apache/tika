@@ -647,14 +647,20 @@ public class EmbedTaskTest {
     public void testInterruptJoinsTheWorkersAndKeepsWhatWasEmbedded() throws Exception {
         Thread caller = Thread.currentThread();
         AtomicBoolean workerDone = new AtomicBoolean();
+        CountDownLatch aRead = new CountDownLatch(1);
         OneByOneEngine fake = new OneByOneEngine(2) {
             @Override
             void before(char image) throws IOException {
+                if (image == 'a') {
+                    aRead.countDown();
+                }
                 if (image != 'b') {
                     return;
                 }
-                caller.interrupt();
                 try {
+                    // a's bytes are read: the interrupt cannot fail it
+                    aRead.await();
+                    caller.interrupt();
                     new CountDownLatch(1).await();
                 } catch (InterruptedException e) {
                     try {
@@ -695,6 +701,22 @@ public class EmbedTaskTest {
         assertThrows(IOException.class,
                 () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
         assertEquals(1, server.getRequestCount(), "a busy engine is not asked again one image at a time");
+    }
+
+    /** A 502 behind a proxy can be one bad item, so it is isolated like any rejected request. */
+    @Test
+    public void testBadGatewayIsRetriedSingly() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "ab");
+        assertThrows(org.apache.tika.exception.TikaException.class,
+                () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
+        assertEquals(3, server.getRequestCount(), "one batch, then one request per unit");
+        assertEquals(1, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
     }
 
     @Test

@@ -70,7 +70,7 @@ public class EmbedTaskMediaContractTest {
         int timeoutOnCut = -1;
         int ioOnCut = -1;
         int engineTimeoutOnCut = -1;
-        Runnable onCut = () -> { };
+        Runnable afterCut = () -> { };
         long durationMs = 65_000;
         final Set<Integer> threads = ConcurrentHashMap.newKeySet();
 
@@ -96,7 +96,6 @@ public class EmbedTaskMediaContractTest {
         public synchronized Path cut(Path media, Cell cell, Modality modality, Path dir,
                                      MediaFormats formats, int threads, ParseContext context)
                 throws IOException, TikaException {
-            onCut.run();
             this.threads.add(threads);
             if (!cutDirs.contains(dir)) {
                 cutDirs.add(dir);
@@ -115,7 +114,9 @@ public class EmbedTaskMediaContractTest {
                 throw new IOException("disk gone on " + cell.index());
             }
             cuts++;
-            return Files.write(out, new byte[]{(byte) cell.index()});
+            Files.write(out, new byte[]{(byte) cell.index()});
+            afterCut.run();
+            return out;
         }
     }
 
@@ -448,11 +449,16 @@ public class EmbedTaskMediaContractTest {
         assertReleased();
     }
 
-    /** The caller is interrupted with cuts running: they finish first, then nothing is sent. */
+    /** The caller is interrupted as the window's last cut lands: nothing is sent. */
     @Test
     public void testInterruptWhileCuttingReleasesTheDir() throws Exception {
         Thread caller = Thread.currentThread();
-        fake.onCut = caller::interrupt;
+        // once both files are written: an interrupted worker's write would fail instead
+        fake.afterCut = () -> {
+            if (fake.cuts == 2) {
+                caller.interrupt();
+            }
+        };
         InferenceUnit unit = unit("a.mp4");
         try {
             IOException e = assertThrows(IOException.class,
