@@ -20,8 +20,10 @@ import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.core.Response;
@@ -47,19 +49,34 @@ import org.eclipse.jetty.util.thread.Scheduler;
  * Aborted, not closed: closing would end a chunked body cleanly, passing a truncated document
  * off as complete.
  * <p>
- * Also where a client that went away mid-response ends: one {@link TransferLimitLog} line
- * instead of CXF's error, a mapped 500 nobody reads, and their stack traces.
+ * Also where a client that went away mid-response, or stopped reading until the idle timeout
+ * closed the connection, ends: one {@link TransferLimitLog} line instead of CXF's error, a
+ * mapped 500 nobody reads, and their stack traces.
  */
 @Provider
 public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
 
+    /** Reasons a response was cut off, as {@code cutOff} is told them. */
+    public static final String WRITE_TIMEOUT = "write_timeout";
+    public static final String CLIENT_GONE = "client_gone";
+    public static final String IDLE_TIMEOUT = "idle_timeout";
+
     private final long maxResponseWriteMillis;
+    private final Consumer<String> cutOff;
 
     /**
      * @param maxResponseWriteMillis how long writing a response body may take; negative disables it
      */
     public ResponseWriteDeadlineInterceptor(long maxResponseWriteMillis) {
+        this(maxResponseWriteMillis, null);
+    }
+
+    /**
+     * @param cutOff told the reason each time a response is cut off; may be null
+     */
+    public ResponseWriteDeadlineInterceptor(long maxResponseWriteMillis, Consumer<String> cutOff) {
         this.maxResponseWriteMillis = maxResponseWriteMillis;
+        this.cutOff = cutOff == null ? reason -> { } : cutOff;
     }
 
     @Override
@@ -85,6 +102,7 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
         } else {
             out = new DeadlineOutputStream(context.getOutputStream(), inMessage);
         }
+        out.cutOff = cutOff;
         context.setOutputStream(out);
         // CXF closes the message's stream after the writer; ours skips that once aborted
         if (message != null && message.getContent(OutputStream.class) == out.getDelegate()) {
@@ -103,8 +121,9 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
     /**
      * From the first write, waits for the response to commit, then arms the deadline. The
      * timer and the request's completion race to end it, and exactly one wins: once completed
-     * it never aborts; once aborted, writes fail and flush and close do nothing. A client
-     * that closes the connection is logged once, and flush and close do nothing after it.
+     * it never aborts; once aborted, writes fail and flush and close do nothing. A connection
+     * the client closed, or Jetty closed as idle, is logged once, and flush and close do
+     * nothing after it.
      */
     static final class DeadlineOutputStream extends FilterOutputStream {
 
@@ -114,6 +133,7 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
         private static final int WRITING = 0;
         private static final int DONE = 1;
         private static final int ABORTED = 2;
+        private static final String CUT_OFF = DeadlineOutputStream.class.getName() + ".cutOff";
 
         private final long maxWriteMillis;
         private final Scheduler scheduler;
@@ -123,6 +143,7 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
         private final AtomicInteger state = new AtomicInteger(WRITING);
         private volatile Scheduler.Task timer;
         private volatile boolean clientGone;
+        volatile Consumer<String> cutOff = reason -> { };
 
         /**
          * @param abort closes the connection under any blocked write
@@ -237,32 +258,48 @@ public class ResponseWriteDeadlineInterceptor implements WriterInterceptor {
 
         private void expire() {
             if (state.compareAndSet(WRITING, ABORTED)) {
-                TransferLimitLog.log(request, timeout().getMessage());
+                cutOff(WRITE_TIMEOUT, timeout().getMessage());
                 abort.run();
             }
         }
 
-        /** The timeout if the timer aborted the write; else {@code e}, noted if the client left. */
+        /** The timeout if the timer aborted the write; else {@code e}, noted if the connection is gone. */
         private IOException timedOutOr(IOException e) {
             if (state.get() == ABORTED) {
                 return timeout();
             }
-            if (!clientGone && isClientGone(e)) {
+            String reason = clientGone ? null : goneReason(e);
+            if (reason != null) {
                 clientGone = true;
                 complete();
-                TransferLimitLog.log(request, "client closed the connection before the response was written");
+                cutOff(reason, CLIENT_GONE.equals(reason)
+                        ? "client closed the connection before the response was written"
+                        : "idle timeout: the client stopped reading the response");
             }
             return e;
         }
 
-        /** Jetty's own exception for a peer that reset or closed the connection. */
-        private static boolean isClientGone(Throwable t) {
+        /** Once per request: CXF writes a mapped error through a second stream of ours. */
+        private void cutOff(String reason, String line) {
+            if (request != null && request.getExchange() != null
+                    && request.getExchange().put(CUT_OFF, reason) != null) {
+                return;
+            }
+            TransferLimitLog.log(request, line);
+            cutOff.accept(reason);
+        }
+
+        /** How Jetty reports a peer that reset or closed the connection, and its own idle timeout. */
+        private static String goneReason(Throwable t) {
             for (int depth = 0; t != null && depth < 10; t = t.getCause(), depth++) {
                 if (t instanceof EofException) {
-                    return true;
+                    return CLIENT_GONE;
+                }
+                if (t instanceof TimeoutException) {
+                    return IDLE_TIMEOUT;
                 }
             }
-            return false;
+            return null;
         }
 
         private ResponseWriteTimeoutException timeout() {

@@ -124,7 +124,17 @@ them: `busy_429` (the `/async` queue was full, no fork was free within
 crashed), `payload_413` (body over `maxRequestSizeBytes` or the IPC payload limit),
 `slow_408` (body still arriving after `maxRequestReadMillis`, or stalled past
 `idleTimeoutMillis`). A response cut off by `maxResponseWriteMillis` keeps the status it
-was sent with, so it is not counted here; `TransferLimitLog` records it.
+was sent with, so it is not counted here but in `tika_server_responses_cut_off_total`.
+
+|`tika_server_responses_cut_off_total`
+|counter
+|`reason`
+|Responses that ended before their body was written: `client_gone` (the client closed the
+connection while the response was being sent), `idle_timeout` (the client stopped reading
+until `idleTimeoutMillis` closed the connection) and `write_timeout` (the write outlasted
+`maxResponseWriteMillis`). The request is still counted in `tika_server_requests_seconds`
+with the status it was sent, usually `2xx`, so this is the only count of them. Each is also
+one INFO line from the `TransferLimitLog` logger.
 
 |`tika_server_request_body_in_flight_bytes`
 |gauge

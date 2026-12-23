@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.DistributionSummary;
@@ -49,6 +50,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import org.apache.tika.server.core.CXFTestBase;
 import org.apache.tika.server.core.MaxRequestSizeFilter;
+import org.apache.tika.server.core.ResponseWriteDeadlineInterceptor;
 import org.apache.tika.server.core.TikaServerParseExceptionMapper;
 import org.apache.tika.server.core.resource.TikaResource;
 import org.apache.tika.server.core.writer.JSONMessageBodyWriter;
@@ -59,6 +61,21 @@ public class TikaMetricsFilterTest extends CXFTestBase {
     private static final String HELLO_WORLD = "test-documents/mock/hello_world.xml";
 
     private TikaServerMetrics metrics;
+
+    @Test
+    public void testCutOffResponsesAreCountedByReason() {
+        TikaServerMetrics cutOffs = new TikaServerMetrics();
+        try {
+            cutOffs.recordResponseCutOff("client_gone");
+            cutOffs.recordResponseCutOff("client_gone");
+            cutOffs.recordResponseCutOff("write_timeout");
+            String scrape = cutOffs.scrape();
+            assertTrue(scrape.contains("tika_server_responses_cut_off_total{reason=\"client_gone\"} 2.0"), scrape);
+            assertTrue(scrape.contains("tika_server_responses_cut_off_total{reason=\"write_timeout\"} 1.0"), scrape);
+        } finally {
+            cutOffs.close();
+        }
+    }
 
     @Path("/boom")
     public static class BoomResource {
@@ -75,6 +92,18 @@ public class TikaMetricsFilterTest extends CXFTestBase {
                 out.write("partial".getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 throw new InternalServerErrorException("mid-write");
+            };
+        }
+
+        /** More than socket buffers hold, so a client that leaves is met mid-write. */
+        @GET
+        @Path("large")
+        public StreamingOutput large() {
+            return out -> {
+                byte[] block = new byte[64 * 1024];
+                for (int i = 0; i < 4096; i++) {
+                    out.write(block);
+                }
             };
         }
     }
@@ -95,6 +124,7 @@ public class TikaMetricsFilterTest extends CXFTestBase {
         providers.add(new MaxRequestSizeFilter(MAX_BYTES));
         providers.add(new MaxRequestSizeFilter.RequestTooLargeExceptionMapper());
         providers.add(new TikaMetricsFilter(metrics, Set.of("tika", "rmeta")));
+        providers.add(new ResponseWriteDeadlineInterceptor(-1, metrics::recordResponseCutOff));
         sf.setProviders(providers);
     }
 
@@ -171,6 +201,40 @@ public class TikaMetricsFilterTest extends CXFTestBase {
         long before = count(TikaMetricsFilter.OTHER, "GET");
         WebClient.create(endPoint + "/boom/mid-write").get();
         assertEquals(before + 1, count(TikaMetricsFilter.OTHER, "GET"));
+    }
+
+    /**
+     * The whole path, on a real connection: if Jetty or CXF change how a reset connection
+     * surfaces, the count stops and the error logging is back.
+     */
+    @Test
+    public void testClientThatLeavesMidResponseIsCounted() throws Exception {
+        double before = cutOff(ResponseWriteDeadlineInterceptor.CLIENT_GONE);
+        long requestsBefore = count(TikaMetricsFilter.OTHER, "GET", "2xx");
+        long errorsBefore = count(TikaMetricsFilter.OTHER, "GET", "5xx");
+        URI uri = URI.create(endPoint);
+        try (Socket socket = new Socket(uri.getHost(), uri.getPort())) {
+            socket.getOutputStream().write(("GET /boom/large HTTP/1.1\r\nHost: " + uri.getHost()
+                    + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            assertTrue(socket.getInputStream().read(new byte[1024]) > 0);
+            // a reset, not an orderly close
+            socket.setSoLinger(true, 0);
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (cutOff(ResponseWriteDeadlineInterceptor.CLIENT_GONE) == before && System.nanoTime() < deadline) {
+            Thread.sleep(50);
+        }
+        assertEquals(before + 1, cutOff(ResponseWriteDeadlineInterceptor.CLIENT_GONE), 0.0);
+        // not turned into a 500 by the catch-all on the way out
+        assertEquals(requestsBefore + 1, count(TikaMetricsFilter.OTHER, "GET", "2xx"));
+        assertEquals(errorsBefore, count(TikaMetricsFilter.OTHER, "GET", "5xx"));
+    }
+
+    private double cutOff(String reason) {
+        Counter counter = metrics.getRegistry().find(TikaServerMetrics.RESPONSES_CUT_OFF)
+                .tag(TikaServerMetrics.TAG_REASON, reason).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private HttpResponse<String> put(HttpRequest.BodyPublisher body) throws Exception {
