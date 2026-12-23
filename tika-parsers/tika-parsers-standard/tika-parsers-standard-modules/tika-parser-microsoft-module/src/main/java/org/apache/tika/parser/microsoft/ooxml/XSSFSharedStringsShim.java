@@ -109,7 +109,7 @@ class XSSFSharedStringsShim {
         @Override
         public void startElement(String uri, String localName, String qName,
                                  Attributes attributes) {
-            if ((uri == null || NS.equals(uri)) && "sst".equals(localName)) {
+            if ((uri == null || StrictOOXML.isSpreadsheetML(uri)) && "sst".equals(localName)) {
                 String uniqueCount = attributes.getValue("uniqueCount");
                 if (uniqueCount != null) {
                     try {
@@ -141,9 +141,6 @@ class XSSFSharedStringsShim {
      */
     static class RichTextHandler extends DefaultHandler {
 
-        static final String NS =
-                "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-
         private final String entryName;
         private final boolean includePhoneticRuns;
         private final boolean cellFontsMayBeScript;
@@ -155,6 +152,7 @@ class XSSFSharedStringsShim {
         private boolean inR;
         private boolean inRPh;
         private int spanStart;
+        private int tStart;
         private boolean runHasRPr;
         private Tag runTag;
         private boolean entryHasRuns;
@@ -196,7 +194,7 @@ class XSSFSharedStringsShim {
         @Override
         public void startElement(String uri, String localName, String qName,
                                  Attributes attributes) {
-            if (uri != null && !NS.equals(uri)) {
+            if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
                 return;
             }
             if (entryName.equals(localName)) {
@@ -231,6 +229,7 @@ class XSSFSharedStringsShim {
                     break;
                 case "t":
                     tIsOpen = true;
+                    tStart = characters.length();
                     break;
                 case "rPh":
                     inRPh = true;
@@ -246,7 +245,7 @@ class XSSFSharedStringsShim {
 
         @Override
         public void endElement(String uri, String localName, String qName) {
-            if ((uri != null && !NS.equals(uri)) || !inEntry) {
+            if ((uri != null && !StrictOOXML.isSpreadsheetML(uri)) || !inEntry) {
                 return;
             }
             if (entryName.equals(localName)) {
@@ -265,6 +264,7 @@ class XSSFSharedStringsShim {
                     break;
                 case "t":
                     tIsOpen = false;
+                    XStringDecoder.decode(characters, tStart);
                     break;
                 case "rPh":
                     inRPh = false;
@@ -291,17 +291,19 @@ class XSSFSharedStringsShim {
             int pos = 0;
             for (Span span : spans) {
                 // nested <r>/<rPh> give overlapping spans; the runs must partition the text
-                if (span.end <= pos) {
+                // a span that closed inside a <t> predates that <t>'s decoding, which shortens
+                int end = Math.min(span.end, characters.length());
+                int start = Math.max(span.start, pos);
+                if (end <= pos || start >= end) {
                     continue;
                 }
-                int start = Math.max(span.start, pos);
                 if (start > pos) {
                     // a <t> directly in the entry is in the cell's font
                     result.add(new Run(characters.substring(pos, start), null, false));
                 }
-                result.add(new Run(characters.substring(start, span.end), span.tag,
+                result.add(new Run(characters.substring(start, end), span.tag,
                         span.hasRPr));
-                pos = span.end;
+                pos = end;
             }
             if (pos < characters.length()) {
                 result.add(new Run(characters.substring(pos), null, false));

@@ -178,7 +178,10 @@ public final class InferenceBinding {
         return modality;
     }
 
-    /** How a TEXT binding cuts a document's text; null means the whole text is one chunk. */
+    /**
+     * How a TEXT binding cuts a document's text; null means the whole text is one chunk,
+     * which a configured binding gets only by asking ({@code "chunker": "none"}).
+     */
     public TextChunker getChunker() {
         return chunker;
     }

@@ -110,6 +110,45 @@ public class TikaCLITextVectorsTest {
         }
     }
 
+    /** A TEXT binding that names no chunker cuts with markdown-chunker; "none" sends the text whole. */
+    @Test
+    public void testTextIsChunkedUnlessTheBindingSaysNone() throws Exception {
+        StringBuilder words = new StringBuilder();
+        for (int i = 0; i < 1200; i++) {
+            words.append("word").append(i).append(i % 15 == 14 ? ". " : " ");
+        }
+        Path note = tmp.resolve("long.txt");
+        Files.writeString(note, words);
+        for (String chunker : new String[]{"", ", \"chunker\": \"none\""}) {
+            try (TikaTestHttpServer server = new TikaTestHttpServer()) {
+                // the vector count is not this test's business: the request is
+                server.enqueue(new TikaTestHttpServer.MockResponse(200, EMBEDDING_RESPONSE));
+                Path config = tmp.resolve("tika-config.json");
+                Files.writeString(config, """
+                        {
+                          "engines": {
+                            "embedder": { "openai-embedding-engine": { "baseUrl": "BASE_URL", "model": "bge" } }
+                          },
+                          "inference": [
+                            { "id": "text-vectors", "engine": "embedder", "input": "TEXT", "tasks": ["embed"]CHUNKER }
+                          ]
+                        }
+                        """.replace("BASE_URL", server.url()).replace("CHUNKER", chunker));
+                run("--config=" + config, "-J", note.toUri().toString());
+                JsonNode input = new ObjectMapper().readTree(server.takeRequest().body()).get("input");
+                if (chunker.isEmpty()) {
+                    // 1200 words at the chunker's 500 with its overlap
+                    assertEquals(3, input.size(), "chunks of a binding with no chunker");
+                    assertTrue(input.get(1).asText().split("\\s+").length <= 500);
+                } else {
+                    assertEquals(1, input.size(), "chunker none");
+                    assertTrue(input.get(0).asText().contains("word0 ")
+                            && input.get(0).asText().contains("word1199"));
+                }
+            }
+        }
+    }
+
     private static void entry(ZipOutputStream zip, String name, String text) throws Exception {
         zip.putNextEntry(new ZipEntry(name));
         zip.write(text.getBytes(UTF_8));

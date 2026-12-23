@@ -2,6 +2,14 @@ Release 4.4.0 - ???
 
   BREAKING CHANGES AND DEPRECATIONS
 
+   * A TEXT inference binding that names no chunker now cuts each document's text with
+     markdown-chunker at its defaults (500-word chunks). Before, it sent the whole text
+     to the engine as one input, which most engines reject or cut short for a document
+     of any length. A binding that should still do that says "chunker": "none". Where
+     markdown-chunker is not on the classpath (no tika-inference), such a binding with a
+     custom task now fails at startup until it names a chunker or says "none"
+     (TIKA-5134).
+
    * markdown-chunker sizes chunks in words: maxChunkWords (500 unless set) and
      overlapWords, with maxChunkChars as a ceiling. Chinese, Japanese, Thai, Lao, Khmer and
      Burmese are counted by an estimate of letters to a word, so a chunk holds about as
@@ -35,6 +43,19 @@ Release 4.4.0 - ???
      a single file without a config keep them (TIKA-5114).
 
   EXTRACTION AND FORMATS
+
+   * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
+     currently supported"); a date cell is in its cell's date format. .pptx comments
+     written by PowerPoint 365 (modernComment parts) are extracted with their authors;
+     a reply is a <p class="slide-comment-reply"> after its comment. A .docx comment
+     that replies to another is a <div class="comment-reply">, where it was a
+     <div class="comment">. In .xlsx text, _xHHHH_ escapes are decoded (_x000D_ is a
+     carriage return) in cell strings and comment text. In .docx, symbols written as
+     w16se:symEx are in the text. A main part whose content type differs only in case
+     is parsed (TIKA-5135).
+
+   * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
+     <p class="cell-comment"> after the sheet's table (TIKA-5136).
 
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
@@ -149,13 +170,13 @@ Release 4.4.0 - ???
 
    * Embedding requests for one document can go out several at once: maxConcurrentRequests,
      an openai-embedding-engine option, 1 unless set (in turn, as before). An audio or
-     video file is cut by several ffmpeg processes at once that share
-     media-formats.segmentThreads cores (4, or the machine's cores when fewer, unless set;
-     before, one ffmpeg at a time with its own thread count), a window of maxBatchSize x
-     maxConcurrentRequests segments at a time. A server sees up to numClients times those
-     numbers. An engine still answering 429, 502, 503 or 504 after its retries now stops
-     the binding for that document; before, the request was resent one item at a time
-     (TIKA-5122).
+     video file is now cut by several ffmpeg processes at once, with no setting needed:
+     they share media-formats.segmentThreads cores (4, or the machine's cores when fewer,
+     unless set; before, one ffmpeg at a time with its own thread count), a window of
+     maxBatchSize x maxConcurrentRequests segments at a time. A server sees up to
+     numClients times those numbers. An engine still answering 429 or 503 after its
+     retries now stops the binding for that document; before, the request was resent one
+     item at a time, as one answered 502 or 504 still is (TIKA-5122).
 
 Release 4.3.0 - 12/4/2026
 

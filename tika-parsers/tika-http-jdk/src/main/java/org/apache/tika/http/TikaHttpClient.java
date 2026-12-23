@@ -81,7 +81,7 @@ public class TikaHttpClient implements Closeable {
 
     /** Retries of a 429/502/503/504 answer or a dropped connection unless {@link #build(int, int)} says otherwise. */
     public static final int DEFAULT_MAX_RETRIES = 4;
-    static final Set<Integer> RETRYABLE = Set.of(429, 502, 503, 504);
+    private static final Set<Integer> RETRYABLE = Set.of(429, 502, 503, 504);
     private static final long INITIAL_BACKOFF_MILLIS = 250;
     private static final long MAX_BACKOFF_MILLIS = 4000;
     /** A Retry-After longer than this is treated as "not now": the call fails instead. */
