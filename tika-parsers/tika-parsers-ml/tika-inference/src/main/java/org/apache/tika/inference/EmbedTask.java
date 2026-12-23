@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -63,8 +64,8 @@ import org.apache.tika.parser.inference.Modality;
 import org.apache.tika.parser.inference.TextChunker;
 
 /**
- * The {@code embed} task. Media: see {@link #embedMedia}. Images and pages: one vector chunk per unit, written on the
- * unit's destination with the page locator when the unit is a page or has one. Text: the
+ * The {@code embed} task. Media: see {@link #embedMedia}. Images and pages: one vector chunk
+ * per unit, written on the unit's destination with the page locator when the unit is a page or has one. Text: the
  * unit's text is chunked and every chunk gets a vector, on the unit's own document.
  * Requests are filled to the engine's batch size and up to its {@code maxConcurrentRequests}
  * are in flight at once; every chunk names the binding as its
@@ -184,6 +185,9 @@ public class EmbedTask implements InferenceTask {
             rejected = rejected == null ? outcome.rejected() : rejected;
             fatal = fatal == null ? outcome.fatal() : fatal;
         }
+        if (fatal == null && Thread.currentThread().isInterrupted()) {
+            fatal = new IOException("interrupted while sending");
+        }
         write(embedded, fatal);
         if (fatal != null) {
             rethrow(fatal);
@@ -205,7 +209,9 @@ public class EmbedTask implements InferenceTask {
 
     /**
      * Runs the jobs, up to {@code threads} at once, and returns their results in job order.
-     * Once a result {@code stops}, no further job starts; the ones running finish.
+     * Once a result {@code stops}, no further job starts; the ones running finish. No worker
+     * outlives the call. An interrupted caller gets what finished and keeps its interrupt
+     * flag: the jobs not run are missing from the results.
      */
     private static <T> List<T> each(List<Function<ParseContext, T>> jobs, int threads,
                                     Predicate<T> stops, ParseContext context) throws IOException {
@@ -228,8 +234,9 @@ public class EmbedTask implements InferenceTask {
             return t;
         });
         AtomicBoolean stop = new AtomicBoolean();
+        List<Future<T>> futures = new ArrayList<>();
+        boolean interrupted = false;
         try {
-            List<Future<T>> futures = new ArrayList<>();
             for (Function<ParseContext, T> job : jobs) {
                 futures.add(pool.submit(() -> {
                     if (stop.get()) {
@@ -249,15 +256,26 @@ public class EmbedTask implements InferenceTask {
                 }));
             }
             for (Future<T> future : futures) {
-                T result = future.get();
+                future.get();
+            }
+        } catch (InterruptedException e) {
+            interrupted = true;
+        } catch (ExecutionException e) {
+            // rethrown below, once the workers are done
+        } finally {
+            pool.shutdownNow();
+            interrupted |= join(pool);
+        }
+        try {
+            for (Future<T> future : futures) {
+                // not done: never started
+                T result = future.isDone() ? future.get() : null;
                 if (result != null) {
                     results.add(result);
                 }
             }
-            return results;
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted waiting for the engine", e);
+            interrupted = true;
         } catch (ExecutionException e) {
             // the jobs report every exception in their result, so this is an Error
             if (e.getCause() instanceof Error error) {
@@ -265,7 +283,24 @@ public class EmbedTask implements InferenceTask {
             }
             throw new IllegalStateException(e.getCause());
         } finally {
-            pool.shutdownNow();
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return results;
+    }
+
+    /** Waits out the workers; true if the wait was interrupted. */
+    private static boolean join(ExecutorService pool) {
+        boolean interrupted = false;
+        while (true) {
+            try {
+                if (pool.awaitTermination(1, TimeUnit.MINUTES)) {
+                    return interrupted;
+                }
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
         }
     }
 
@@ -276,7 +311,7 @@ public class EmbedTask implements InferenceTask {
         try {
             try {
                 batch.whole().send(embedded, context);
-            } catch (MediaSegmenter.Timeout | TikaTimeoutException e) {
+            } catch (TikaTimeoutException e) {
                 throw e;
             } catch (TikaException e) {
                 List<Request> retries = batch.retries().get();
@@ -286,14 +321,14 @@ public class EmbedTask implements InferenceTask {
                 for (Request retry : retries) {
                     try {
                         retry.send(embedded, context);
-                    } catch (MediaSegmenter.Timeout | TikaTimeoutException single) {
+                    } catch (TikaTimeoutException single) {
                         throw single;
                     } catch (TikaException single) {
                         rejected = rejected == null ? single : rejected;
                     }
                 }
             }
-        } catch (IOException | RuntimeException | MediaSegmenter.Timeout | TikaTimeoutException e) {
+        } catch (IOException | RuntimeException | TikaTimeoutException e) {
             return new Outcome(embedded, rejected, e);
         }
         return new Outcome(embedded, rejected, null);
@@ -431,15 +466,15 @@ public class EmbedTask implements InferenceTask {
      * a chunk that groups with this one.
      * <p>
      * Contract, per unit: a unit without the channel is skipped; a unit whose probe fails is
-     * reported once and the next unit runs. Every cell is cut first, sharing
-     * {@code media-formats.segmentThreads} cores between the ffmpeg running at once, so a short file's cuts run side by side
-     * as a long one's do; a cell whose cut fails or is over {@code maxBytes} is skipped and
-     * reported. The cuts are then sent like any other batches (see {@link #send}): a request
-     * the engine rejects is retried one cell at a time from the same cut files. The unit's
-     * temp dir is gone on every exit. A {@link MediaSegmenter.Timeout} (the parse budget ran
-     * out under the tool) or an {@link IOException} while cutting stops the whole task with
-     * nothing sent for that unit; an engine timeout or an {@link IOException} while sending
-     * stops it after what was embedded is written.
+     * reported once and the next unit runs. The cells are cut and sent a window at a time, a
+     * window being the engine's {@code maxBatchSize} x {@code maxConcurrentRequests} cells:
+     * its cuts share {@code media-formats.segmentThreads} cores between the ffmpeg running at
+     * once, are sent like any other batches (see {@link #send}), written, and deleted before
+     * the next window is cut. A cell whose cut fails or is over {@code maxBytes} is skipped
+     * and reported; a request the engine rejects is retried one cell at a time from the same
+     * cut files. The unit's temp dir is gone on every exit. A timeout or an
+     * {@link IOException}, cutting or sending, stops the whole task; the windows before it,
+     * and whatever the failing window embedded, are already written.
      */
     private static void embedMedia(InferenceBinding binding, List<InferenceUnit> units,
                                    EmbeddingEngine embedder, ParseContext context)
@@ -477,44 +512,59 @@ public class EmbedTask implements InferenceTask {
             }
             List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
             Path dir = Files.createTempDirectory("tika-media-");
+            // on disk at once: the cuts of one round of requests
+            int window = batchSize * Math.max(1, embedder.getMaxConcurrentRequests());
             try {
-                // the cores are shared out: few cells get several threads each, many get one
-                int atOnce = Math.max(1, Math.min(cells.size(), formats.getSegmentThreads()));
-                int threads = formats.getSegmentThreads() / atOnce;
-                List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
-                for (MediaSegmenter.Cell cell : cells) {
-                    jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
-                }
-                List<Cut> cuts = new ArrayList<>();
-                for (Cut cut : each(jobs, atOnce,
-                        c -> c.fatal() != null, context)) {
-                    if (cut.fatal() != null) {
-                        rethrow(cut.fatal());
-                    }
-                    if (cut.rejected() != null) {
-                        first = first == null ? cut.rejected() : first;
-                    } else {
-                        cuts.add(cut);
-                    }
-                }
-                List<Batch> batches = new ArrayList<>();
-                for (int start = 0; start < cuts.size(); start += batchSize) {
-                    List<Cut> batch = cuts.subList(start, Math.min(start + batchSize, cuts.size()));
-                    batches.add(new Batch((embedded, ctx) -> embedCuts(binding, unit, batch,
-                            modality, embedder, ctx, embedded), () -> {
-                        List<Request> singly = new ArrayList<>();
-                        for (Cut cut : batch.size() == 1 ? List.<Cut>of() : batch) {
-                            singly.add((embedded, ctx) -> embedCuts(binding, unit, List.of(cut),
-                                    modality, embedder, ctx, embedded));
+                for (int from = 0; from < cells.size(); from += window) {
+                    List<MediaSegmenter.Cell> part =
+                            cells.subList(from, Math.min(from + window, cells.size()));
+                    List<Cut> cuts = new ArrayList<>();
+                    try {
+                        // the cores are shared out: few cells get several threads each, many get one
+                        int atOnce = Math.max(1, Math.min(part.size(), formats.getSegmentThreads()));
+                        int threads = formats.getSegmentThreads() / atOnce;
+                        List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
+                        for (MediaSegmenter.Cell cell : part) {
+                            jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
                         }
-                        return singly;
-                    }));
+                        for (Cut cut : each(jobs, atOnce, c -> c.fatal() != null, context)) {
+                            if (cut.fatal() != null) {
+                                rethrow(cut.fatal());
+                            }
+                            if (cut.rejected() != null) {
+                                first = first == null ? cut.rejected() : first;
+                            } else {
+                                cuts.add(cut);
+                            }
+                        }
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw new IOException("interrupted while cutting " + unit.getPath().getFileName());
+                        }
+                        List<Batch> batches = new ArrayList<>();
+                        for (int start = 0; start < cuts.size(); start += batchSize) {
+                            List<Cut> batch = cuts.subList(start, Math.min(start + batchSize, cuts.size()));
+                            batches.add(new Batch((embedded, ctx) -> embedCuts(binding, unit, batch,
+                                    modality, embedder, ctx, embedded), () -> {
+                                List<Request> singly = new ArrayList<>();
+                                for (Cut cut : batch.size() == 1 ? List.<Cut>of() : batch) {
+                                    singly.add((embedded, ctx) -> embedCuts(binding, unit, List.of(cut),
+                                            modality, embedder, ctx, embedded));
+                                }
+                                return singly;
+                            }));
+                        }
+                        send(batches, embedder, context);
+                    } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
+                        throw t;
+                    } catch (TikaException e) {
+                        // a rejected request costs its cells; the next window still runs
+                        first = first == null ? e : first;
+                    } finally {
+                        for (Cut cut : cuts) {
+                            delete(cut.path());
+                        }
+                    }
                 }
-                send(batches, embedder, context);
-            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
-                throw t;
-            } catch (TikaException e) {
-                first = first == null ? e : first;
             } finally {
                 deleteTree(dir);
             }
@@ -548,16 +598,18 @@ public class EmbedTask implements InferenceTask {
 
     private static void deleteTree(Path dir) {
         try (Stream<Path> paths = Files.list(dir)) {
-            paths.forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best effort; the directory is under the JVM's temp dir
-                }
-            });
+            paths.forEach(EmbedTask::delete);
             Files.deleteIfExists(dir);
         } catch (IOException ignored) {
-            // as above
+            // as below
+        }
+    }
+
+    private static void delete(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // best effort; the file is under the JVM's temp dir
         }
     }
 
@@ -578,7 +630,7 @@ public class EmbedTask implements InferenceTask {
                         new TikaException("segment " + cell.index() + " is over maxBytes"), null);
             }
             return new Cut(cell, path, null, null);
-        } catch (MediaSegmenter.Timeout | IOException | RuntimeException e) {
+        } catch (MediaSegmenter.Timeout | TikaTimeoutException | IOException | RuntimeException e) {
             return new Cut(cell, null, null, e);
         } catch (TikaException e) {
             return new Cut(cell, null, e, null);
@@ -773,6 +825,9 @@ public class EmbedTask implements InferenceTask {
                                     cellChunk(binding, unit, cut.cell(), modality).chunk()),
                                     mime, cut.path());
                         }
+                    }
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new IOException("interrupted while cutting " + unit.getPath().getFileName());
                     }
                     if (largest > 0) {
                         long room = capture.remaining() / largest;

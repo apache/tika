@@ -16,6 +16,8 @@
  */
 package org.apache.tika.parser.microsoft.ooxml;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.Queue;
 
 import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.util.CellAddress;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -43,9 +46,6 @@ import org.apache.tika.parser.microsoft.ScriptedTextCell;
 class TikaSheetXMLHandler extends DefaultHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(TikaSheetXMLHandler.class);
-
-    private static final String NS_SPREADSHEETML =
-            "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
     enum XssfDataType {
         BOOLEAN,
@@ -73,6 +73,8 @@ class TikaSheetXMLHandler extends DefaultHandler {
     private boolean hfIsOpen;
 
     private XssfDataType nextDataType;
+    // t="d": the value is an ISO 8601 date, as Strict workbooks write dates
+    private boolean cellIsIsoDate;
     private short formatIndex;
     private String formatString;
     // SUP or SUB if the cell style's font is superscript or subscript
@@ -140,7 +142,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
     @Override
     public void startElement(String uri, String localName, String qName,
                              Attributes attributes) throws SAXException {
-        if (uri != null && !uri.equals(NS_SPREADSHEETML)) {
+        if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
             return;
         }
         if (isIsOpen || "is".equals(localName)) {
@@ -193,6 +195,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
             cellRef = attributes.getValue("r");
             String cellType = attributes.getValue("t");
             String cellStyleStr = attributes.getValue("s");
+            this.cellIsIsoDate = "d".equals(cellType);
             int styleIndex = getStyleIndex(cellStyleStr);
             this.cellScriptTag = styleIndex >= 0 ? stylesShim.getScriptTag(styleIndex) : null;
 
@@ -241,7 +244,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
     @Override
     public void endElement(String uri, String localName, String qName)
             throws SAXException {
-        if (uri != null && !uri.equals(NS_SPREADSHEETML)) {
+        if (uri != null && !StrictOOXML.isSpreadsheetML(uri)) {
             return;
         }
         if (isIsOpen) {
@@ -320,10 +323,10 @@ class TikaSheetXMLHandler extends DefaultHandler {
                                 thisStr = formatter.formatRawCellContents(
                                         d, this.formatIndex, this.formatString);
                             } catch (Exception e) {
-                                thisStr = fv;
+                                thisStr = XStringDecoder.decode(fv);
                             }
                         } else {
-                            thisStr = fv;
+                            thisStr = XStringDecoder.decode(fv);
                         }
                     }
                     break;
@@ -332,7 +335,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
                         thisStr = inlineString.getText();
                         scripted = toScriptedText(inlineString.getRuns());
                     } else {
-                        thisStr = value.toString();
+                        thisStr = XStringDecoder.decode(value.toString());
                     }
                     break;
                 case SST_STRING:
@@ -340,8 +343,11 @@ class TikaSheetXMLHandler extends DefaultHandler {
                     if (!sstIndex.isEmpty() && sharedStringsShim != null) {
                         try {
                             int idx = Integer.parseInt(sstIndex);
-                            thisStr = sharedStringsShim.getItemAt(idx);
-                            scripted = toScriptedText(sharedStringsShim.getScriptedRunsAt(idx));
+                            if (idx >= 0 && idx < sharedStringsShim.getCount()) {
+                                thisStr = sharedStringsShim.getItemAt(idx);
+                                scripted = toScriptedText(
+                                        sharedStringsShim.getScriptedRunsAt(idx));
+                            }
                         } catch (NumberFormatException ex) {
                             LOG.error("Failed to parse SST index '{}'", sstIndex, ex);
                         }
@@ -349,7 +355,9 @@ class TikaSheetXMLHandler extends DefaultHandler {
                     break;
                 case NUMBER:
                     String n = value.toString();
-                    if (this.formatString != null && !n.isEmpty()) {
+                    if (cellIsIsoDate) {
+                        thisStr = formatIsoDate(n);
+                    } else if (this.formatString != null && !n.isEmpty()) {
                         try {
                             thisStr = formatter.formatRawCellContents(
                                     Double.parseDouble(n.trim()),
@@ -378,6 +386,29 @@ class TikaSheetXMLHandler extends DefaultHandler {
             output.scriptedCell(cellRef, scripted, comment);
         } else {
             output.cell(cellRef, thisStr, comment);
+        }
+    }
+
+    /**
+     * @return the date in the cell's date format; {@code iso} itself if the cell has no
+     * date format or {@code iso} is not a date or date-time
+     */
+    private String formatIsoDate(String iso) {
+        if (formatString == null || !DateUtil.isADateFormat(formatIndex, formatString)) {
+            return iso;
+        }
+        String s = iso.trim();
+        if (s.endsWith("Z")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        try {
+            LocalDateTime dateTime = s.indexOf('T') < 0 ? LocalDate.parse(s).atStartOfDay()
+                    : LocalDateTime.parse(s);
+            double excelDate = DateUtil.getExcelDate(dateTime);
+            return excelDate < 0 ? iso
+                    : formatter.formatRawCellContents(excelDate, formatIndex, formatString);
+        } catch (RuntimeException e) {
+            return iso;
         }
     }
 

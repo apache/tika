@@ -34,12 +34,14 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
 import org.apache.tika.http.TikaTestHttpServer;
@@ -67,6 +69,8 @@ public class EmbedTaskMediaContractTest {
         Path failProbe;
         int timeoutOnCut = -1;
         int ioOnCut = -1;
+        int engineTimeoutOnCut = -1;
+        Runnable afterCut = () -> { };
         long durationMs = 65_000;
         final Set<Integer> threads = ConcurrentHashMap.newKeySet();
 
@@ -89,8 +93,8 @@ public class EmbedTaskMediaContractTest {
         }
 
         @Override
-        public Path cut(Path media, Cell cell, Modality modality, Path dir, MediaFormats formats,
-                        int threads, ParseContext context)
+        public synchronized Path cut(Path media, Cell cell, Modality modality, Path dir,
+                                     MediaFormats formats, int threads, ParseContext context)
                 throws IOException, TikaException {
             this.threads.add(threads);
             if (!cutDirs.contains(dir)) {
@@ -103,11 +107,16 @@ public class EmbedTaskMediaContractTest {
             if (cell.index() == timeoutOnCut) {
                 throw new Timeout("budget gone on " + cell.index());
             }
+            if (cell.index() == engineTimeoutOnCut) {
+                throw new TikaTimeoutException("no budget for " + cell.index(), 1000, 0);
+            }
             if (cell.index() == ioOnCut) {
                 throw new IOException("disk gone on " + cell.index());
             }
             cuts++;
-            return Files.write(out, new byte[]{(byte) cell.index()});
+            Files.write(out, new byte[]{(byte) cell.index()});
+            afterCut.run();
+            return out;
         }
     }
 
@@ -196,8 +205,9 @@ public class EmbedTaskMediaContractTest {
     /** Three cells on eight cores: three ffmpeg at once, two threads each. */
     @Test
     public void testFewCellsShareTheCores() throws Exception {
-        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
-        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
+        // one window of three
+        engine.setMaxBatchSize(4);
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(3)));
         InferenceUnit unit = unit("a.mp4");
         new EmbedTask().run(binding(), List.of(unit), engine, cuts(8));
         assertEquals(3, chunks(unit).size());
@@ -225,19 +235,20 @@ public class EmbedTaskMediaContractTest {
         assertReleased();
     }
 
-    /** The budget runs out under the tool on cell 2: cutting comes first, so nothing is sent. */
+    /** The budget runs out under the tool on cell 2: the window before it is written, nothing more is tried. */
     @Test
-    public void testTimeoutWhileCuttingStopsTheTask() throws Exception {
+    public void testTimeoutWhileCuttingKeepsEarlierWindows() throws Exception {
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
         fake.timeoutOnCut = 2;
         InferenceUnit first = unit("a.mp4");
         InferenceUnit second = unit("b.mp4");
         MediaSegmenter.Timeout t = assertThrows(MediaSegmenter.Timeout.class,
                 () -> new EmbedTask().run(binding(), List.of(first, second), engine, cuts(1)));
         assertTrue(t.getMessage().contains("budget"), t.getMessage());
-        assertNull(first.getTarget().get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(2, chunks(first).size(), "paid for, so written");
         assertNull(second.getTarget().get(TikaCoreProperties.TIKA_CHUNKS), "no later unit runs");
         assertEquals(2, fake.cuts, "no cell is cut after the timeout");
-        assertEquals(0, server.getRequestCount());
+        assertEquals(1, server.getRequestCount());
         assertReleased();
     }
 
@@ -276,16 +287,17 @@ public class EmbedTaskMediaContractTest {
         assertReleased();
     }
 
-    /** Infrastructure failure while cutting: nothing is sent, and it propagates. */
+    /** Infrastructure failure while cutting: the window before it is written, then it propagates. */
     @Test
-    public void testIOExceptionWhileCuttingPropagates() throws Exception {
+    public void testIOExceptionWhileCuttingKeepsEarlierWindows() throws Exception {
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(2)));
         fake.ioOnCut = 2;
         InferenceUnit unit = unit("a.mp4");
         IOException e = assertThrows(IOException.class,
                 () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(1)));
         assertTrue(e.getMessage().contains("disk gone"));
-        assertNull(unit.getTarget().get(TikaCoreProperties.TIKA_CHUNKS));
-        assertEquals(0, server.getRequestCount());
+        assertEquals(2, chunks(unit).size());
+        assertEquals(1, server.getRequestCount());
         assertReleased();
     }
 
@@ -318,9 +330,13 @@ public class EmbedTaskMediaContractTest {
         assertSame(fake, EmbedTask.segmenter);
     }
 
-    /** 205 s is ten cells; three cuts at once, every cut before the first request. */
+    /**
+     * 185 s is nine cells; requests of one, three at once, so windows of three: cut side by
+     * side, sent side by side, and gone from disk before the next window is cut.
+     */
     @Test
-    public void testCutsRunSideBySideBeforeSending() throws Exception {
+    public void testCutsAndSendsRunInWindows() throws Exception {
+        AtomicInteger mostOnDisk = new AtomicInteger();
         CountDownLatch three = new CountDownLatch(3);
         AtomicInteger cutting = new AtomicInteger();
         AtomicInteger most = new AtomicInteger();
@@ -336,7 +352,7 @@ public class EmbedTaskMediaContractTest {
 
             @Override
             public Probe probe(Path media, MediaFormats formats, ParseContext context) {
-                return new Probe(205_000, true, true);
+                return new Probe(185_000, true, true);
             }
 
             @Override
@@ -382,8 +398,16 @@ public class EmbedTaskMediaContractTest {
             }
 
             @Override
-            public List<float[]> embedMedia(List<MediaInput> inputs, ParseContext context) {
+            public List<float[]> embedMedia(List<MediaInput> inputs, ParseContext context)
+                    throws IOException {
                 fewestCutAtASend.accumulateAndGet(cutBy.size(), Math::min);
+                Path dir;
+                synchronized (dirs) {
+                    dir = dirs.get(0);
+                }
+                try (Stream<Path> onDisk = Files.list(dir)) {
+                    mostOnDisk.accumulateAndGet((int) onDisk.count(), Math::max);
+                }
                 return List.of(new float[]{inputs.get(0).bytes()[0]});
             }
 
@@ -392,18 +416,66 @@ public class EmbedTaskMediaContractTest {
                 return 1;
             }
 
+            @Override
+            public int getMaxConcurrentRequests() {
+                return 3;
+            }
+
         };
         InferenceUnit unit = unit("a.mp4");
         new EmbedTask().run(binding(), List.of(unit), threeAtOnce, cuts(3));
         assertEquals(3, most.get(), "never more cuts at once than segmentThreads");
         assertEquals(Set.of(1), held, "more cells than cores: one thread each");
-        assertEquals(10, fewestCutAtASend.get(), "every cell is cut before the first request");
+        assertEquals(3, fewestCutAtASend.get(), "a window is cut before its first request");
+        assertEquals(3, mostOnDisk.get(), "a window's cuts are deleted before the next is cut");
         List<Chunk> chunks = chunks(unit);
-        assertEquals(10, chunks.size());
+        assertEquals(9, chunks.size());
         for (int i = 0; i < chunks.size(); i++) {
             assertEquals(i * 20_000L, chunks.get(i).getLocators().getTemporal().get(0).getStartMs(),
                     "chunks are written in segment order");
         }
         assertFalse(Files.exists(dirs.get(0)), "temp dir released");
+    }
+
+    /** Any timeout under the tool stops the task; it is not one cell's failure. */
+    @Test
+    public void testTikaTimeoutWhileCuttingStopsTheTask() throws Exception {
+        fake.engineTimeoutOnCut = 1;
+        InferenceUnit unit = unit("a.mp4");
+        assertThrows(TikaTimeoutException.class,
+                () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(1)));
+        assertEquals(1, fake.cuts, "no cell is cut after the timeout");
+        assertEquals(0, server.getRequestCount());
+        assertReleased();
+    }
+
+    /** The caller is interrupted as the window's last cut lands: nothing is sent. */
+    @Test
+    public void testInterruptWhileCuttingReleasesTheDir() throws Exception {
+        Thread caller = Thread.currentThread();
+        // once both files are written: an interrupted worker's write would fail instead
+        fake.afterCut = () -> {
+            if (fake.cuts == 2) {
+                caller.interrupt();
+            }
+        };
+        InferenceUnit unit = unit("a.mp4");
+        try {
+            IOException e = assertThrows(IOException.class,
+                    () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(3)));
+            assertTrue(e.getMessage().contains("cutting"), e.getMessage());
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(0, server.getRequestCount());
+        assertReleased();
+    }
+
+    @Test
+    public void testSegmentThreadsDefaultAndFloor() {
+        assertTrue(new MediaFormats().getSegmentThreads() <= 4, "a server runs one per worker");
+        MediaFormats none = new MediaFormats();
+        none.setSegmentThreads(0);
+        assertThrows(TikaConfigException.class, none::initialize);
     }
 }

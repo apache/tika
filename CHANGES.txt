@@ -44,6 +44,16 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
+     currently supported"); a date cell is in its cell's date format. .pptx comments
+     written by PowerPoint 365 (modernComment parts) are extracted with their authors;
+     a reply is a <p class="slide-comment-reply"> after its comment. A .docx comment
+     that replies to another is a <div class="comment-reply">, where it was a
+     <div class="comment">. In .xlsx text, _xHHHH_ escapes are decoded (_x000D_ is a
+     carriage return) in cell strings and comment text. In .docx, symbols written as
+     w16se:symEx are in the text. A main part whose content type differs only in case
+     is parsed (TIKA-5135).
+
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 
@@ -165,14 +175,15 @@ Release 4.4.0 - ???
      and media. Vectors already received are kept. Before, every remaining request was
      still sent and waited out (TIKA-5104).
 
-   * Embedding requests for one document go out up to maxConcurrentRequests at once (an
-     openai-embedding-engine option, 4 unless set; 1 sends them in turn, as before). An
-     audio or video file is cut into all its segments before the first request, by
-     several ffmpeg processes at once that share media-formats.segmentThreads cores (the
-     machine's cores unless set; before, one ffmpeg at a time with its own thread count).
-     A server sees up to numClients times those numbers.
-     When the time budget runs out while a file is being cut, nothing is sent for that
-     file (TIKA-5122).
+   * Embedding requests for one document can go out several at once: maxConcurrentRequests,
+     an openai-embedding-engine option, 1 unless set (in turn, as before). An audio or
+     video file is now cut by several ffmpeg processes at once, with no setting needed:
+     they share media-formats.segmentThreads cores (4, or the machine's cores when fewer,
+     unless set; before, one ffmpeg at a time with its own thread count), a window of
+     maxBatchSize x maxConcurrentRequests segments at a time. A server sees up to
+     numClients times those numbers. An engine still answering 429 or 503 after its
+     retries now stops the binding for that document; before, the request was resent one
+     item at a time, as one answered 502 or 504 still is (TIKA-5122).
 
 Release 4.3.0 - 12/4/2026
 

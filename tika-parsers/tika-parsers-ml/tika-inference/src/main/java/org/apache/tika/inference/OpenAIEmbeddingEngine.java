@@ -35,6 +35,7 @@ import org.apache.tika.config.Initializable;
 import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.http.HttpStatusException;
 import org.apache.tika.http.TikaHttpClient;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.inference.Modality;
@@ -61,7 +62,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
     private String apiKey = "";
     private long timeoutMillis = 120_000;
     private int maxBatchSize = 32;
-    private int maxConcurrentRequests = 4;
+    private int maxConcurrentRequests = 1;
     private String embeddingsPath = "/v1/embeddings";
     private String apiKeyHeaderName = "Authorization";
     private String apiKeyPrefix = "Bearer ";
@@ -187,7 +188,16 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
             headers.put(apiKeyHeaderName, apiKeyPrefix + apiKey);
         }
         String url = baseUrl.replaceAll("/+$", "") + embeddingsPath;
-        String body = client().postJson(url, root.toString(), headers, timeoutMillis, context);
+        String body;
+        try {
+            body = client().postJson(url, root.toString(), headers, timeoutMillis, context);
+        } catch (HttpStatusException e) {
+            if (e.isBusy()) {
+                // not a bad request: smaller requests would only add to the load
+                throw new IOException("the engine is busy: " + e.getMessage(), e);
+            }
+            throw e;
+        }
         ParseTimeout.checkpoint(context);
         return parseResponse(body, expected);
     }
@@ -308,7 +318,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
         return maxConcurrentRequests;
     }
 
-    /** Requests one document's images, pages or text chunks may have in flight at once; 1 sends them in turn. */
+    /** Requests one document's images, pages, text chunks or media segments may have in flight at once; 1 sends them in turn. */
     public void setMaxConcurrentRequests(int maxConcurrentRequests) {
         this.maxConcurrentRequests = maxConcurrentRequests;
     }

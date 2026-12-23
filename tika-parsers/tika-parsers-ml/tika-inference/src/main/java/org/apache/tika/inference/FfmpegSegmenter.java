@@ -134,7 +134,8 @@ final class FfmpegSegmenter implements MediaSegmenter {
         if (Files.exists(out)) {
             return out;
         }
-        // always stated: ffmpeg's own count is the host's cores, not the container's
+        // always stated: ffmpeg's own count is the host's cores, not the container's.
+        // Decoder, filters and encoder each get n, so one ffmpeg can run more than n threads.
         String n = Integer.toString(Math.max(1, threads));
         List<String> cmd = new ArrayList<>(List.of("ffmpeg", "-hide_banner", "-loglevel", "error",
                 "-nostdin", "-y", "-filter_threads", n, "-threads", n));
@@ -144,8 +145,8 @@ final class FfmpegSegmenter implements MediaSegmenter {
         if (audio) {
             cmd.addAll(List.of("-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k"));
         } else {
-            cmd.addAll(List.of("-an", "-vf", "scale=-2:360", "-threads", n, "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
-                    "-movflags", "+faststart"));
+            cmd.addAll(List.of("-an", "-vf", "scale=-2:360", "-threads", n, "-c:v", "libx264",
+                    "-preset", "veryfast", "-crf", "28", "-movflags", "+faststart"));
         }
         cmd.add(out.toAbsolutePath().toString());
         FileProcessResult r = ProcessUtils.execute(new ProcessBuilder(cmd), context,

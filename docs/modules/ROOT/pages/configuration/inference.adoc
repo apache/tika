@@ -50,7 +50,7 @@ different models. Secrets and paths live here and only here.
 
 `openai-embedding-engine` posts to `/v1/embeddings` in the OpenAI shape and sends up to
 `maxBatchSize` images per request. Options: `baseUrl`, `model`, `apiKey`, `timeoutMillis`
-(120000), `maxBatchSize` (32), `maxConcurrentRequests` (4), `maxRetries` (4), `embeddingsPath`, `apiKeyHeaderName`,
+(120000), `maxBatchSize` (32), `maxConcurrentRequests` (1), `maxRetries` (4), `embeddingsPath`, `apiKeyHeaderName`,
 `apiKeyPrefix`, `requestParameters`, `imageInput`, `mediaInput` (see <<media>>).
 
 [#concurrency]
@@ -65,17 +65,24 @@ the same way, sharing the `maxRetries` count; if the service had already read th
 request, a paid call may be billed twice. Any other answer, a 401 or a 400, fails at once,
 as do an unknown host, a refused connection and a TLS failure. The retries cover
 collisions between a few parse workers; they do not turn more workers than the key allows
-into throughput. Keep `numClients` (tika-server, Pipes) within what the key allows,
-counting every engine the workers call, and raise the key's tier before raising the workers.
+into throughput. Keep `numClients` (tika-server, Pipes) x `maxConcurrentRequests` within
+what the key allows, counting every engine the workers call, and raise the key's tier before
+raising either. The VLM parsers take the same `maxRetries`.
 
-One document's units go out up to `maxConcurrentRequests` requests at once (4 unless set; 1
-sends them in turn), each of up to `maxBatchSize` items. The limit is per document, so an
+An engine that still answers 429 or 503 after the retries stops the binding for that
+document: the vectors already received are kept, and the request is not resent one item at
+a time, which would only add to the load. A 502 or 504 that outlasts the retries is treated
+as a rejected request and resent one item at a time: behind a proxy, one item the engine
+chokes on gets the same answer, and the rest keep their vectors.
+
+One document's units go out up to `maxConcurrentRequests` requests at once (1 unless set,
+which sends them in turn), each of up to `maxBatchSize` items. Raise it for an engine with
+capacity to spare, such as a local one. The limit is per document, so an
 engine sees up to `numClients` x `maxConcurrentRequests` requests at once, and a worker
 holds that many requests' images in memory. A request waiting in a slow engine's queue is
 still on its `timeoutMillis` clock: lower `maxConcurrentRequests`, or raise the timeout, for
 an engine that answers one request at a time. Cutting audio and video has its own limit,
 `segmentThreads` (see <<media>>).
-The VLM parsers take the same `maxRetries`.
 
 === Vendor keys: `requestParameters`
 
@@ -450,12 +457,14 @@ The same block sets how many cores cut one file:
 { "parse-context": { "media-formats": { "segmentThreads": 8 } } }
 ----
 
-The default is the machine's cores as the JVM counts them, which honours a container's
-limit. The cores are shared out between the ffmpeg processes running at once: a file of two
-segments gets two ffmpeg with half the cores each as threads, a long file gets one ffmpeg
-per core with one thread each. A server that parses many videos at once has up to
-`numClients` x `segmentThreads` cores cutting, so lower it there; one thread per ffmpeg is
-the cheapest way to cut, and at 1 the cuts run in turn on one core. Each ffmpeg also holds
+The default is 4, or the machine's cores as the JVM counts them (which honours a
+container's limit) when there are fewer. The cores are shared out between the ffmpeg
+processes running at once: a file of two segments gets two ffmpeg with half the cores each
+as threads, a long file gets one ffmpeg per core with one thread each. ffmpeg takes the
+thread count for each of its decoder, filters and encoder, so one ffmpeg can run more
+threads than its share. A server that parses many videos at once has up to
+`numClients` x `segmentThreads` ffmpeg cutting: raise it on a machine that parses one file
+at a time, lower it where workers outnumber cores; at 1 the cuts run in turn. Each ffmpeg also holds
 memory outside the JVM's heap, about 80 MB for a 480p source and more for larger video, so
 size a container for `numClients` x `segmentThreads` of them.
 
@@ -500,12 +509,11 @@ warning in its metadata rather than failed, the way OCR behaves without tesserac
 
 ffmpeg runs under the parse's time budget: each probe and cut asks for its own cap (60 s and
 5 min) and gets the smaller of that and what remains of the request's total timeout, with
-the wait counted as progress. A file is cut whole before its first request, sharing
-`segmentThreads` cores; the cuts stay on
-disk until the file's last request (about 20 MB an hour of audio, 100 MB an hour of video).
-When the budget runs out while cutting, the task stops with nothing sent for that file; when
-it runs out while sending, the task writes the segments it has embedded and stops. Either
-way the timeout is reported once as the binding's warning on the root document, and every
+the wait counted as progress. A file is cut and sent a window at a time: `maxBatchSize` x
+`maxConcurrentRequests` segments are cut, sharing `segmentThreads` cores, sent, and deleted
+before the next are cut, so that many cuts are on disk at once (100-500 KB each). When the
+budget runs out mid-file, cutting or sending, the task writes the segments it has embedded
+and stops, and reports the timeout once as the binding's warning on the root document; every
 later MEDIA binding's first probe fails fast the same way.
 
 [[jina-omni]]
@@ -543,8 +551,9 @@ keep the request well under Jina's body limit (start at 8).
 |`maxRetries`
 |Jina limits requests and tokens per minute, per key, and the numbers depend on the key
 (https://jina.ai/api-dashboard/rate-limit[Jina's rate limits]); the excess gets a 429. The
-default 4 retries absorb the collisions of two or three workers; more workers than the key
-allows need a bigger key, not more retries (see <<concurrency>>).
+default 4 retries absorb the collisions of a few requests in flight (`numClients` x
+`maxConcurrentRequests`); more than the key
+allows needs a bigger key, not more retries (see <<concurrency>>).
 
 |`requestParameters`
 |`task`: `retrieval.passage` for indexing (default nothing is sent; set it), `retrieval.query`

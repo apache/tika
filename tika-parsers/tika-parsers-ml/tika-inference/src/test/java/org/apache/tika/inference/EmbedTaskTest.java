@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -640,5 +641,86 @@ public class EmbedTaskTest {
                 () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
         assertEquals(6, fake.calls.get(), "a batch of one is not resent, and the rest still run");
         assertEquals(5, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+    }
+
+    @Test
+    public void testInterruptJoinsTheWorkersAndKeepsWhatWasEmbedded() throws Exception {
+        Thread caller = Thread.currentThread();
+        AtomicBoolean workerDone = new AtomicBoolean();
+        CountDownLatch aRead = new CountDownLatch(1);
+        OneByOneEngine fake = new OneByOneEngine(2) {
+            @Override
+            void before(char image) throws IOException {
+                if (image == 'a') {
+                    aRead.countDown();
+                }
+                if (image != 'b') {
+                    return;
+                }
+                try {
+                    // a's bytes are read: the interrupt cannot fail it
+                    aRead.await();
+                    caller.interrupt();
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    try {
+                        // still unwinding when an unjoined caller would have returned
+                        Thread.sleep(300);
+                    } catch (InterruptedException ignored) {
+                        // done either way
+                    }
+                    workerDone.set(true);
+                    throw new IOException("interrupted", e);
+                }
+            }
+        };
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "abcd");
+        try {
+            assertThrows(IOException.class,
+                    () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+            assertTrue(workerDone.get(), "no worker outlives the task");
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is the caller's to see");
+        } finally {
+            Thread.interrupted();
+        }
+        StringBuilder written = new StringBuilder();
+        for (Chunk chunk : ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS))) {
+            written.append((char) chunk.getVector()[0]);
+        }
+        assertTrue(written.indexOf("a") == 0 && written.indexOf("b") < 0, written.toString());
+    }
+
+    @Test
+    public void testBusyEngineStopsTheTaskWithoutSingleRetries() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(429, "{}"));
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "ab");
+        assertThrows(IOException.class,
+                () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
+        assertEquals(1, server.getRequestCount(), "a busy engine is not asked again one image at a time");
+    }
+
+    /** A 502 behind a proxy can be one bad item, so it is isolated like any rejected request. */
+    @Test
+    public void testBadGatewayIsRetriedSingly() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "ab");
+        assertThrows(org.apache.tika.exception.TikaException.class,
+                () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
+        assertEquals(3, server.getRequestCount(), "one batch, then one request per unit");
+        assertEquals(1, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+    }
+
+    @Test
+    public void testRequestsGoInTurnUnlessConfigured() {
+        assertEquals(1, new OpenAIEmbeddingEngine().getMaxConcurrentRequests());
     }
 }

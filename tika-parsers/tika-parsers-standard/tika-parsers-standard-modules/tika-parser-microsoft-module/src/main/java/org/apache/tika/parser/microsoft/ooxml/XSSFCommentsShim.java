@@ -163,6 +163,7 @@ class XSSFCommentsShim {
                 if (commentText.length() > 0) {
                     commentText.append(' ');
                 }
+                XStringDecoder.decode(textBuffer, 0);
                 commentText.append(textBuffer);
             } else if ("text".equals(localName)) {
                 inText = false;
