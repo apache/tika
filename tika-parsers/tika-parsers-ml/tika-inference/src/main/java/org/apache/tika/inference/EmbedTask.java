@@ -45,6 +45,7 @@ import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
+import org.apache.tika.http.HttpStatusException;
 import org.apache.tika.inference.locator.Locators;
 import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.inference.locator.TemporalLocator;
@@ -304,6 +305,13 @@ public class EmbedTask implements InferenceTask {
         }
     }
 
+    // not a bad request: smaller requests would only add to the load
+    private static void checkBusy(TikaException e) throws IOException {
+        if (e instanceof HttpStatusException status && status.isBusy()) {
+            throw new IOException("the engine is busy: " + e.getMessage(), e);
+        }
+    }
+
     /** The batch, then its retries if the engine rejected it. Never throws. */
     private static Outcome attempt(Batch batch, ParseContext context) {
         List<Owned> embedded = new ArrayList<>();
@@ -314,6 +322,7 @@ public class EmbedTask implements InferenceTask {
             } catch (TikaTimeoutException e) {
                 throw e;
             } catch (TikaException e) {
+                checkBusy(e);
                 List<Request> retries = batch.retries().get();
                 if (retries.isEmpty()) {
                     rejected = e;
@@ -324,6 +333,7 @@ public class EmbedTask implements InferenceTask {
                     } catch (TikaTimeoutException single) {
                         throw single;
                     } catch (TikaException single) {
+                        checkBusy(single);
                         rejected = rejected == null ? single : rejected;
                     }
                 }

@@ -35,7 +35,6 @@ import org.apache.tika.config.Initializable;
 import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
-import org.apache.tika.http.HttpStatusException;
 import org.apache.tika.http.TikaHttpClient;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.inference.Modality;
@@ -194,16 +193,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
             headers.put(apiKeyHeaderName, apiKeyPrefix + apiKey);
         }
         String url = baseUrl.replaceAll("/+$", "") + embeddingsPath;
-        String body;
-        try {
-            body = client().postJson(url, root.toString(), headers, timeoutMillis, context);
-        } catch (HttpStatusException e) {
-            if (e.isBusy()) {
-                // not a bad request: smaller requests would only add to the load
-                throw new IOException("the engine is busy: " + e.getMessage(), e);
-            }
-            throw e;
-        }
+        String body = client().postJson(url, root.toString(), headers, timeoutMillis, context);
         ParseTimeout.checkpoint(context);
         return parseResponse(body, expected);
     }

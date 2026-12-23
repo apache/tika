@@ -23,7 +23,21 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.inference.Engine;
 
-/** An engine that turns images into vectors, many per request. */
+/**
+ * An engine that turns images, texts or media into vectors, many per request.
+ * <p>
+ * How a request fails decides what {@link EmbedTask} does next:
+ * <ul>
+ *   <li>a {@link TikaException} is the engine refusing this request: its items are resent
+ *       one at a time, so one bad item costs only itself;</li>
+ *   <li>a busy {@link org.apache.tika.http.HttpStatusException} (429 or 503, which
+ *       {@code TikaHttpClient} throws once its retries are spent), an {@link IOException} or
+ *       a {@link org.apache.tika.exception.TikaTimeoutException} stops the binding for the
+ *       document: nothing is resent, and the vectors already received are kept.</li>
+ * </ul>
+ * An engine that does not use {@code TikaHttpClient} reports a service that is not taking
+ * requests with an {@link IOException}.
+ */
 public interface EmbeddingEngine extends Engine {
 
     /** One request; the vectors come back in the order of the images. */

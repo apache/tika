@@ -154,7 +154,7 @@ public class TikaHttpClient implements Closeable {
      * @param requestedTimeoutMillis read timeout in millis; {@code 0} uses the default timeout
      * @return response body string
      * @throws IOException    on network error
-     * @throws TikaException  on non-2xx HTTP status
+     * @throws HttpStatusException on non-2xx HTTP status, after any retries
      */
     public String postJson(String url, String jsonBody, Map<String, String> headers,
                            long requestedTimeoutMillis) throws IOException, TikaException {
@@ -180,7 +180,7 @@ public class TikaHttpClient implements Closeable {
      * @param context                may be null
      * @return response body string
      * @throws IOException    on network error
-     * @throws TikaException  on non-2xx HTTP status
+     * @throws HttpStatusException on non-2xx HTTP status, after any retries
      */
     public String postJson(String url, String jsonBody, Map<String, String> headers,
                            long requestedTimeoutMillis, ParseContext context) throws IOException, TikaException {
@@ -209,7 +209,7 @@ public class TikaHttpClient implements Closeable {
      * @param requestedTimeoutMillis read timeout in millis; {@code 0} uses the default timeout
      * @return response body string
      * @throws IOException    on network error
-     * @throws TikaException  on non-2xx HTTP status
+     * @throws HttpStatusException on non-2xx HTTP status, after any retries
      */
     public String get(String url, Map<String, String> headers,
                       long requestedTimeoutMillis) throws IOException, TikaException {
@@ -229,7 +229,7 @@ public class TikaHttpClient implements Closeable {
      * @param context                may be null
      * @return response body string
      * @throws IOException    on network error
-     * @throws TikaException  on non-2xx HTTP status
+     * @throws HttpStatusException on non-2xx HTTP status, after any retries
      */
     public String get(String url, Map<String, String> headers,
                       long requestedTimeoutMillis, ParseContext context) throws IOException, TikaException {
