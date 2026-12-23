@@ -441,6 +441,9 @@ class StreamCache implements Closeable {
 
         @Override
         public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) {
+                return 0;
+            }
             if (position >= totalSize) {
                 return -1;
             }
