@@ -29,6 +29,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,6 +70,8 @@ public class EmbedTaskTest {
         engine.setBaseUrl(server.url());
         engine.setModel("clip");
         engine.setMaxBatchSize(2);
+        // the queued responses are answered in request order
+        engine.setMaxConcurrentRequests(1);
         engine.initialize();
     }
 
@@ -511,5 +517,210 @@ public class EmbedTaskTest {
         assertThrows(org.apache.tika.exception.TikaException.class, () -> new EmbedTask().run(
                 binding(), List.of(unit(parent, "a", null), unit(parent, "b", null)), engine,
                 new ParseContext()));
+    }
+
+    /** One image per request; the vector is the first byte of the image. */
+    private abstract static class OneByOneEngine implements EmbeddingEngine {
+        private final int concurrent;
+        final AtomicInteger calls = new AtomicInteger();
+
+        OneByOneEngine(int concurrent) {
+            this.concurrent = concurrent;
+        }
+
+        abstract void before(char image) throws IOException, TikaException;
+
+        @Override
+        public List<float[]> embedImages(List<byte[]> images, List<String> mimeTypes,
+                                         ParseContext context) throws IOException, TikaException {
+            calls.incrementAndGet();
+            before((char) images.get(0)[0]);
+            return List.of(new float[]{images.get(0)[0]});
+        }
+
+        @Override
+        public List<float[]> embedTexts(List<String> texts, ParseContext context) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int getMaxBatchSize() {
+            return 1;
+        }
+
+        @Override
+        public int getMaxConcurrentRequests() {
+            return concurrent;
+        }
+    }
+
+    private List<InferenceUnit> units(Metadata parent, String names) throws Exception {
+        List<InferenceUnit> units = new ArrayList<>();
+        for (char c : names.toCharArray()) {
+            units.add(unit(parent, String.valueOf(c), null));
+        }
+        return units;
+    }
+
+    @Test
+    public void testConcurrentRequestsKeepBatchOrder() throws Exception {
+        CountDownLatch four = new CountDownLatch(4);
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+        OneByOneEngine fake = new OneByOneEngine(4) {
+            @Override
+            void before(char image) throws IOException {
+                most.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+                try {
+                    four.countDown();
+                    // passes only with four requests in flight at once
+                    if (!four.await(10, TimeUnit.SECONDS)) {
+                        throw new IOException("never four in flight");
+                    }
+                    // earlier batches answer later
+                    Thread.sleep(('h' - image) * 10L);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            }
+        };
+        Metadata parent = new Metadata();
+        new EmbedTask().run(binding(), units(parent, "abcdefgh"), fake, new ParseContext());
+        assertEquals(4, most.get(), "never more than maxConcurrentRequests in flight");
+        List<Chunk> chunks = ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS));
+        StringBuilder order = new StringBuilder();
+        for (Chunk chunk : chunks) {
+            order.append((char) chunk.getVector()[0]);
+        }
+        assertEquals("abcdefgh", order.toString(), "chunks are written in unit order");
+    }
+
+    @Test
+    public void testConcurrentFailureStopsTheTaskAndKeepsWhatWasInFlight() throws Exception {
+        CountDownLatch bothIn = new CountDownLatch(2);
+        OneByOneEngine fake = new OneByOneEngine(2) {
+            @Override
+            void before(char image) throws IOException {
+                try {
+                    bothIn.countDown();
+                    bothIn.await(10, TimeUnit.SECONDS);
+                    if (image == 'a') {
+                        throw new IOException("connection dropped");
+                    }
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
+        };
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "abcdefgh");
+        assertThrows(IOException.class,
+                () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+        assertEquals(2, fake.calls.get(), "no batch starts after the failure");
+        List<Chunk> chunks = ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(1, chunks.size(), "the request in flight keeps its vector");
+        assertEquals('b', (char) chunks.get(0).getVector()[0]);
+    }
+
+    @Test
+    public void testConcurrentRejectionsAreRetriedAndReported() throws Exception {
+        OneByOneEngine fake = new OneByOneEngine(3) {
+            @Override
+            void before(char image) throws TikaException {
+                if (image == 'c') {
+                    throw new TikaException("bad image");
+                }
+            }
+        };
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "abcdef");
+        assertThrows(TikaException.class,
+                () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+        assertEquals(6, fake.calls.get(), "a batch of one is not resent, and the rest still run");
+        assertEquals(5, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+    }
+
+    @Test
+    public void testInterruptJoinsTheWorkersAndKeepsWhatWasEmbedded() throws Exception {
+        Thread caller = Thread.currentThread();
+        AtomicBoolean workerDone = new AtomicBoolean();
+        CountDownLatch aRead = new CountDownLatch(1);
+        OneByOneEngine fake = new OneByOneEngine(2) {
+            @Override
+            void before(char image) throws IOException {
+                if (image == 'a') {
+                    aRead.countDown();
+                }
+                if (image != 'b') {
+                    return;
+                }
+                try {
+                    // a's bytes are read: the interrupt cannot fail it
+                    aRead.await();
+                    caller.interrupt();
+                    new CountDownLatch(1).await();
+                } catch (InterruptedException e) {
+                    try {
+                        // still unwinding when an unjoined caller would have returned
+                        Thread.sleep(300);
+                    } catch (InterruptedException ignored) {
+                        // done either way
+                    }
+                    workerDone.set(true);
+                    throw new IOException("interrupted", e);
+                }
+            }
+        };
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "abcd");
+        try {
+            assertThrows(IOException.class,
+                    () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+            assertTrue(workerDone.get(), "no worker outlives the task");
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is the caller's to see");
+        } finally {
+            Thread.interrupted();
+        }
+        StringBuilder written = new StringBuilder();
+        for (Chunk chunk : ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS))) {
+            written.append((char) chunk.getVector()[0]);
+        }
+        assertTrue(written.indexOf("a") == 0 && written.indexOf("b") < 0, written.toString());
+    }
+
+    @Test
+    public void testBusyEngineStopsTheTaskWithoutSingleRetries() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(429, "{}"));
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "ab");
+        assertThrows(IOException.class,
+                () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
+        assertEquals(1, server.getRequestCount(), "a busy engine is not asked again one image at a time");
+    }
+
+    /** A 502 behind a proxy can be one bad item, so it is isolated like any rejected request. */
+    @Test
+    public void testBadGatewayIsRetriedSingly() throws Exception {
+        engine.setMaxRetries(0);
+        engine.initialize();
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        server.enqueue(new TikaTestHttpServer.MockResponse(502, "{}"));
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "ab");
+        assertThrows(org.apache.tika.exception.TikaException.class,
+                () -> new EmbedTask().run(binding(), units, engine, new ParseContext()));
+        assertEquals(3, server.getRequestCount(), "one batch, then one request per unit");
+        assertEquals(1, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+    }
+
+    @Test
+    public void testRequestsGoInTurnUnlessConfigured() {
+        assertEquals(1, new OpenAIEmbeddingEngine().getMaxConcurrentRequests());
     }
 }

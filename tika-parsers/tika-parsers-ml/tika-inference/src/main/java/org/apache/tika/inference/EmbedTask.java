@@ -23,6 +23,16 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import org.slf4j.Logger;
@@ -30,6 +40,7 @@ import org.slf4j.LoggerFactory;
 
 import org.apache.tika.annotation.TikaComponent;
 import org.apache.tika.config.ParseContextConfig;
+import org.apache.tika.config.ParseTimeout;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
@@ -51,16 +62,18 @@ import org.apache.tika.parser.inference.Modality;
 import org.apache.tika.parser.inference.TextChunker;
 
 /**
- * The {@code embed} task. Media: see {@link #embedMedia}. Images and pages: one vector chunk per unit, written on the
- * unit's destination with the page locator when the unit is a page or has one. Text: the
+ * The {@code embed} task. Media: see {@link #embedMedia}. Images and pages: one vector chunk
+ * per unit, written on the unit's destination with the page locator when the unit is a page or has one. Text: the
  * unit's text is chunked and every chunk gets a vector, on the unit's own document.
- * Requests are filled to the engine's batch size; every chunk names the binding as its
+ * Requests are filled to the engine's batch size and up to its {@code maxConcurrentRequests}
+ * are in flight at once; every chunk names the binding as its
  * producer.
  */
 @TikaComponent(name = "embed", spi = false)
 public class EmbedTask implements InferenceTask {
 
     private static final Logger LOG = LoggerFactory.getLogger(EmbedTask.class);
+    private static final AtomicInteger THREAD_ID = new AtomicInteger();
 
     /** The one segmenter; tests swap in a fake. */
     static MediaSegmenter segmenter = new FfmpegSegmenter();
@@ -101,41 +114,202 @@ public class EmbedTask implements InferenceTask {
             return;
         }
         int batchSize = Math.max(1, embedder.getMaxBatchSize());
-        TikaException first = null;
-        // written once per destination at the end: each write re-serializes the whole field
+        List<Batch> batches = new ArrayList<>();
+        for (int start = 0; start < units.size(); start += batchSize) {
+            List<InferenceUnit> batch = units.subList(start, Math.min(start + batchSize, units.size()));
+            batches.add(new Batch((embedded, ctx) -> embed(binding, batch, embedder, ctx, embedded), () -> {
+                List<Request> singly = new ArrayList<>();
+                // one bad image fails a whole batch; retry singly so the rest keep their vectors
+                for (InferenceUnit unit : batch.size() == 1 ? List.<InferenceUnit>of() : batch) {
+                    singly.add((embedded, ctx) -> embed(binding, List.of(unit), embedder, ctx, embedded));
+                }
+                return singly;
+            }));
+        }
+        send(batches, embedder, context);
+    }
+
+    /** One engine call; adds what it embedded. */
+    private interface Request {
+        void send(List<Owned> embedded, ParseContext context) throws IOException, TikaException;
+    }
+
+    /** A request, and what goes in its place when the engine rejects it: nothing when that is the same request. */
+    private record Batch(Request whole, Supplier<List<Request>> retries) {
+    }
+
+    /** What a batch embedded, its first rejection, and the failure that stops the task. */
+    private record Outcome(List<Owned> embedded, TikaException rejected, Exception fatal) {
+    }
+
+    /**
+     * Sends the batches, up to the engine's {@code maxConcurrentRequests} at once, and writes
+     * what was embedded once per destination, in batch order: each write re-serializes the
+     * whole field. A timeout, an {@link IOException} or a runtime failure stops the task: no
+     * further batch starts, and the ones in flight finish and keep their vectors.
+     */
+    private static void send(List<Batch> batches, EmbeddingEngine embedder, ParseContext context)
+            throws IOException, TikaException {
+        List<Function<ParseContext, Outcome>> jobs = new ArrayList<>();
+        for (Batch batch : batches) {
+            jobs.add(ctx -> attempt(batch, ctx));
+        }
         List<Owned> embedded = new ArrayList<>();
+        TikaException rejected = null;
+        Exception fatal = null;
+        for (Outcome outcome : each(jobs, embedder.getMaxConcurrentRequests(),
+                o -> o.fatal() != null, context)) {
+            embedded.addAll(outcome.embedded());
+            rejected = rejected == null ? outcome.rejected() : rejected;
+            fatal = fatal == null ? outcome.fatal() : fatal;
+        }
+        if (fatal == null && Thread.currentThread().isInterrupted()) {
+            fatal = new IOException("interrupted while sending");
+        }
+        write(embedded, fatal);
+        if (fatal != null) {
+            rethrow(fatal);
+        }
+        if (rejected != null) {
+            throw rejected;
+        }
+    }
+
+    private static void rethrow(Exception fatal) throws IOException, TikaException {
+        if (fatal instanceof IOException e) {
+            throw e;
+        }
+        if (fatal instanceof TikaException e) {
+            throw e;
+        }
+        throw (RuntimeException) fatal;
+    }
+
+    /**
+     * Runs the jobs, up to {@code threads} at once, and returns their results in job order.
+     * Once a result {@code stops}, no further job starts; the ones running finish. No worker
+     * outlives the call. An interrupted caller gets what finished and keeps its interrupt
+     * flag: the jobs not run are missing from the results.
+     */
+    private static <T> List<T> each(List<Function<ParseContext, T>> jobs, int threads,
+                                    Predicate<T> stops, ParseContext context) throws IOException {
+        List<T> results = new ArrayList<>();
+        if (threads <= 1 || jobs.size() <= 1) {
+            for (Function<ParseContext, T> job : jobs) {
+                T result = job.apply(context);
+                results.add(result);
+                if (stops.test(result)) {
+                    break;
+                }
+            }
+            return results;
+        }
+        // before any worker reads the context: this may write to it
+        ParseTimeout.getOrCreate(context);
+        ExecutorService pool = Executors.newFixedThreadPool(Math.min(threads, jobs.size()), r -> {
+            Thread t = new Thread(r, "tika-embed-" + THREAD_ID.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        AtomicBoolean stop = new AtomicBoolean();
+        List<Future<T>> futures = new ArrayList<>();
+        boolean interrupted = false;
         try {
-            for (int start = 0; start < units.size(); start += batchSize) {
-                List<InferenceUnit> batch = units.subList(start, Math.min(start + batchSize, units.size()));
-                try {
-                    embed(binding, batch, embedder, context, embedded);
-                } catch (TikaTimeoutException e) {
-                    throw e;
-                } catch (TikaException e) {
-                    if (batch.size() == 1) {
-                        first = first == null ? e : first;
-                        continue;
+            for (Function<ParseContext, T> job : jobs) {
+                futures.add(pool.submit(() -> {
+                    if (stop.get()) {
+                        return null;
                     }
-                    // one bad image fails a whole batch; retry singly so the rest keep their vectors
-                    for (InferenceUnit unit : batch) {
-                        try {
-                            embed(binding, List.of(unit), embedder, context, embedded);
-                        } catch (TikaTimeoutException single) {
-                            throw single;
-                        } catch (TikaException single) {
-                            first = first == null ? single : first;
-                        }
+                    // a context is single-threaded: one per job
+                    ParseContext own = context;
+                    if (context != null) {
+                        own = new ParseContext();
+                        own.copyFrom(context);
+                    }
+                    T result = job.apply(own);
+                    if (stops.test(result)) {
+                        stop.set(true);
+                    }
+                    return result;
+                }));
+            }
+            for (Future<T> future : futures) {
+                future.get();
+            }
+        } catch (InterruptedException e) {
+            interrupted = true;
+        } catch (ExecutionException e) {
+            // rethrown below, once the workers are done
+        } finally {
+            pool.shutdownNow();
+            interrupted |= join(pool);
+        }
+        try {
+            for (Future<T> future : futures) {
+                // not done: never started
+                T result = future.isDone() ? future.get() : null;
+                if (result != null) {
+                    results.add(result);
+                }
+            }
+        } catch (InterruptedException e) {
+            interrupted = true;
+        } catch (ExecutionException e) {
+            // the jobs report every exception in their result, so this is an Error
+            if (e.getCause() instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(e.getCause());
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return results;
+    }
+
+    /** Waits out the workers; true if the wait was interrupted. */
+    private static boolean join(ExecutorService pool) {
+        boolean interrupted = false;
+        while (true) {
+            try {
+                if (pool.awaitTermination(1, TimeUnit.MINUTES)) {
+                    return interrupted;
+                }
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+    }
+
+    /** The batch, then its retries if the engine rejected it. Never throws. */
+    private static Outcome attempt(Batch batch, ParseContext context) {
+        List<Owned> embedded = new ArrayList<>();
+        TikaException rejected = null;
+        try {
+            try {
+                batch.whole().send(embedded, context);
+            } catch (TikaTimeoutException e) {
+                throw e;
+            } catch (TikaException e) {
+                List<Request> retries = batch.retries().get();
+                if (retries.isEmpty()) {
+                    rejected = e;
+                }
+                for (Request retry : retries) {
+                    try {
+                        retry.send(embedded, context);
+                    } catch (TikaTimeoutException single) {
+                        throw single;
+                    } catch (TikaException single) {
+                        rejected = rejected == null ? single : rejected;
                     }
                 }
             }
         } catch (IOException | RuntimeException | TikaTimeoutException e) {
-            write(embedded, e);
-            throw e;
+            return new Outcome(embedded, rejected, e);
         }
-        write(embedded, null);
-        if (first != null) {
-            throw first;
-        }
+        return new Outcome(embedded, rejected, null);
     }
 
     /** Writes each destination's chunks at once; a write failure rides on the failure already in flight. */
@@ -167,7 +341,8 @@ public class EmbedTask implements InferenceTask {
      * {@code maxChunks} caps the chunks of the whole list; a document that loses chunks to it
      * gets a warning. A rejected request that spans documents is retried one document at a
      * time. A timeout or an {@link IOException} stops the task: the engine is not answering,
-     * and every further request would wait as long. What was embedded is written first.
+     * and every further request would wait as long. What was embedded is written first; see
+     * {@link #send}.
      */
     private static void embedText(InferenceBinding binding, List<InferenceUnit> units,
                                   EmbeddingEngine embedder, ParseContext context)
@@ -207,43 +382,26 @@ public class EmbedTask implements InferenceTask {
             owned = owned.subList(0, binding.getMaxChunks());
         }
         int batchSize = Math.max(1, embedder.getMaxBatchSize());
-        TikaException first = null;
-        List<Owned> embedded = new ArrayList<>();
-        try {
-            for (int start = 0; start < owned.size(); start += batchSize) {
-                List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
-                try {
-                    vectors(batch, embedder, context);
-                    embedded.addAll(batch);
-                } catch (TikaTimeoutException e) {
-                    throw e;
-                } catch (TikaException e) {
-                    List<List<Owned>> documents = byOwner(batch);
-                    if (documents.size() == 1) {
-                        // the same request again would get the same answer
-                        first = first == null ? e : first;
-                        continue;
-                    }
-                    for (List<Owned> document : documents) {
-                        try {
-                            vectors(document, embedder, context);
-                            embedded.addAll(document);
-                        } catch (TikaTimeoutException single) {
-                            throw single;
-                        } catch (TikaException single) {
-                            first = first == null ? single : first;
-                        }
-                    }
+        List<Batch> batches = new ArrayList<>();
+        for (int start = 0; start < owned.size(); start += batchSize) {
+            List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
+            batches.add(new Batch((embedded, ctx) -> {
+                vectors(batch, embedder, ctx);
+                embedded.addAll(batch);
+            }, () -> {
+                List<Request> perDocument = new ArrayList<>();
+                List<List<Owned>> documents = byOwner(batch);
+                // one document: the same request again would get the same answer
+                for (List<Owned> document : documents.size() == 1 ? List.<List<Owned>>of() : documents) {
+                    perDocument.add((embedded, ctx) -> {
+                        vectors(document, embedder, ctx);
+                        embedded.addAll(document);
+                    });
                 }
-            }
-        } catch (IOException | RuntimeException | TikaTimeoutException e) {
-            write(embedded, e);
-            throw e;
+                return perDocument;
+            }));
         }
-        write(embedded, null);
-        if (first != null) {
-            throw first;
-        }
+        send(batches, embedder, context);
     }
 
     private static void vectors(List<Owned> batch, EmbeddingEngine embedder,
@@ -280,13 +438,15 @@ public class EmbedTask implements InferenceTask {
      * a chunk that groups with this one.
      * <p>
      * Contract, per unit: a unit without the channel is skipped; a unit whose probe fails is
-     * reported once and the next unit runs; a request the engine rejects is retried one cell at
-     * a time, re-reading the cut files, never re-cutting; whatever was embedded before any
-     * failure is written on the unit before the failure is reported; the unit's temp dir is
-     * gone on every exit. A {@link MediaSegmenter.Timeout} (the parse budget ran out under the
-     * tool) stops the whole task after that write, so an exhausted budget does not iterate
-     * every remaining cell. An engine timeout or an {@link IOException} is infrastructure and
-     * stops the task the same way, after the write.
+     * reported once and the next unit runs. The cells are cut and sent a window at a time, a
+     * window being the engine's {@code maxBatchSize} x {@code maxConcurrentRequests} cells:
+     * its cuts share {@code media-formats.segmentThreads} cores between the ffmpeg running at
+     * once, are sent like any other batches (see {@link #send}), written, and deleted before
+     * the next window is cut. A cell whose cut fails or is over {@code maxBytes} is skipped
+     * and reported; a request the engine rejects is retried one cell at a time from the same
+     * cut files. The unit's temp dir is gone on every exit. A timeout or an
+     * {@link IOException}, cutting or sending, stops the whole task; the windows before it,
+     * and whatever the failing window embedded, are already written.
      */
     private static void embedMedia(InferenceBinding binding, List<InferenceUnit> units,
                                    EmbeddingEngine embedder, ParseContext context)
@@ -338,114 +498,132 @@ public class EmbedTask implements InferenceTask {
             }
             List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
             Path dir = Files.createTempDirectory("tika-media-");
-            List<Chunk> chunks = new ArrayList<>();
+            // on disk at once: the cuts of one round of requests
+            int window = batchSize * Math.max(1, embedder.getMaxConcurrentRequests());
             try {
-                for (int start = 0; start < cells.size(); start += batchSize) {
-                    List<MediaSegmenter.Cell> batch =
-                            cells.subList(start, Math.min(start + batchSize, cells.size()));
+                for (int from = 0; from < cells.size(); from += window) {
+                    List<MediaSegmenter.Cell> part =
+                            cells.subList(from, Math.min(from + window, cells.size()));
+                    List<Cut> cuts = new ArrayList<>();
                     try {
-                        chunks.addAll(embedCells(binding, unit, batch, modality, dir, embedder,
-                                formats, context));
+                        // the cores are shared out: few cells get several threads each, many get one
+                        int atOnce = Math.max(1, Math.min(part.size(), formats.getSegmentThreads()));
+                        int threads = formats.getSegmentThreads() / atOnce;
+                        List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
+                        for (MediaSegmenter.Cell cell : part) {
+                            jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
+                        }
+                        for (Cut cut : each(jobs, atOnce, c -> c.fatal() != null, context)) {
+                            if (cut.fatal() != null) {
+                                rethrow(cut.fatal());
+                            }
+                            if (cut.rejected() != null) {
+                                first = first == null ? cut.rejected() : first;
+                            } else {
+                                cuts.add(cut);
+                            }
+                        }
+                        if (Thread.currentThread().isInterrupted()) {
+                            throw new IOException("interrupted while cutting " + unit.getPath().getFileName());
+                        }
+                        List<Batch> batches = new ArrayList<>();
+                        for (int start = 0; start < cuts.size(); start += batchSize) {
+                            List<Cut> batch = cuts.subList(start, Math.min(start + batchSize, cuts.size()));
+                            batches.add(new Batch((embedded, ctx) -> embedCuts(binding, unit, batch,
+                                    modality, embedder, ctx, embedded), () -> {
+                                List<Request> singly = new ArrayList<>();
+                                for (Cut cut : batch.size() == 1 ? List.<Cut>of() : batch) {
+                                    singly.add((embedded, ctx) -> embedCuts(binding, unit, List.of(cut),
+                                            modality, embedder, ctx, embedded));
+                                }
+                                return singly;
+                            }));
+                        }
+                        send(batches, embedder, context);
                     } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
                         throw t;
                     } catch (TikaException e) {
-                        if (batch.size() == 1) {
-                            first = first == null ? e : first;
-                            continue;
-                        }
-                        for (MediaSegmenter.Cell cell : batch) {
-                            try {
-                                chunks.addAll(embedCells(binding, unit, List.of(cell), modality,
-                                        dir, embedder, formats, context));
-                            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
-                                throw t;
-                            } catch (TikaException single) {
-                                first = first == null ? single : first;
-                            }
+                        // a rejected request costs its cells; the next window still runs
+                        first = first == null ? e : first;
+                    } finally {
+                        for (Cut cut : cuts) {
+                            delete(cut.path());
                         }
                     }
                 }
-            } catch (IOException | RuntimeException e) {
-                write(unit, chunks, e);
-                throw e;
-            } catch (MediaSegmenter.Timeout | TikaTimeoutException t) {
-                write(unit, chunks, t);
-                throw t;
             } finally {
                 deleteTree(dir);
             }
-            write(unit, chunks, null);
         }
         if (first != null) {
             throw first;
         }
     }
 
-    /** Writes what was embedded; a write failure rides on the failure already in flight. */
-    private static void write(InferenceUnit unit, List<Chunk> chunks, Exception inFlight)
-            throws IOException {
-        if (chunks.isEmpty()) {
-            return;
-        }
-        try {
-            ChunkTarget.of(unit).write(chunks, TikaCoreProperties.TIKA_CHUNKS.getName());
-        } catch (IOException e) {
-            if (inFlight == null) {
-                throw e;
-            }
-            inFlight.addSuppressed(e);
-        }
-    }
-
     private static void deleteTree(Path dir) {
         try (Stream<Path> paths = Files.list(dir)) {
-            paths.forEach(p -> {
-                try {
-                    Files.deleteIfExists(p);
-                } catch (IOException ignored) {
-                    // best effort; the directory is under the JVM's temp dir
-                }
-            });
+            paths.forEach(EmbedTask::delete);
             Files.deleteIfExists(dir);
         } catch (IOException ignored) {
-            // as above
+            // as below
         }
     }
 
-    /** One request for a batch of cells; the cut files are deleted only once it succeeded. */
-    private static List<Chunk> embedCells(InferenceBinding binding, InferenceUnit unit,
-                                          List<MediaSegmenter.Cell> cells, Modality modality,
-                                          Path dir, EmbeddingEngine embedder,
-                                          MediaFormats formats, ParseContext context)
-            throws IOException, TikaException {
-        List<MediaInput> inputs = new ArrayList<>(cells.size());
-        List<Path> cuts = new ArrayList<>(cells.size());
-        String mime = MediaSegmenter.mimeType(modality);
-        for (MediaSegmenter.Cell cell : cells) {
-            Path cut = segmenter.cut(unit.getPath(), cell, modality, dir, formats, context);
-            if (binding.getMaxBytes() >= 0 && Files.size(cut) > binding.getMaxBytes()) {
-                Files.deleteIfExists(cut);
-                throw new TikaException("segment " + cell.index() + " is over maxBytes");
+    private static void delete(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // best effort; the file is under the JVM's temp dir
+        }
+    }
+
+    /** A cell's cut file, or why there is none: the cell alone is skipped, or the task stops. */
+    private record Cut(MediaSegmenter.Cell cell, Path path, TikaException rejected, Exception fatal) {
+    }
+
+    /** One ffmpeg; a cut over maxBytes is deleted at once. Never throws. */
+    private static Cut cut(InferenceBinding binding, InferenceUnit unit, MediaSegmenter.Cell cell,
+                           Modality modality, Path dir, MediaFormats formats,
+                           int threads, ParseContext context) {
+        try {
+            Path path = segmenter.cut(unit.getPath(), cell, modality, dir, formats, threads,
+                    context);
+            if (binding.getMaxBytes() >= 0 && Files.size(path) > binding.getMaxBytes()) {
+                Files.deleteIfExists(path);
+                return new Cut(cell, null,
+                        new TikaException("segment " + cell.index() + " is over maxBytes"), null);
             }
-            inputs.add(new MediaInput(Files.readAllBytes(cut), mime, modality));
-            cuts.add(cut);
+            return new Cut(cell, path, null, null);
+        } catch (MediaSegmenter.Timeout | TikaTimeoutException | IOException | RuntimeException e) {
+            return new Cut(cell, null, null, e);
+        } catch (TikaException e) {
+            return new Cut(cell, null, e, null);
+        }
+    }
+
+    /** One request for a batch of cuts. */
+    private static void embedCuts(InferenceBinding binding, InferenceUnit unit, List<Cut> cuts,
+                                  Modality modality, EmbeddingEngine embedder,
+                                  ParseContext context, List<Owned> embedded)
+            throws IOException, TikaException {
+        List<MediaInput> inputs = new ArrayList<>(cuts.size());
+        String mime = MediaSegmenter.mimeType(modality);
+        for (Cut cut : cuts) {
+            inputs.add(new MediaInput(Files.readAllBytes(cut.path()), mime, modality));
         }
         List<float[]> vectors = embedder.embedMedia(inputs, context);
-        for (Path cut : cuts) {
-            Files.deleteIfExists(cut);
-        }
-        List<Chunk> chunks = new ArrayList<>(cells.size());
-        for (int i = 0; i < cells.size(); i++) {
-            MediaSegmenter.Cell cell = cells.get(i);
+        ChunkTarget target = ChunkTarget.of(unit);
+        for (int i = 0; i < cuts.size(); i++) {
+            MediaSegmenter.Cell cell = cuts.get(i).cell();
             Chunk chunk = new Chunk(null, new Locators()
                     .addTemporal(new TemporalLocator(cell.startMs(), cell.endMs())));
             chunk.setVector(vectors.get(i));
             chunk.setProducer(binding.getId());
             chunk.setModality(modality);
             chunk.setCorrelator(MediaSegmenter.correlator(unit.getTargetIdPath(), cell));
-            chunks.add(chunk);
+            target.tag(List.of(chunk));
+            embedded.add(new Owned(chunk, target.getMetadata()));
         }
-        return chunks;
     }
 
     /** Embeds the batch and adds each unit's chunk, tagged for its destination, to {@code embedded}. */
