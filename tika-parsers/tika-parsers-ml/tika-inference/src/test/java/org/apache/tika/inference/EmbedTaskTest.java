@@ -44,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.apache.tika.exception.TikaConfigException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.exception.TikaTimeoutException;
+import org.apache.tika.http.HttpStatusException;
 import org.apache.tika.http.TikaTestHttpServer;
 import org.apache.tika.inference.locator.PaginatedLocator;
 import org.apache.tika.metadata.Metadata;
@@ -689,6 +690,85 @@ public class EmbedTaskTest {
             written.append((char) chunk.getVector()[0]);
         }
         assertTrue(written.indexOf("a") == 0 && written.indexOf("b") < 0, written.toString());
+    }
+
+    /** Answers each request with the next status; 200 gives one vector per image. */
+    private static final class StatusEngine implements EmbeddingEngine {
+        private final int[] statuses;
+        final List<Integer> sizes = new ArrayList<>();
+
+        StatusEngine(int... statuses) {
+            this.statuses = statuses;
+        }
+
+        @Override
+        public List<float[]> embedImages(List<byte[]> images, List<String> mimeTypes,
+                                         ParseContext context) throws TikaException {
+            int status = statuses[sizes.size()];
+            sizes.add(images.size());
+            if (status != 200) {
+                throw new HttpStatusException(status, "HTTP " + status);
+            }
+            List<float[]> vectors = new ArrayList<>();
+            for (byte[] image : images) {
+                vectors.add(new float[]{image[0]});
+            }
+            return vectors;
+        }
+
+        @Override
+        public List<float[]> embedTexts(List<String> texts, ParseContext context) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int getMaxBatchSize() {
+            return 3;
+        }
+    }
+
+    /** The busy rule is the task's: an engine only has to let the client's exception through. */
+    @Test
+    public void testAnyEngineAnsweringBusyStopsTheTask() throws Exception {
+        for (int busy : new int[]{429, 503}) {
+            StatusEngine fake = new StatusEngine(busy);
+            Metadata parent = new Metadata();
+            List<InferenceUnit> units = units(parent, "abc");
+            IOException e = assertThrows(IOException.class,
+                    () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+            assertEquals("the engine is busy: HTTP " + busy, e.getMessage());
+            assertEquals(List.of(3), fake.sizes, "nothing is resent");
+            assertNull(parent.get(TikaCoreProperties.TIKA_CHUNKS));
+        }
+    }
+
+    /** Busy on a single resend stops the rest of them; what came back before it is kept. */
+    @Test
+    public void testBusyOnASingleResendStopsTheRest() throws Exception {
+        StatusEngine fake = new StatusEngine(400, 200, 503);
+        Metadata parent = new Metadata();
+        List<InferenceUnit> units = units(parent, "abc");
+        assertThrows(IOException.class,
+                () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+        assertEquals(List.of(3, 1, 1), fake.sizes, "c is not sent");
+        List<Chunk> chunks = ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS));
+        assertEquals(1, chunks.size());
+        assertEquals('a', (char) chunks.get(0).getVector()[0]);
+    }
+
+    /** Any other status is the request's fault: each item gets its own try. */
+    @Test
+    public void testAnyEngineOtherStatusIsResentSingly() throws Exception {
+        for (int status : new int[]{400, 500, 502, 504}) {
+            StatusEngine fake = new StatusEngine(status, 200, status, 200);
+            Metadata parent = new Metadata();
+            List<InferenceUnit> units = units(parent, "abc");
+            HttpStatusException e = assertThrows(HttpStatusException.class,
+                    () -> new EmbedTask().run(binding(), units, fake, new ParseContext()));
+            assertEquals(status, e.getStatus());
+            assertEquals(List.of(3, 1, 1, 1), fake.sizes);
+            assertEquals(2, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+        }
     }
 
     @Test
