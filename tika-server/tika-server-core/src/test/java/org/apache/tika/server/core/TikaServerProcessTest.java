@@ -91,6 +91,13 @@ public class TikaServerProcessTest {
                 () -> TikaServerProcess.loadCoreProviders(config(false, "async"), null, null));
     }
 
+    /** /chunk renders, cuts media and keeps uploads: served only when an operator lists it. */
+    @Test
+    public void chunkIsNotBoundByDefault() {
+        assertFalse(TikaServerProcess.DEFAULT_ENDPOINTS.contains("chunk"));
+        assertTrue(TikaServerProcess.VALID_ENDPOINTS.contains("chunk"));
+    }
+
     @Test
     public void ordinaryEndpointIsAllowedWithoutAllowPipes() {
         // The guard must not false-fire on a non-forking endpoint.

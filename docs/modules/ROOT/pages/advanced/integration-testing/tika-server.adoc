@@ -505,7 +505,7 @@ The server automatically configures the required fetcher and emitter for pipes-b
 
 * **\_\_tika-server**: A file-system-fetcher with `basePath` pointing to a dedicated temp directory for input files. It is the over-threshold path for uploads to `/tika`, `/rmeta`, `/meta`, `/detect` and `/unpack`: a body at or below xref:pipes/configuration.adoc#payload-limits[`maxInlineBytes`] is carried inside the request and served by the built-in `\_\_bytes` fetcher instead, so it never reaches this directory.
 
-* **\_\_unpack**: A file-system-emitter with `basePath` pointing to a dedicated temp directory for unpacked files. This is only created when the `/unpack` endpoint is enabled (default). This enables the `/unpack/all` endpoint to return embedded files as a ZIP.
+* **\_\_unpack**: A file-system-emitter with `basePath` pointing to a dedicated temp directory for unpacked files. This is only created when the `/unpack` endpoint is enabled (default) or `/chunk` is listed, which hands its windows back through it. This enables the `/unpack/all` endpoint to return embedded files as a ZIP.
 
 Both temp directories are cleaned up on server shutdown.
 

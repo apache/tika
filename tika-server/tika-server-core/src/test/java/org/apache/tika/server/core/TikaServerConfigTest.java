@@ -140,6 +140,30 @@ public class TikaServerConfigTest extends TikaTest {
         assertContains("maxInFlightRequestBytes", ex.getMessage());
     }
 
+    /** The /chunk settings load from the file, and each is held to what it can mean. */
+    @Test
+    public void testChunkSettings(@TempDir Path dir) throws Exception {
+        Options options = new Options().addOption(Option.builder("c").longOpt("config").hasArg().get());
+        Path path = Files.writeString(dir.resolve("chunk.json"), "{\"server\": {"
+                + "\"chunkStoreMaxBytes\": 0, \"chunkStoreTtlMillis\": 5000, "
+                + "\"maxChunkResponseBytes\": 2000, \"maxInFlightChunkBytes\": 4000}}");
+        TikaServerConfig config = TikaServerConfig.load(new DefaultParser().parse(options,
+                new String[]{"-c", ProcessUtils.escapeCommandLine(path.toAbsolutePath().toString())}), null);
+        assertEquals(0, config.getChunkStoreMaxBytes());
+        assertEquals(5000, config.getChunkStoreTtlMillis());
+        assertEquals(2000, config.getMaxChunkResponseBytes());
+        assertEquals(4000, config.getMaxInFlightChunkBytes());
+
+        for (String bad : new String[]{"\"chunkStoreMaxBytes\": -1", "\"chunkStoreTtlMillis\": 0",
+            "\"maxChunkResponseBytes\": 0",
+            "\"maxChunkResponseBytes\": 2000, \"maxInFlightChunkBytes\": 1999"}) {
+            Path refused = Files.writeString(dir.resolve("bad.json"), "{\"server\": {" + bad + "}}");
+            String[] args = {"-c", ProcessUtils.escapeCommandLine(refused.toAbsolutePath().toString())};
+            assertThrows(TikaConfigException.class,
+                    () -> TikaServerConfig.load(new DefaultParser().parse(options, args), null), bad);
+        }
+    }
+
     @Test
     public void testPresetsFromCommandLineAndEnvironment() throws Exception {
         Options options = new Options().addOption(Option.builder().longOpt("preset").hasArg().get());

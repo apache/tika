@@ -2141,6 +2141,16 @@ public class PDFParserTest extends TikaTest {
         Metadata document;
         boolean wantsPages;
         int wantsPagesCalls = 0;
+        // null takes every page
+        Set<Integer> wanted;
+        final List<Integer> asked = new ArrayList<>();
+
+        @Override
+        public boolean wantsPage(MediaType renderType, Metadata document, int page,
+                                 ParseContext context) {
+            asked.add(page);
+            return wanted == null || wanted.contains(page);
+        }
 
         @Override
         public boolean wantsPages(MediaType renderType, Metadata document, ParseContext context) {
@@ -2206,6 +2216,25 @@ public class PDFParserTest extends TikaTest {
                     metadata.getValues(TikaCoreProperties.INFERENCE_RELEASED),
                     label + ": the PDF says it released its pages, not its text");
         }
+    }
+
+    /** A page the hooks decline is not rendered for them; every page is asked about, in order. */
+    @Test
+    public void testDeclinedPageIsNotRendered() throws Exception {
+        PageHook hook = new PageHook();
+        hook.wantsPages = true;
+        hook.wanted = Set.of(2);
+        ParseContext context = new ParseContext();
+        context.set(PDFParserConfig.class, pagesForInference(TextPolicy.EXTRACT));
+        RenderingTracker tracker = new RenderingTracker();
+        context.set(RenderingTracker.class, tracker);
+        try (TikaInputStream tis = getResourceAsStream("/test-documents/testPDF_bookmarks.pdf")) {
+            hooked(new PDFParser(), hook).parse(tis, new ToXMLContentHandler(), new Metadata(),
+                    context);
+        }
+        assertEquals(List.of(1, 2), hook.asked);
+        assertEquals(List.of(2), hook.pages);
+        assertEquals(1, tracker.getNextId() - 1, "one render: the page that was wanted");
     }
 
     /** Nothing renders for inference unless the config says PAGES and a hook wants them. */

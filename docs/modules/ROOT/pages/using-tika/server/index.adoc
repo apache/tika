@@ -484,10 +484,313 @@ curl -X PUT --data-binary @blob -H 'Content-Disposition: attachment; filename=re
 NOTE: The 3.x path was `/detect/stream`. It is gone and returns `404` with an empty body — see
 xref:migration-to-4x/migrating-tika-server-4x.adoc#_detect_stream_is_now_detect[the migration guide].
 
+=== Chunks for your own embedding (`/chunk`)
+
+`/chunk` returns the pieces Tika would send to an embedding engine, and sends them to you
+instead: chunks of Markdown, a PDF's rendered pages, and audio and video segments cut by
+`ffmpeg`. It is the same code that fills an engine's requests under
+xref:configuration/inference.adoc[`inference`], but it needs no engine and no `inference`
+binding. How to chunk for the service you embed with is yours to choose, per request.
+
+It does not extract. You say what the upload is with `inputs`, and it is taken as that:
+
+[cols="1,2,3"]
+|===
+|`inputs` |The upload |You get
+
+|`text`
+|Markdown, in UTF-8
+|Text chunks. The Markdown is chunked as you sent it: nothing is parsed, detected or escaped.
+
+|`pages`
+|A PDF
+|A render of each page.
+
+|`audio`, `video`, or both
+|An audio or video file
+|Segments of its sound, its picture, or one then the other.
+|===
+
+To chunk a document's text, extract it first: send the `tk:content` that `/rmeta` or
+`/unpack` gave you for it, from the same version of Tika, and the chunks are the ones
+`inference` would have sent, page locators included. Markdown from anywhere else is chunked
+the same way. Plain text is not a separate case yet: it is read as Markdown.
+
+`/chunk` is off unless you list it: it renders pages and runs `ffmpeg` on what callers send,
+keeps their uploads between requests, and takes its settings from the request without
+`allowPerRequestConfig`. To serve it, name it under `server.endpoints` with the other
+endpoints you want (setting `endpoints` replaces the default set), on a server that has
+`tika-inference` on its classpath, as `tika-server-standard` does; a server without it
+refuses to start. Audio and video need `ffmpeg` and `ffprobe` on the `PATH`.
+
+A response holds whole chunks of one input, up to the `maxBytes` of payload you ask for and
+never fewer than one, and a `next` pointer when there are more. `PUT` the file to start:
+
+[source,bash]
+----
+curl -T talk.mp4 'http://localhost:9998/chunk?maxBytes=1048576&inputs=audio'
+# {"chunks":[{"index":0,"producer":"audio","modality":"audio","correlator":"t:0-25000",
+#             "locators":{"temporal":[{"start_ms":0,"end_ms":25000}]},
+#             "mime_type":"audio/ogg","size":101234,"bytes":"T2dnUwAC..."}, ...],
+#  "key":"3f6c...","next":"eyJ2Ijox..."}
+
+# the next window, by the key the server kept the upload under ...
+curl 'http://localhost:9998/chunk?maxBytes=1048576&key=3f6c...&next=eyJ2Ijox...'
+# ... or by sending the file again; then say keep=false on the first request, so that the
+# server does not hold an upload nobody will ask for by key
+curl -T talk.mp4 'http://localhost:9998/chunk?maxBytes=1048576&next=eyJ2Ijox...'
+
+# a document's text: extract it, then chunk the Markdown
+curl -T report.pdf http://localhost:9998/rmeta | jq -r '.[0]["tk:content"]' > report.md
+curl -T report.md 'http://localhost:9998/chunk?inputs=text&maxChunkWords=300'
+# and its pages
+curl -T report.pdf 'http://localhost:9998/chunk?inputs=pages&dpi=150'
+----
+
+Repeat until a response has no `next`. A complete client:
+
+[source,python]
+----
+import json, urllib.error, urllib.parse, urllib.request
+
+def call(method, params, data=None):
+    url = "http://localhost:9998/chunk?" + urllib.parse.urlencode(params)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method)) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+
+def chunks(path, inputs, max_bytes=1048576, **settings):
+    data = open(path, "rb").read()
+    params, key, nxt = dict(inputs=inputs, maxBytes=max_bytes, **settings), None, None
+    while True:
+        if key:
+            status, page = call("GET", dict(maxBytes=max_bytes, key=key, next=nxt))
+            if status == 404:            # the server no longer has the upload: send it again
+                key = None
+                continue
+        else:                            # settings go on the first request only; next carries them
+            status, page = call("PUT", dict(maxBytes=max_bytes, next=nxt) if nxt else params, data)
+        if status != 200:
+            raise RuntimeError(page)
+        yield from page["chunks"]
+        key, nxt = page.get("key"), page.get("next")
+        if not nxt:
+            return
+----
+
+==== Parameters
+
+All are query parameters; `/chunk` takes no other, and an unknown one is a `400`.
+
+[cols="1,1,3"]
+|===
+|Parameter |Default |Notes
+
+|`maxBytes`
+|`1048576`
+|Payload bytes per response: text as UTF-8, files as the base64 the response carries them in
+(so a file's `size`, which is its raw length, is about three quarters of what it counts for).
+A single chunk larger than this is returned alone. May differ from one request to the next; at
+most `maxChunkResponseBytes`, which is also the default where that is lower.
+
+|`inputs`
+|none: it must be given
+|What the upload is: `text`, `pages`, or `audio` and `video`, either or both, comma-separated
+in the order you want them. `text` and `pages` each stand alone. An upload that is not what
+`inputs` says is a `400`: Markdown that is not UTF-8, a file with no pages that is not a PDF,
+a file `ffmpeg` has nothing to cut from that is not audio or video.
+
+|`maxChunkWords`, `overlapWords`
+|`500`, an eighth of that
+|With `text`. The xref:configuration/inference.adoc#markdown-chunker[Markdown chunker]'s size
+and overlap. The overlap may be at most half the size. Markdown may be at most 20 MB.
+
+|`segmentSeconds`, `segmentOverlap`
+|the server's `media` block (`25`, `5`)
+|With `audio` or `video`. The audio and video grid, in seconds; see xref:configuration/inference.adoc#media[Media]. At
+most 300 seconds, and the overlap less than the segment. At most 480 segments of one file are
+cut (`media.maxSegments`); a longer file gets a warning on the first response saying where
+it was left. A length the server's configured overlap does not fit under is a `400`.
+
+|`dpi`, `imageFormat`, `imageType`
+|the server's `pages.render` (`300`, `png`, `gray`)
+|With `pages`. How a page is rendered: `png`, `jpeg` or `tiff`; `gray` or `rgb`. A request may ask for
+less than the server's render limits; more is brought down to them without an error.
+
+|`next`
+|
+|The `next` of the previous response. It carries every setting above, so only `maxBytes`,
+`key` and `keep` go with it; a setting beside it is a `400`.
+
+|`key`
+|
+|With `GET`: the `key` of an earlier response, in place of the file. `GET` with a key and no
+`next` starts over, with whatever settings you give.
+
+|`keep`
+|`true` on a first request, `false` when the file comes with `next`
+|Whether the server may keep the upload for the next window. `false` if you will send the
+file each time: otherwise the first upload stays until it expires. `true` with a file and
+`next` keeps another copy under another key each time.
+|===
+
+`maxChunkWords` runs from 1 to 100000 and `dpi` from 1 to 1200. A setting beside an input it
+does not go with is a `400`: it would have been ignored.
+
+`POST /chunk/form` takes the file as a multipart part named `file` instead, with the same
+query parameters. It takes that one part: any other, a `config` part included, is a `400`. A `Content-Disposition` filename is a
+hint for type detection and nothing else: it is not echoed back.
+
+==== What comes back
+
+Each chunk is the object `inference` writes into `tk:chunks`, with the same keys and
+locators, without a `vector`, and with `index` and, where the chunk is a file, the file:
+
+[cols="1,3"]
+|===
+|Field |Notes
+
+|`index`
+|The chunk's number within its input, from 0. The same on every request, whatever the window.
+
+|`producer`
+|The input it belongs to: `text`, `pages`, `audio` or `video`. (In `tk:chunks` this is the
+binding's id.)
+
+|`modality`
+|`text`, `visual` (pages and video) or `audio`.
+
+|`text`
+|Text chunks only.
+
+|`locators`
+|`text`: `start_offset` and `end_offset` into the Markdown you sent, in UTF-16 units; a span
+takes in a page marker that the chunk's text does not repeat.
+`paginated`: the page, on a page render and on a text chunk of Markdown that has Tika's page
+markers (`<!-- page 3 -->`). `temporal`: `start_ms` and `end_ms` of a segment.
+
+|`correlator`
+|Audio and video only: the segment's time range, the same for the sound and the picture of
+one stretch of time.
+
+|`mime_type`, `size`, `bytes`
+|A page, image or segment: its type, its length in bytes, and the file as base64.
+|===
+
+`warnings`, when present, is a list of what was skipped or went wrong: a segment that could
+not be cut, `ffmpeg` missing (`audio: ffmpeg/ffprobe not on the PATH`), a file longer than 480
+segments, a page or segment larger than 20 MB, and a document that failed to parse
+(`parse exception: ...`). Read it: a document that
+failed, and a media file on a server without `ffmpeg`, still answer `200`. Exceptions are
+reported as the server's
+xref:advanced/setting-limits.adoc#_exception_reporting[`exception-reporting`] has them: with a stack trace by default,
+without one or without the message where the operator has said so.
+
+`index` counts every candidate, so one that was skipped (a segment that would not cut, a
+page over the limit) leaves a gap in the numbers.
+
+[cols="1,3"]
+|===
+|Status |When
+
+|`200`
+|Chunks, or none if the upload has none: empty Markdown, a video without sound asked for its
+`audio`. A PDF or media file that did not parse (corrupt, encrypted) is also a `200`, as from
+`/rmeta`: the exception is in `warnings`.
+
+|`400`
+|No `inputs`, a parameter out of range or unknown, settings that do not go together, an upload
+that is not what `inputs` says, a `next` that is not a pointer or that belongs to a file of
+another length. The body says which. A `next` is not
+tied to the server that issued it: any server with the same configuration takes it.
+
+|`404`
+|No upload is kept under the key: send the file, with `next`.
+
+|`422`
+|A window failed before it had a chunk, in a document that otherwise parses: `ffmpeg` timed
+out or could not write, for instance. JSON, `{"status": ..., "message": ...}`.
+
+|`429`
+|Also when the windows other callers have yet to read fill `maxInFlightChunkBytes`: try again
+after the `Retry-After`.
+
+|`413`, `429`, `503`
+|As for every endpoint: see <<_error_responses,Error Responses>>.
+|===
+
+`DELETE /chunk?key=...` answers `204`, `404` for a key that names nothing, and `400` without
+a key or with any other parameter.
+
+==== The kept upload
+
+The server keeps a first request's upload while there are windows left to fetch, for
+`chunkStoreTtlMillis` after its last use and up to `chunkStoreMaxBytes` in all; the longest
+idle is dropped first when room is needed. It is dropped when the last window has been
+sent, so a caller that loses that last response gets a `404` and sends the file with `next`;
+`DELETE /chunk?key=...` drops it sooner. A response without `key` means the upload
+was not kept, and a `404` for a key means it is gone: in both cases send the file with `next`.
+A key is random and is the only way to reach the upload: treat it as you would the file. It is
+known to one server only, so behind a load balancer without session affinity, send the file.
+
+==== What a window costs
+
+Each request does only the work of its window. A `text` window chunks the Markdown again,
+which costs little: there is no parse and no OCR. A `pages` window parses the PDF again and
+renders only the returned pages and the one after them; it reads no text and runs no OCR.
+An `audio` or `video` window has `ffmpeg` cut the segments returned and, now and then, one
+that turns out not to fit. Between `audio` and `video` the server looks, without cutting,
+for whether the second has anything, so that `next` does not lead to an empty response
+unless every chunk left turns out to be one that cannot be made.
+
+Chunks are numbered the same way every time, so the windows of a file, end to end, are the
+chunks one large request returns: the same text, pages and time ranges. The bytes of a
+segment are another matter: audio comes out different on every cut, and video differs with
+the number of encoder threads a cut was given, which varies with `maxBytes`. Use `index` or
+the locators to name a chunk, not a hash of its bytes.
+
+==== Documents, containers and `/unpack`
+
+`/chunk` opens nothing: not a document for its text, not a container for its parts, not a
+document for its pictures. With Tika doing the extraction, the whole of it is:
+
+. `PUT` the file to `/unpack/all`. The package holds every part under `unpacked/`, at any
+depth, named for its `tk:embedded-id`, and `rmeta.json` with one entry per part, the file
+itself first.
+. For each entry, send its `tk:content` to `/chunk?inputs=text`.
+. Send each part that is a PDF to `/chunk?inputs=pages`, and each that is audio or video to
+`/chunk?inputs=audio,video`. The file you started with is one of them when it is one of
+these.
+. Pictures are already files in the package. `/chunk` has nothing to add to them.
+
+Locators and correlators in what comes back are relative to what you sent.
+
+==== Against `inference`
+
+With the same settings, `/chunk` returns the chunks a binding's embed run sends, through
+`/rmeta`, `/unpack` or `/pipes`: the same text from the same Markdown, the same pages, the
+same time ranges. Where the two differ:
+
+* `inference` extracts and chunks in one parse; `/chunk` chunks what you extracted, so the
+text is the same only for Markdown from the same version of Tika and the same server
+configuration (OCR included).
+* A text binding may say `"chunker": "none"` to send a whole document as one chunk; `/chunk`
+always runs the Markdown chunker.
+* `inference` runs over a container's attachments and sends a document's images to an image
+binding; `/chunk` does neither.
+* Markdown over the 20 MB a binding takes by default is a `400`; a page or segment over it is
+skipped with a warning. `/chunk` has no setting to raise that.
+* The time range of an audio or video segment is the same, its bytes are not: see
+<<_what_a_window_costs,above>>.
+* Tika renders PDFs only: there are no pages for an office document or a multi-page TIFF.
+
 === Other endpoints
 
 The `endpoints` config name is what you list under `server.endpoints`; leaving `endpoints` unset
-enables everything below except `status`, which is opt-in and must be listed explicitly.
+enables everything below except `status` and `chunk`, which are opt-in and must be listed
+explicitly.
 `pipes` and `async` are part of that default set too, but only when `allowPipes=true` — with
 `allowPipes` left at its `false` default they are not served at all.
 
@@ -498,6 +801,11 @@ enables everything below except `status`, which is opt-in and must be listed exp
 |`/unpack`
 |`unpack`
 |Returns embedded files as a zip. Forked.
+
+|`/chunk`
+|`chunk`
+|The chunks an embedding engine would be sent, in windows. Forked. Opt-in. See
+<<_chunks_for_your_own_embedding_chunk,above>>.
 
 |`/detect`
 |`detect`
@@ -761,6 +1069,22 @@ independent forked-process groups you run — see
 |`false`
 |Whether to accept cleartext HTTP/2 (h2c) as well as HTTP/1.1, for example behind Google Cloud Run, whose HTTP/1.1 requests are capped at 32 MB. HTTP/2 requests get every limit above except `maxResponseWriteMillis`, whose cut-off would close the connection and so every request multiplexed on it; a client that reads an HTTP/2 response slowly is bounded only by `idleTimeoutMillis`. HTTP/2 over TLS is not offered either way.
 
+|`chunkStoreMaxBytes`
+|`1073741824` (1 GiB)
+|How many bytes of uploads `/chunk` keeps between requests, so a caller can ask for the next window by `key` instead of sending the file again. These are held after the request that sent them completes, so they are not part of `maxInFlightRequestBytes`. An upload that does not fit is still chunked, and its response has no `key`. `0` keeps none.
+
+|`chunkStoreTtlMillis`
+|`600000` (10 min)
+|How long `/chunk` keeps an upload after its last use.
+
+|`maxChunkResponseBytes`
+|`104857600` (100 MiB)
+|The largest `maxBytes` a `/chunk` request may ask for. Not a cap on a response: a single chunk larger than `maxBytes` is returned alone.
+
+|`maxInFlightChunkBytes`
+|`1073741824` (1 GiB)
+|How many bytes of `/chunk` windows the server holds on disk for callers that have not finished reading them. A request whose window does not fit gets a `429`, unless no other window is waiting. At least `maxChunkResponseBytes`.
+
 |`maxQueuePauseMillis`
 |`60000`
 |How long a POST to `/async` blocks when the queue is full before it is rejected with `429`
@@ -798,7 +1122,8 @@ xref:migration-to-4x/migrating-tika-server-4x.adoc#_configuration_changes[Config
 
 Two independent forked-process groups exist:
 
-* **`/tika` + `/rmeta` + `/unpack` + `/meta` + `/detect` + `/pipes`** share one group — all six go
+* **`/tika` + `/rmeta` + `/unpack` + `/meta` + `/detect` + `/pipes`** (and `/chunk`, where it is
+listed) share one group — all go
 through the same `PipesParsingHelper`/`PipesParser`, sized by `pipes.numClients`. `/pipes` still
 requires `allowPipes` to start even though it shares its parser with the always-on endpoints; the
 others do not.

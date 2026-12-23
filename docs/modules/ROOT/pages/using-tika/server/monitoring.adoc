@@ -103,7 +103,7 @@ request, so cardinality cannot grow with traffic.
 |Every request on the parse port, timed from before routing until the response is
 returned -- the parse is inside that window, streaming the response body to the client is
 not. `endpoint` is the first path segment when it is one of the server's endpoints
-(`tika`, `rmeta`, `meta`, `unpack`, `detect`, `language`, `mime`, `mime-types`,
+(`tika`, `rmeta`, `meta`, `unpack`, `chunk`, `detect`, `language`, `mime`, `mime-types`,
 `detectors`, `parsers`, `version`, `status`, `pipes`, `async`), `other` for any other
 resource, `unmatched` for a request answered before routing (a `404`). `method` is the
 HTTP verb when it is a standard one, else `other`. `status` is the class: `2xx`, `3xx`,

@@ -311,7 +311,7 @@ public class TikaHttpClient implements Closeable {
             if (status >= 200 && status < 300) {
                 return response.body();
             }
-            TikaException failure = new TikaException("HTTP " + status
+            TikaException failure = new HttpStatusException(status, "HTTP " + status
                     + " from " + request.uri() + ": " + response.body());
             if (!RETRYABLE.contains(status) || attempt >= maxRetries) {
                 throw failure;

@@ -122,12 +122,14 @@ public class WireRestrictedParseContextTest {
         module.addDeserializer(ParseContext.class, new ParseContextDeserializer(false));
         mapper.registerModule(module);
         ParseContext merged = mapper.readValue(
-                "{\"media-formats\":{\"allowedFormats\":[\"wav\"]}}", ParseContext.class);
+                "{\"media-formats\":{\"allowedFormats\":[\"wav\"],\"segmentThreads\":2}}",
+                ParseContext.class);
         // what a request may send: its own media block, laid over the operator's context
         merged.copyFrom(restrictedMapper().readValue(
                 "{\"media\":{\"maxSegments\":3}}", ParseContext.class));
         ParseContextUtils.resolveAll(merged, ParseContextUtils.class.getClassLoader());
         assertEquals(List.of("wav"), MediaFormats.get(merged).getAllowedFormats());
+        assertEquals(2, MediaFormats.get(merged).getSegmentThreads());
     }
 
     @Test

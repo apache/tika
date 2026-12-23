@@ -213,6 +213,33 @@ public class PagesConfigTest {
         assertEquals(96, pages.getRender().getDpi());
     }
 
+    /** A host's last layer wins per field for its parser, within what was resolved without it. */
+    @Test
+    public void testLastLayerGoesOverEverythingAndRaisesNothing() throws Exception {
+        PagesConfig local = new PagesConfig();
+        local.render().setDpi(600);
+        local.setText(TextPolicy.EXTRACT);
+
+        PagesConfig last = new PagesConfig();
+        last.setText(TextPolicy.NONE);
+        last.setInference(List.of(InputKind.PAGES));
+        last.render().setDpi(1200);
+        ParseContext context = new ParseContext();
+        context.set(PagesConfig.LastLayer.class, new PagesConfig.LastLayer("x-parser", last));
+
+        PagesConfig pages = PagesConfig.resolve(context, "x-parser", null, local);
+        assertEquals(TextPolicy.NONE, pages.getText());
+        assertEquals(List.of(InputKind.PAGES), pages.getInference());
+        assertEquals(600, pages.getRender().getDpi(), "the trusted layers are its ceiling");
+
+        last.render().setDpi(96);
+        assertEquals(96, PagesConfig.resolve(context, "x-parser", null, local).getRender().getDpi());
+
+        PagesConfig other = PagesConfig.resolve(context, "y-parser", null, local);
+        assertEquals(TextPolicy.EXTRACT, other.getText(), "another parser's");
+        assertEquals(600, other.getRender().getDpi());
+    }
+
     @Test
     public void testNoClampOutsideTheWorker() throws Exception {
         ParseContext context = new ParseContext();
