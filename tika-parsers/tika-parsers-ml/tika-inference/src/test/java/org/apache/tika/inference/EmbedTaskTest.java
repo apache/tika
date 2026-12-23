@@ -719,6 +719,50 @@ public class EmbedTaskTest {
         assertEquals(1, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
     }
 
+    /** The real engine with two requests in flight: every unit gets a vector, each from its own request. */
+    @Test
+    public void testRealEngineAtConcurrencyTwo() throws Exception {
+        engine.setMaxBatchSize(1);
+        engine.setMaxConcurrentRequests(2);
+        engine.initialize();
+        for (int i = 0; i < 6; i++) {
+            // any answer fits any request: one vector, index 0
+            server.enqueue(new TikaTestHttpServer.MockResponse(200, response(0)));
+        }
+        Metadata parent = new Metadata();
+        new EmbedTask().run(binding(), units(parent, "abcdef"), engine, new ParseContext());
+        assertEquals(6, server.getRequestCount());
+        assertEquals(6, ChunkSerializer.fromJson(parent.get(TikaCoreProperties.TIKA_CHUNKS)).size());
+    }
+
+    /** A context is single-threaded: each concurrent request gets a copy, none the caller's. */
+    @Test
+    public void testEachConcurrentRequestHasItsOwnContext() throws Exception {
+        ParseContext callers = new ParseContext();
+        callers.set(String.class, "carried");
+        Map<ParseContext, Boolean> seen = new java.util.IdentityHashMap<>();
+        List<String> carried = new ArrayList<>();
+        OneByOneEngine fake = new OneByOneEngine(2) {
+            @Override
+            void before(char image) {
+            }
+
+            @Override
+            public List<float[]> embedImages(List<byte[]> images, List<String> mimeTypes,
+                                             ParseContext context) throws IOException, TikaException {
+                synchronized (seen) {
+                    seen.put(context, true);
+                    carried.add(context.get(String.class));
+                }
+                return super.embedImages(images, mimeTypes, context);
+            }
+        };
+        new EmbedTask().run(binding(), units(new Metadata(), "abcd"), fake, callers);
+        assertEquals(4, seen.size(), "one context per request");
+        assertTrue(!seen.containsKey(callers), "not the caller's");
+        assertEquals(List.of("carried", "carried", "carried", "carried"), carried);
+    }
+
     @Test
     public void testRequestsGoInTurnUnlessConfigured() {
         assertEquals(1, new OpenAIEmbeddingEngine().getMaxConcurrentRequests());

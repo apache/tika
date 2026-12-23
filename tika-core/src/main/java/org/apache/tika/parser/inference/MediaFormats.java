@@ -18,7 +18,11 @@ package org.apache.tika.parser.inference;
 
 import java.io.Serializable;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import org.apache.tika.annotation.TikaComponent;
 import org.apache.tika.config.Initializable;
@@ -43,6 +47,10 @@ public class MediaFormats implements Serializable, Initializable {
             "avi", "asf", "flv", "mpegts", "mpeg", "mp3", "wav", "w64", "aiff", "flac", "ogg",
             "aac", "ac3", "eac3", "amr", "caf", "au", "wv", "ape", "mxf", "rm", "dv", "m4v",
             "mpegvideo", "h264", "hevc");
+
+    private static final Logger LOG = LoggerFactory.getLogger(MediaFormats.class);
+    // initialize() runs per media file
+    private static final AtomicBoolean WARNED = new AtomicBoolean();
 
     private static final Pattern FORMAT_NAME = Pattern.compile("[A-Za-z0-9_]+");
 
@@ -80,6 +88,11 @@ public class MediaFormats implements Serializable, Initializable {
         if (segmentThreads < 1) {
             throw new TikaConfigException(
                     "media-formats.segmentThreads must be at least 1, not " + segmentThreads);
+        }
+        int cores = Runtime.getRuntime().availableProcessors();
+        if (segmentThreads > cores && WARNED.compareAndSet(false, true)) {
+            LOG.warn("media-formats.segmentThreads is {} on {} cores: every parse worker "
+                    + "cutting media runs that many ffmpeg threads", segmentThreads, cores);
         }
         if (allowedFormats.isEmpty()) {
             throw new TikaConfigException(

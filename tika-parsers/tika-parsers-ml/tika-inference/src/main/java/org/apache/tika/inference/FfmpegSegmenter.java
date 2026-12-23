@@ -17,6 +17,7 @@
 package org.apache.tika.inference;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -85,6 +86,7 @@ final class FfmpegSegmenter implements MediaSegmenter {
         FileProcessResult r = ProcessUtils.execute(pb, context, PROBE_TIMEOUT_MS, PROBE_BUFFER,
                 CUT_BUFFER);
         if (r.isTimeout()) {
+            checkInterrupted("probing " + media.getFileName());
             throw new Timeout("ffprobe ran out of the parse's time budget after "
                     + r.getProcessTimeMillis() + " ms");
         }
@@ -134,9 +136,31 @@ final class FfmpegSegmenter implements MediaSegmenter {
             throws IOException, TikaException {
         boolean audio = modality == Modality.AUDIO;
         Path out = dir.resolve(cell.index() + (audio ? ".ogg" : ".mp4"));
-        if (Files.exists(out)) {
-            return out;
+        FileProcessResult r = ProcessUtils.execute(
+                new ProcessBuilder(command(media, cell, audio, out, formats, threads)), context,
+                CUT_TIMEOUT_MS, CUT_BUFFER, CUT_BUFFER);
+        if (r.isTimeout() || r.getExitValue() != 0 || !Files.exists(out)) {
+            // a partial file is not a cut
+            Files.deleteIfExists(out);
         }
+        if (r.isTimeout()) {
+            checkInterrupted("cutting segment " + cell.index());
+            throw new Timeout("ffmpeg ran out of the parse's time budget on segment "
+                    + cell.index() + " after " + r.getProcessTimeMillis() + " ms");
+        }
+        if (r.getExitValue() != 0 || !Files.exists(out)) {
+            checkFormatAllowed(r.getStderr());
+            if (r.getStderr().contains(EMPTY_OUTPUT)) {
+                throw new PastEnd("nothing to cut at " + cell.startMs() + " ms");
+            }
+            throw new TikaException("ffmpeg failed on segment " + cell.index() + ": "
+                    + r.getStderr());
+        }
+        return out;
+    }
+
+    static List<String> command(Path media, Cell cell, boolean audio, Path out,
+                                MediaFormats formats, int threads) {
         // always stated: ffmpeg's own count is the host's cores, not the container's.
         // Decoder, filters and encoder each get n, so one ffmpeg can run more than n threads.
         String n = Integer.toString(Math.max(1, threads));
@@ -153,25 +177,14 @@ final class FfmpegSegmenter implements MediaSegmenter {
                     "-preset", "veryfast", "-crf", "28", "-movflags", "+faststart"));
         }
         cmd.add(out.toAbsolutePath().toString());
-        FileProcessResult r = ProcessUtils.execute(new ProcessBuilder(cmd), context,
-                CUT_TIMEOUT_MS, CUT_BUFFER, CUT_BUFFER);
-        if (r.isTimeout() || r.getExitValue() != 0 || !Files.exists(out)) {
-            // a partial file must not be taken for the cut on a retry
-            Files.deleteIfExists(out);
+        return cmd;
+    }
+
+    // ProcessUtils reports an interrupted wait as a timeout, with the flag set
+    private static void checkInterrupted(String doing) throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("interrupted while " + doing);
         }
-        if (r.isTimeout()) {
-            throw new Timeout("ffmpeg ran out of the parse's time budget on segment "
-                    + cell.index() + " after " + r.getProcessTimeMillis() + " ms");
-        }
-        if (r.getExitValue() != 0 || !Files.exists(out)) {
-            checkFormatAllowed(r.getStderr());
-            if (r.getStderr().contains(EMPTY_OUTPUT)) {
-                throw new PastEnd("nothing to cut at " + cell.startMs() + " ms");
-            }
-            throw new TikaException("ffmpeg failed on segment " + cell.index() + ": "
-                    + r.getStderr());
-        }
-        return out;
     }
 
     // the name is one of ffmpeg's own demuxer names, not text from the file

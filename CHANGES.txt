@@ -204,6 +204,11 @@ Release 4.4.0 - ???
      retries now stops the binding for that document; before, the request was resent one
      item at a time, as one answered 502 or 504 still is (TIKA-5122).
 
+   * openai-embedding-engine refuses a maxConcurrentRequests over 64 at startup, and
+     media-formats.segmentThreads over the machine's cores is logged as a warning. A parse
+     interrupted while ffmpeg is cutting or probing reports the interrupt, not a timeout
+     (TIKA-5141).
+
 Release 4.3.0 - 12/4/2026
 
   BREAKING CHANGES AND DEPRECATIONS

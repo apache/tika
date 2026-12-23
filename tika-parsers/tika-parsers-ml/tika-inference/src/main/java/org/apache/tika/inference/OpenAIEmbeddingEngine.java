@@ -63,6 +63,8 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
     private long timeoutMillis = 120_000;
     private int maxBatchSize = 32;
     private int maxConcurrentRequests = 1;
+    /** Each request in flight is a thread and a batch on the heap, per document. */
+    public static final int MAX_CONCURRENT_REQUESTS = 64;
     private String embeddingsPath = "/v1/embeddings";
     private String apiKeyHeaderName = "Authorization";
     private String apiKeyPrefix = "Bearer ";
@@ -96,6 +98,10 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
         }
         if (maxConcurrentRequests < 1) {
             throw new TikaConfigException("maxConcurrentRequests must be at least 1");
+        }
+        if (maxConcurrentRequests > MAX_CONCURRENT_REQUESTS) {
+            throw new TikaConfigException("maxConcurrentRequests must be at most "
+                    + MAX_CONCURRENT_REQUESTS + ", not " + maxConcurrentRequests);
         }
         if (!IMAGE_INPUT_OBJECT.equals(imageInput) && !IMAGE_INPUT_DATA_URI.equals(imageInput)) {
             throw new TikaConfigException("imageInput must be \"" + IMAGE_INPUT_OBJECT + "\" or \""
@@ -318,7 +324,7 @@ public class OpenAIEmbeddingEngine implements EmbeddingEngine, Initializable {
         return maxConcurrentRequests;
     }
 
-    /** Requests one document's images, pages, text chunks or media segments may have in flight at once; 1 sends them in turn. */
+    /** Requests one document's images, pages, text chunks or media segments may have in flight at once; 1 sends them in turn, {@link #MAX_CONCURRENT_REQUESTS} is the most. */
     public void setMaxConcurrentRequests(int maxConcurrentRequests) {
         this.maxConcurrentRequests = maxConcurrentRequests;
     }

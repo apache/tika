@@ -220,6 +220,21 @@ public class TikaHttpClientTest {
         }
     }
 
+    /** The status rides the exception, and only 429 and 503 say the service is busy. */
+    @Test
+    public void testStatusIsOnTheException() throws Exception {
+        try (TikaTestHttpServer server = new TikaTestHttpServer();
+             TikaHttpClient client = TikaHttpClient.build(30, 0)) {
+            for (int status : new int[]{400, 429, 500, 502, 503, 504}) {
+                server.enqueue(new MockResponse(status, "{}"));
+                HttpStatusException e = assertThrows(HttpStatusException.class,
+                        () -> client.postJson(server.url(), "{}", Map.of(), 10_000, new ParseContext()));
+                assertEquals(status, e.getStatus());
+                assertEquals(status == 429 || status == 503, e.isBusy(), "HTTP " + status);
+            }
+        }
+    }
+
     @Test
     public void testGivesUpAfterMaxRetriesWithTheLastAnswer() throws Exception {
         try (TikaTestHttpServer server = new TikaTestHttpServer();

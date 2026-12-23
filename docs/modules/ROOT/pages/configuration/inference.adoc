@@ -76,7 +76,7 @@ as a rejected request and resent one item at a time: behind a proxy, one item th
 chokes on gets the same answer, and the rest keep their vectors.
 
 One document's units go out up to `maxConcurrentRequests` requests at once (1 unless set,
-which sends them in turn), each of up to `maxBatchSize` items. Raise it for an engine with
+which sends them in turn, and at most 64), each of up to `maxBatchSize` items. Raise it for an engine with
 capacity to spare, such as a local one. The limit is per document, so an
 engine sees up to `numClients` x `maxConcurrentRequests` requests at once, and a worker
 holds that many requests' images in memory. A request waiting in a slow engine's queue is
@@ -472,7 +472,8 @@ as threads, a long file gets one ffmpeg per core with one thread each. ffmpeg ta
 thread count for each of its decoder, filters and encoder, so one ffmpeg can run more
 threads than its share. A server that parses many videos at once has up to
 `numClients` x `segmentThreads` ffmpeg cutting: raise it on a machine that parses one file
-at a time, lower it where workers outnumber cores; at 1 the cuts run in turn. Each ffmpeg also holds
+at a time, lower it where workers outnumber cores; at 1 the cuts run in turn. A value
+above the machine's cores is logged as a warning at the first media file. Each ffmpeg also holds
 memory outside the JVM's heap, about 80 MB for a 480p source and more for larger video, so
 size a container for `numClients` x `segmentThreads` of them.
 

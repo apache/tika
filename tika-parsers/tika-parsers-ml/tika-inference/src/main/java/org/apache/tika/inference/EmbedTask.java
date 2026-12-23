@@ -515,7 +515,8 @@ public class EmbedTask implements InferenceTask {
             int cells = MediaSegmenter.count(probe.durationMs(), config, cap);
             Path dir = Files.createTempDirectory("tika-media-");
             // on disk at once: the cuts of one round of requests
-            int window = batchSize * Math.max(1, embedder.getMaxConcurrentRequests());
+            int window = (int) Math.min(Integer.MAX_VALUE,
+                    (long) batchSize * Math.max(1, embedder.getMaxConcurrentRequests()));
             try {
                 boolean ended = false;
                 for (int from = 0, to = 0; from < cells && !ended; from = to) {
