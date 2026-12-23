@@ -16,6 +16,8 @@
  */
 package org.apache.tika.parser.microsoft.ooxml;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 
 import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
@@ -23,12 +25,21 @@ import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackagePart;
 import org.apache.poi.openxml4j.opc.PackageRelationshipCollection;
 import org.xml.sax.Attributes;
+import org.xml.sax.ContentHandler;
+import org.xml.sax.SAXException;
+
+import org.apache.tika.exception.TikaException;
+import org.apache.tika.parser.ParseContext;
+import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * The namespaces and relationship types of Strict OOXML (ISO/IEC 29500 Strict), which
  * differ from the Transitional ones that most files use.
  */
-final class StrictOOXML {
+public final class StrictOOXML {
+
+    private static final String STRICT_NS_PREFIX = "http://purl.oclc.org/ooxml/";
+    private static final String TRANSITIONAL_NS_PREFIX = "http://schemas.openxmlformats.org/";
 
     private static final String SPREADSHEETML_NS =
             "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -40,6 +51,35 @@ final class StrictOOXML {
             "http://purl.oclc.org/ooxml/officeDocument/relationships";
 
     private StrictOOXML() {
+    }
+
+    /**
+     * Parses a part, reporting any Strict namespaces to the handler as Transitional ones.
+     */
+    public static void parseSAX(InputStream stream, ContentHandler handler, ParseContext context)
+            throws TikaException, IOException, SAXException {
+        XMLReaderUtils.parseSAX(stream, new StrictNamespaceHandler(handler), context);
+    }
+
+    static boolean isStrictNamespace(String uri) {
+        return uri != null && uri.startsWith(STRICT_NS_PREFIX);
+    }
+
+    /**
+     * @return the Transitional namespace for a Strict one, else {@code uri}
+     */
+    static String transitionalNamespace(String uri) {
+        if (!isStrictNamespace(uri)) {
+            return uri;
+        }
+        // purl.oclc.org/ooxml/drawingml/chart -> schemas.openxmlformats.org/drawingml/2006/chart
+        String rest = uri.substring(STRICT_NS_PREFIX.length());
+        int slash = rest.indexOf('/');
+        if (slash < 0) {
+            return uri;
+        }
+        return TRANSITIONAL_NS_PREFIX + rest.substring(0, slash) + "/2006/" +
+                transitionalName(rest.substring(slash + 1));
     }
 
     static boolean isSpreadsheetML(String uri) {
@@ -88,13 +128,18 @@ final class StrictOOXML {
         if (type == null || !type.startsWith(STRICT_RELATIONSHIPS + "/")) {
             return type;
         }
-        String name = type.substring(STRICT_RELATIONSHIPS.length() + 1);
+        return RELATIONSHIPS + "/" +
+                transitionalName(type.substring(STRICT_RELATIONSHIPS.length() + 1));
+    }
+
+    // the two names that Strict spells differently
+    private static String transitionalName(String name) {
         if ("extendedProperties".equals(name)) {
-            name = "extended-properties";
+            return "extended-properties";
         } else if ("customProperties".equals(name)) {
-            name = "custom-properties";
+            return "custom-properties";
         }
-        return RELATIONSHIPS + "/" + name;
+        return name;
     }
 
     static PackageRelationshipCollection relationships(OPCPackage pkg, String type) {

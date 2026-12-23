@@ -54,6 +54,10 @@ Release 4.4.0 - ???
      w16se:symEx are in the text. A main part whose content type differs only in case
      is parsed (TIKA-5135).
 
+   * Strict OOXML .docx and .pptx are parsed in full. A Strict .pptx had no text; a
+     Strict .docx had its body text but no headers, footers, endnotes, comments or
+     diagram text. In a Strict .xlsx, chart values are in the text (TIKA-5138).
+
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 

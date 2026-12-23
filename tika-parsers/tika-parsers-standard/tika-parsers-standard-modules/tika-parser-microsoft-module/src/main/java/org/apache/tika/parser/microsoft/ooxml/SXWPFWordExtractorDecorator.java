@@ -56,7 +56,6 @@ import org.apache.tika.parser.microsoft.ooxml.xwpf.XWPFNumberingShim;
 import org.apache.tika.parser.microsoft.ooxml.xwpf.XWPFStylesShim;
 import org.apache.tika.sax.EmbeddedContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
-import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * This is an experimental, alternative extractor for docx files.
@@ -160,7 +159,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         // Check for attached template (external template reference)
         try {
             PackageRelationshipCollection templateRels =
-                    documentPart.getRelationshipsByType(ATTACHED_TEMPLATE_RELATION);
+                    StrictOOXML.relationships(documentPart, ATTACHED_TEMPLATE_RELATION);
             if (templateRels != null && templateRels.size() > 0) {
                 metadata.set(Office.HAS_ATTACHED_TEMPLATE, true);
                 for (PackageRelationship rel : templateRels) {
@@ -176,7 +175,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         // Check for subdocuments (master document with external subdocs)
         try {
             PackageRelationshipCollection subDocRels =
-                    documentPart.getRelationshipsByType(SUBDOCUMENT_RELATION);
+                    StrictOOXML.relationships(documentPart, SUBDOCUMENT_RELATION);
             if (subDocRels != null && subDocRels.size() > 0) {
                 metadata.set(Office.HAS_SUBDOCUMENTS, true);
                 for (PackageRelationship rel : subDocRels) {
@@ -192,13 +191,13 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         // Check settings.xml for mail merge
         try {
             PackageRelationshipCollection settingsRels =
-                    documentPart.getRelationshipsByType(SETTINGS_RELATION);
+                    StrictOOXML.relationships(documentPart, SETTINGS_RELATION);
             if (settingsRels != null && settingsRels.size() > 0) {
                 PackagePart settingsPart = safeGetRelatedPart(documentPart, settingsRels.getRelationship(0));
                 if (settingsPart != null) {
                     try (InputStream is = settingsPart.getInputStream()) {
                         WordSettingsHandler handler = new WordSettingsHandler(xhtml);
-                        XMLReaderUtils.parseSAX(is, handler, context);
+                        StrictOOXML.parseSAX(is, handler, context);
                         if (handler.hasMailMerge()) {
                             metadata.set(Office.HAS_MAIL_MERGE, true);
                         }
@@ -212,13 +211,13 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         // Check webSettings.xml for framesets
         try {
             PackageRelationshipCollection webSettingsRels =
-                    documentPart.getRelationshipsByType(WEB_SETTINGS_RELATION);
+                    StrictOOXML.relationships(documentPart, WEB_SETTINGS_RELATION);
             if (webSettingsRels != null && webSettingsRels.size() > 0) {
                 PackagePart webSettingsPart = safeGetRelatedPart(documentPart, webSettingsRels.getRelationship(0));
                 if (webSettingsPart != null) {
                     try (InputStream is = webSettingsPart.getInputStream()) {
                         WebSettingsHandler handler = new WebSettingsHandler(xhtml);
-                        XMLReaderUtils.parseSAX(is, handler, context);
+                        StrictOOXML.parseSAX(is, handler, context);
                         if (handler.hasFrameset()) {
                             metadata.set(Office.HAS_FRAMESETS, true);
                         }
@@ -267,7 +266,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
             //headers
             try {
                 PackageRelationshipCollection headersPRC =
-                        documentPart.getRelationshipsByType(XWPFRelation.HEADER.getRelation());
+                        StrictOOXML.relationships(documentPart, XWPFRelation.HEADER.getRelation());
                 if (headersPRC != null) {
                     for (int i = 0; i < headersPRC.size(); i++) {
                         PackagePart header =
@@ -307,7 +306,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 continue;
             }
             try {
-                PackageRelationshipCollection prc = documentPart.getRelationshipsByType(rel);
+                PackageRelationshipCollection prc = StrictOOXML.relationships(documentPart, rel);
                 if (prc != null) {
                     for (int i = 0; i < prc.size(); i++) {
                         PackagePart packagePart =
@@ -344,7 +343,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
             try {
                 xhtml.startElement("div", "class",
                         inlinePartMap.getCommentClass(entry.getKey()));
-                XMLReaderUtils.parseSAX(
+                StrictOOXML.parseSAX(
                         new java.io.ByteArrayInputStream(entry.getValue()),
                         new EmbeddedContentHandler(
                                 new OOXMLWordAndPowerPointTextHandler(
@@ -371,7 +370,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 new OOXMLTikaBodyPartHandler(xhtml, styles, listManager, config, metadata);
         bodyHandler.setInlineBodyPartMap(inlinePartMap, context);
         try (InputStream stream = packagePart.getInputStream()) {
-            XMLReaderUtils.parseSAX(stream,
+            StrictOOXML.parseSAX(stream,
                     new EmbeddedContentHandler(new OOXMLWordAndPowerPointTextHandler(
                             bodyHandler,
                             linkedRelationships, config.isIncludeShapeBasedContent(),
@@ -515,13 +514,13 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                                    DefaultHandler handler) {
         try {
             for (PackageRelationship rel :
-                    documentPart.getRelationshipsByType(relationshipType)) {
+                    StrictOOXML.relationships(documentPart, relationshipType)) {
                 PackagePart part = safeGetRelatedPart(documentPart, rel);
                 if (part == null) {
                     continue;
                 }
                 try (InputStream stream = part.getInputStream()) {
-                    XMLReaderUtils.parseSAX(stream, handler, context);
+                    StrictOOXML.parseSAX(stream, handler, context);
                 }
             }
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
@@ -541,7 +540,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
             Map<String, String> allRelationships, Set<String> skipIds) {
         try {
             PackageRelationshipCollection prc =
-                    documentPart.getRelationshipsByType(relationshipType);
+                    StrictOOXML.relationships(documentPart, relationshipType);
             if (prc == null || prc.size() == 0) {
                 return Collections.emptyMap();
             }
@@ -557,7 +556,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                         loadLinkedRelationships(part, true, metadata);
                 allRelationships.putAll(partRels);
                 try (InputStream stream = part.getInputStream()) {
-                    XMLReaderUtils.parseSAX(stream, collector, context);
+                    StrictOOXML.parseSAX(stream, collector, context);
                 }
             }
             return collector.getContentMap();
@@ -571,7 +570,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private XWPFStylesShim loadStyles(PackagePart packagePart)
             throws InvalidFormatException, TikaException, IOException, SAXException {
         PackageRelationshipCollection stylesParts =
-                packagePart.getRelationshipsByType(XWPFRelation.STYLES.getRelation());
+                StrictOOXML.relationships(packagePart, XWPFRelation.STYLES.getRelation());
         if (stylesParts.size() > 0) {
             PackageRelationship stylesRelationShip = stylesParts.getRelationship(0);
             if (stylesRelationShip == null) {
@@ -591,7 +590,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private XWPFNumberingShim loadNumbering(PackagePart packagePart) {
         try {
             PackageRelationshipCollection numberingParts =
-                    packagePart.getRelationshipsByType(XWPFRelation.NUMBERING.getRelation());
+                    StrictOOXML.relationships(packagePart, XWPFRelation.NUMBERING.getRelation());
             if (numberingParts.size() > 0) {
                 PackageRelationship numberingRelationShip = numberingParts.getRelationship(0);
                 if (numberingRelationShip == null) {
@@ -634,7 +633,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         for (String relation : MAIN_PART_RELATIONS) {
             PackageRelationshipCollection prc = null;
             try {
-                prc = documentPart.getRelationshipsByType(relation);
+                prc = StrictOOXML.relationships(documentPart, relation);
                 if (prc != null) {
                     for (int i = 0; i < prc.size(); i++) {
                         PackagePart packagePart =

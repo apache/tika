@@ -71,7 +71,6 @@ import org.apache.tika.sax.XHTMLBalancingHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.ExceptionUtils;
 import org.apache.tika.utils.StringUtils;
-import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * Base class for all Tika OOXML extractors.
@@ -601,7 +600,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
         Map<String, String> linkedRelationships = new HashMap<>();
         try {
             PackageRelationshipCollection prc =
-                    bodyPart.getRelationshipsByType(PackageRelationshipTypes.HYPERLINK_PART);
+                    StrictOOXML.relationships(bodyPart, PackageRelationshipTypes.HYPERLINK_PART);
             for (int i = 0; i < prc.size(); i++) {
                 PackageRelationship pr = prc.getRelationship(i);
                 if (pr == null) {
@@ -619,7 +618,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
 
             for (String rel : EMBEDDED_RELATIONSHIPS) {
 
-                prc = bodyPart.getRelationshipsByType(rel);
+                prc = StrictOOXML.relationships(bodyPart, rel);
                 for (int i = 0; i < prc.size(); i++) {
                     PackageRelationship pr = prc.getRelationship(i);
                     if (pr == null) {
@@ -730,7 +729,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
                     XHTMLBalancingHandler balancer =
                             new XHTMLBalancingHandler(contentHandler);
                     try (InputStream stream = relatedPartPart.getInputStream()) {
-                        XMLReaderUtils.parseSAX(stream,
+                        StrictOOXML.parseSAX(stream,
                                 new EmbeddedContentHandler(balancer), context);
 
                     } catch (IOException | TikaException e) {

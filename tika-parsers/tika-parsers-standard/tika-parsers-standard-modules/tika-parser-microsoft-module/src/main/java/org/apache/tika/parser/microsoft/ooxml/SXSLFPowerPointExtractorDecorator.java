@@ -51,7 +51,6 @@ import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.microsoft.ooxml.xslf.XSLFEventBasedPowerPointExtractor;
 import org.apache.tika.sax.EmbeddedContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
-import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * SAX/Streaming pptx extractior
@@ -165,7 +164,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         slideRelationships = new ArrayList<>();
         PackageRelationshipCollection slidesPRC = null;
         try {
-            slidesPRC = mainDocument.getRelationshipsByType(XSLFRelation.SLIDE.getRelation());
+            slidesPRC = StrictOOXML.relationships(mainDocument, XSLFRelation.SLIDE.getRelation());
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
@@ -179,7 +178,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         SlideIdListHandler handler = new SlideIdListHandler();
         boolean parsed = false;
         try (InputStream stream = mainDocument.getInputStream()) {
-            XMLReaderUtils.parseSAX(stream, handler, context);
+            StrictOOXML.parseSAX(stream, handler, context);
             parsed = true;
         } catch (TikaException | SAXException | IOException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
@@ -205,7 +204,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
     private void loadCommentAuthors(String relation) {
         PackageRelationshipCollection prc = null;
         try {
-            prc = mainDocument.getRelationshipsByType(relation);
+            prc = StrictOOXML.relationships(mainDocument, relation);
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
@@ -224,7 +223,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
                 continue;
             }
             try (InputStream stream = commentAuthorsPart.getInputStream()) {
-                XMLReaderUtils.parseSAX(stream,
+                StrictOOXML.parseSAX(stream,
                         new XSLFCommentAuthorHandler(commentAuthors), context);
 
             } catch (TikaException | SAXException | IOException e) {
@@ -256,7 +255,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         try (InputStream stream = slidePart.getInputStream()) {
             OOXMLWordAndPowerPointTextHandler wordAndPPTHandler =
                     new OOXMLWordAndPowerPointTextHandler(bodyHandler, linkedRelationships);
-            XMLReaderUtils.parseSAX(stream,
+            StrictOOXML.parseSAX(stream,
                     new EmbeddedContentHandler(wordAndPPTHandler), context);
             if (wordAndPPTHandler.isHiddenSlide()) {
                 metadata.set(Office.HAS_HIDDEN_SLIDES, true);
@@ -342,7 +341,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
 
             PackageRelationshipCollection prc = null;
             try {
-                prc = mainDocument.getRelationshipsByType(rel);
+                prc = StrictOOXML.relationships(mainDocument, rel);
             } catch (InvalidFormatException e) {
                 EmbeddedDocumentUtil.recordException(e, metadata, context);
             }
@@ -382,7 +381,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         }
         PackageRelationshipCollection prc;
         try {
-            prc = slidePart.getRelationshipsByType(PackageRelationshipTypes.IMAGE_PART);
+            prc = StrictOOXML.relationships(slidePart, PackageRelationshipTypes.IMAGE_PART);
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, metadata, context);
             return;
@@ -428,7 +427,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
                 XSLFRelation.DIAGRAM_DRAWING.getRelation()}) {
             PackageRelationshipCollection prc = null;
             try {
-                prc = slidePart.getRelationshipsByType(relation);
+                prc = StrictOOXML.relationships(slidePart, relation);
             } catch (InvalidFormatException e) {
                 EmbeddedDocumentUtil.recordException(e, metadata, context);
             }

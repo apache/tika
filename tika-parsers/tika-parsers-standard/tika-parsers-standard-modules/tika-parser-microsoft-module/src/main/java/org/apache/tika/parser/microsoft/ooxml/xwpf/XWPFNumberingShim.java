@@ -30,7 +30,7 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.microsoft.AbstractListManager.LevelTuple;
 import org.apache.tika.parser.microsoft.ooxml.OOXMLWordAndPowerPointTextHandler;
-import org.apache.tika.utils.XMLReaderUtils;
+import org.apache.tika.parser.microsoft.ooxml.StrictOOXML;
 
 /**
  * SAX-based parser for numbering.xml that replaces the XMLBeans-dependent
@@ -64,7 +64,7 @@ public class XWPFNumberingShim {
     public XWPFNumberingShim(PackagePart part, ParseContext parseContext)
             throws IOException, TikaException, SAXException {
         try (InputStream is = part.getInputStream()) {
-            XMLReaderUtils.parseSAX(is, new NumberingHandler(), parseContext);
+            StrictOOXML.parseSAX(is, new NumberingHandler(), parseContext);
         }
     }
 
