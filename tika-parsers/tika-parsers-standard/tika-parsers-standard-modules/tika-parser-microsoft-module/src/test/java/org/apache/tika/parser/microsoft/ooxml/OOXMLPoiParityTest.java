@@ -237,7 +237,10 @@ public class OOXMLPoiParityTest extends TikaTest {
         parts.put("xl/charts/chart1.xml", "<c:chartSpace xmlns:c=\"http://purl.oclc.org/ooxml/"
                 + "drawingml/chart\" xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">"
                 + "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>strict chart</a:t>"
-                + "</a:r></a:p></c:rich></c:tx></c:title></c:chart></c:chartSpace>");
+                + "</a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:ser><c:cat>"
+                + "<c:strRef><c:strCache><c:pt idx=\"0\"><c:v>chartvalue</c:v></c:pt>"
+                + "</c:strCache></c:strRef></c:cat></c:ser></c:barChart></c:plotArea></c:chart>"
+                + "</c:chartSpace>");
         parts.put("xl/drawings/drawing1.xml", "<xdr:wsDr xmlns:xdr=\"http://purl.oclc.org/"
                 + "ooxml/drawingml/spreadsheetDrawing\" xmlns:a=\"http://purl.oclc.org/ooxml/"
                 + "drawingml/main\"><xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:bodyPr/><a:p>"
@@ -247,6 +250,7 @@ public class OOXMLPoiParityTest extends TikaTest {
         String xml = parse(xlsx);
         assertContains("<td>strict cell", xml);
         assertContains("strict chart", xml);
+        assertContains("chartvalue", xml);
         assertContains("<p>strict shape</p>", xml);
         assertContains("<a href=\"http://tika.apache.org/strict\">", xml);
         // an ISO 8601 date cell (t="d") takes its cell's date format, if it has one
@@ -319,6 +323,80 @@ public class OOXMLPoiParityTest extends TikaTest {
                 "<cmLst xmlns=\"" + P188 + "\"/>");
         assertContains("slide text",
                 parse(zip(upperCaseMainType(pptx, "presentation.main+xml"))));
+    }
+
+    @Test
+    public void testStrictDocx() throws Exception {
+        String w = WML + " xmlns:r=\"" + REL + "\"";
+        String p = "<w:p><w:r><w:t>";
+        String endP = "</w:t></w:r></w:p>";
+        Map<String, String> parts = docxParts("<w:document " + w + "><w:body><w:p>"
+                + "<w:hyperlink r:id=\"rId9\"><w:r><w:t>link text</w:t></w:r></w:hyperlink>"
+                + "<w:r><w:t>body text</w:t></w:r>"
+                + "<w:r><w:footnoteReference w:id=\"2\"/></w:r>"
+                + "<w:r><w:endnoteReference w:id=\"3\"/></w:r>"
+                + "<w:r><w:commentReference w:id=\"0\"/></w:r></w:p></w:body></w:document>");
+        parts.put("word/_rels/document.xml.rels", rels(rel("rId1", REL + "/header",
+                "header1.xml") + rel("rId2", REL + "/footer", "footer1.xml")
+                + rel("rId3", REL + "/footnotes", "footnotes.xml")
+                + rel("rId4", REL + "/endnotes", "endnotes.xml")
+                + rel("rId5", REL + "/comments", "comments.xml")
+                + "<Relationship Id=\"rId9\" Type=\"" + REL + "/hyperlink\" "
+                + "Target=\"https://tika.apache.org/\" TargetMode=\"External\"/>"));
+        parts.put("word/header1.xml", "<w:hdr " + w + ">" + p + "header text" + endP + "</w:hdr>");
+        parts.put("word/footer1.xml", "<w:ftr " + w + ">" + p + "footer text" + endP + "</w:ftr>");
+        parts.put("word/footnotes.xml", "<w:footnotes " + w + "><w:footnote w:id=\"2\">" + p
+                + "footnote text" + endP + "</w:footnote></w:footnotes>");
+        parts.put("word/endnotes.xml", "<w:endnotes " + w + "><w:endnote w:id=\"3\">" + p
+                + "endnote text" + endP + "</w:endnote></w:endnotes>");
+        parts.put("word/comments.xml", "<w:comments " + w + "><w:comment w:id=\"0\" "
+                + "w:author=\"Alice\">" + p + "comment text" + endP + "</w:comment></w:comments>");
+
+        String transitional = parse(zip(parts));
+        String strict = parse(zip(strict(parts)));
+        for (String expected : new String[]{"body text", "header text", "footer text",
+                "footnote text", "endnote text", "comment text",
+                "<a href=\"https://tika.apache.org/\">link text</a>"}) {
+            assertContains(expected, transitional);
+            assertContains(expected, strict);
+        }
+    }
+
+    @Test
+    public void testStrictPptx() throws Exception {
+        Map<String, String> parts = pptxParts("<authorLst xmlns=\"" + P188 + "\"/>",
+                "<cmLst xmlns=\"" + P188 + "\"/>");
+        parts.put("ppt/slides/_rels/slide1.xml.rels", rels(rel("rId1", REL + "/notesSlide",
+                "../notesSlides/notesSlide1.xml")));
+        parts.put("ppt/notesSlides/notesSlide1.xml", "<p:notes xmlns:p=\"" + PML
+                + "\" xmlns:a=\"" + DML + "\"><p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/>"
+                + "<a:p><a:r><a:t>notes text</a:t></a:r></a:p></p:txBody></p:sp></p:spTree>"
+                + "</p:cSld></p:notes>");
+
+        String transitional = parse(zip(parts));
+        String strict = parse(zip(strict(parts)));
+        for (String expected : new String[]{"slide text", "notes text"}) {
+            assertContains(expected, transitional);
+            assertContains(expected, strict);
+        }
+    }
+
+    // the same package with the Strict namespaces and relationship types
+    private static Map<String, String> strict(Map<String, String> parts) {
+        String strictNs = "http://purl.oclc.org/ooxml/";
+        Map<String, String> strict = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : parts.entrySet()) {
+            String xml = e.getValue();
+            if (!"[Content_Types].xml".equals(e.getKey())) {
+                xml = xml.replace(REL, strictNs + "officeDocument/relationships")
+                        .replace(PML, strictNs + "presentationml/main")
+                        .replace(DML, strictNs + "drawingml/main")
+                        .replace("http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+                                strictNs + "wordprocessingml/main");
+            }
+            strict.put(e.getKey(), xml);
+        }
+        return strict;
     }
 
     private static Map<String, String> upperCaseMainType(Map<String, String> parts,

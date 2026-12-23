@@ -30,7 +30,7 @@ import org.xml.sax.helpers.DefaultHandler;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.microsoft.ooxml.OOXMLWordAndPowerPointTextHandler;
-import org.apache.tika.utils.XMLReaderUtils;
+import org.apache.tika.parser.microsoft.ooxml.StrictOOXML;
 
 /**
  * Scrapes from styles.xml each style's name, its basedOn parent and whether
@@ -66,8 +66,7 @@ public class XWPFStylesShim {
 
     private void onDocumentLoad(ParseContext parseContext, InputStream stream)
             throws TikaException, IOException, SAXException {
-        XMLReaderUtils
-                .parseSAX(stream, new StylesStripper(), parseContext);
+        StrictOOXML.parseSAX(stream, new StylesStripper(), parseContext);
     }
 
     /**

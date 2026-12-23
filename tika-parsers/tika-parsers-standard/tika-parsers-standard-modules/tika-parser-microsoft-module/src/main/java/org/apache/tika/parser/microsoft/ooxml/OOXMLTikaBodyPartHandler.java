@@ -38,7 +38,6 @@ import org.apache.tika.parser.microsoft.WordExtractor;
 import org.apache.tika.parser.microsoft.ooxml.xwpf.XWPFStylesShim;
 import org.apache.tika.sax.EmbeddedContentHandler;
 import org.apache.tika.sax.XHTMLContentHandler;
-import org.apache.tika.utils.XMLReaderUtils;
 
 public class OOXMLTikaBodyPartHandler
         implements XWPFBodyContentsHandler {
@@ -508,7 +507,7 @@ public class OOXMLTikaBodyPartHandler
         // propagates a misleading error.
         OOXMLTikaBodyPartHandler innerHandler = new OOXMLTikaBodyPartHandler(xhtml);
         try {
-            XMLReaderUtils.parseSAX(new ByteArrayInputStream(xml),
+            StrictOOXML.parseSAX(new ByteArrayInputStream(xml),
                     new EmbeddedContentHandler(
                             new OOXMLWordAndPowerPointTextHandler(
                                     innerHandler,

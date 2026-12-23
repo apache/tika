@@ -31,6 +31,7 @@ import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.microsoft.ooxml.StrictOOXML;
 import org.apache.tika.utils.StringUtils;
 import org.apache.tika.utils.XMLReaderUtils;
 
@@ -49,7 +50,7 @@ public class XWPFFeatureExtractor {
     public void process(PackagePart packagePart, Metadata metadata, ParseContext parseContext) {
         try (InputStream is = packagePart.getInputStream()) {
             FeatureHandler featureHandler = new FeatureHandler();
-            XMLReaderUtils.parseSAX(is, featureHandler, parseContext);
+            StrictOOXML.parseSAX(is, featureHandler, parseContext);
             if (featureHandler.hasComments) {
                 metadata.set(Office.HAS_COMMENTS, true);
             }
