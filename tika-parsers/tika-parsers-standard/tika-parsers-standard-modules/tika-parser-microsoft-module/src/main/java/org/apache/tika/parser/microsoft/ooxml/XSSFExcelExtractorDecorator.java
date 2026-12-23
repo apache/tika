@@ -87,6 +87,9 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             "application/vnd.ms-excel.customDataProperties+xml";
     private static final String RELATION_DRAWING =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
+    // the workbook counts dates from 1904, not 1900
+    private boolean date1904;
+
     private static final String RELATION_CHART =
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
     private static final String RELATION_HYPERLINK =
@@ -150,6 +153,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     protected void buildXHTML(XHTMLContentHandler xhtml)
             throws SAXException, IOException {
         OPCPackage container = opcPackage;
+        date1904 = false;
 
         XSSFSharedStringsShim stringsShim = null;
         XSSFReader.SheetIterator iter;
@@ -178,6 +182,14 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         } catch (Exception e) {
             XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
+        }
+        // before the sheets: the workbook says which date system their cells use
+        try (InputStream wbData = xssfReader.getWorkbookData()) {
+            XMLReaderUtils
+                    .parseSAX(wbData, new WorkbookMetadataHandler(),
+                            context);
+        } catch (InvalidFormatException | TikaException e) {
+            //swallow
         }
         while (true) {
             try {
@@ -263,14 +275,6 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             xhtml.endElement("div");
         }
 
-        //consider adding this back to POI
-        try (InputStream wbData = xssfReader.getWorkbookData()) {
-            XMLReaderUtils
-                    .parseSAX(wbData, new WorkbookMetadataHandler(),
-                            context);
-        } catch (InvalidFormatException | TikaException e) {
-            //swallow
-        }
         try {
             getPersons(container, metadata);
         } catch (InvalidFormatException | TikaException | IOException | SAXException e) {
@@ -353,7 +357,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
      * Detects pivot cache definitions with external data sources (OLAP, databases).
      */
     private void extractPivotCacheExternalData(PackagePart workbookPart, XHTMLContentHandler xhtml)
-            throws InvalidFormatException {
+            throws InvalidFormatException, XMLParserLimitException {
         PackageRelationshipCollection coll = StrictOOXML.relationships(workbookPart, PIVOT_CACHE_DEFINITION_RELATION);
         if (coll == null || coll.isEmpty()) {
             return;
@@ -371,6 +375,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                     }
                 }
             } catch (IOException | TikaException | SAXException | IllegalArgumentException e) {
+                XMLParserLimitException.throwIfLimitReached(e);
                 // swallow -- POI throws IllegalArgumentException when a
                 // relationship references a part missing from the package
                 // (e.g. truncated files)
@@ -899,7 +904,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
             XSSFSheetInterestingPartsCapturer handler = new XSSFSheetInterestingPartsCapturer(
                     new TikaSheetXMLHandler(stylesShim, commentsShim, stringsShim,
                             sheetContentsHandler, formatter, false,
-                            config.isConcatenatePhoneticRuns()));
+                            config.isConcatenatePhoneticRuns(), date1904));
             XMLReaderUtils.parseSAX(sheetInputStream, handler, context);
             sheetInputStream.close();
 
@@ -920,7 +925,8 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
     /**
      * Parse the comments XML for a sheet part via SAX, avoiding XMLBeans.
      */
-    private XSSFCommentsShim parseSheetComments(PackagePart sheetPart) {
+    private XSSFCommentsShim parseSheetComments(PackagePart sheetPart)
+            throws XMLParserLimitException {
         try {
             PackageRelationshipCollection rels =
                     StrictOOXML.relationships(sheetPart, RELATION_COMMENTS);
@@ -938,7 +944,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                 return new XSSFCommentsShim(is, context);
             }
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
-            //swallow — comments are not critical
+            XMLParserLimitException.throwIfLimitReached(e);
             return null;
         }
     }
@@ -969,6 +975,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                         PackagePart drawingPart = rel.getPackage().getPart(relName);
                         parts.add(drawingPart);
                         recordImagesOnSheet(drawingPart, sheetNumber);
+                        addChartParts(drawingPart, parts);
                     }
                 }
                 for (PackageRelationship rel : StrictOOXML.relationships(part, RELATION_VML_DRAWING)) {
@@ -990,6 +997,20 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
         parts.addAll(StrictOOXML.parts(opcPackage, PackageRelationshipTypes.CORE_DOCUMENT));
 
         return parts;
+    }
+
+    // a chart can own images, e.g. a picture fill
+    private static void addChartParts(PackagePart drawingPart, List<PackagePart> parts)
+            throws InvalidFormatException {
+        if (drawingPart == null) {
+            return;
+        }
+        for (PackageRelationship rel : StrictOOXML.relationships(drawingPart, RELATION_CHART)) {
+            if (rel.getTargetMode() == TargetMode.INTERNAL) {
+                parts.add(rel.getPackage()
+                        .getPart(PackagingURIHelper.createPartName(rel.getTargetURI())));
+            }
+        }
     }
 
     /**
@@ -1318,6 +1339,8 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
                 if (!StringUtils.isBlank(codeName)) {
                     metadata.set(Office.WORKBOOK_CODENAME, codeName);
                 }
+                String d = XMLReaderUtils.getAttrValue("date1904", atts);
+                date1904 = "1".equals(d) || "true".equals(d);
             }
             // file version? <fileVersion appName="xl" lastEdited="7" lowestEdited="7" rupBuild="28526"/>
         }

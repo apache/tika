@@ -30,6 +30,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
 
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
 import org.apache.tika.parser.ParseContext;
@@ -515,6 +516,7 @@ public class OOXMLTikaBodyPartHandler
                     parseContext);
         } catch (TikaException | IOException | SAXException e) {
             innerHandler.closeAnyPending();
+            XMLParserLimitException.throwIfLimitReached(e);
             xhtml.characters("[" + cssClass + " parse error]");
         }
         xhtml.endElement("div");

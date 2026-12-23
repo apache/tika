@@ -222,7 +222,8 @@ public class OOXMLPoiParityTest extends TikaTest {
                 + rel("rId4", rel + "/package", "../embeddings/note.txt")
                 + "</Relationships>");
         parts.put("[Content_Types].xml", parts.get("[Content_Types].xml").replace("</Types>",
-                override("/xl/embeddings/note.txt", "text/plain") + "</Types>"));
+                override("/xl/embeddings/note.txt", "text/plain")
+                        + override("/xl/embeddings/chart.txt", "text/plain") + "</Types>"));
         parts.put("xl/embeddings/note.txt", "strict embedded");
         parts.put("xl/_rels/workbook.xml.rels",
                 rels(rel("rId1", rel + "/worksheet", "worksheets/sheet1.xml")
@@ -234,6 +235,10 @@ public class OOXMLPoiParityTest extends TikaTest {
                 + "<xf numFmtId=\"164\" applyNumberFormat=\"1\"/></cellXfs></styleSheet>");
         parts.put("xl/drawings/_rels/drawing1.xml.rels",
                 rels(rel("rId1", rel + "/chart", "../charts/chart1.xml")));
+        // a part that only the chart refers to
+        parts.put("xl/charts/_rels/chart1.xml.rels",
+                rels(rel("rId1", rel + "/package", "../embeddings/chart.txt")));
+        parts.put("xl/embeddings/chart.txt", "chart embedded");
         parts.put("xl/charts/chart1.xml", "<c:chartSpace xmlns:c=\"http://purl.oclc.org/ooxml/"
                 + "drawingml/chart\" xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">"
                 + "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>strict chart</a:t>"
@@ -262,9 +267,11 @@ public class OOXMLPoiParityTest extends TikaTest {
         assertContains("strict comment", xml);
         try (TikaInputStream tis = TikaInputStream.get(xlsx)) {
             List<Metadata> metadataList = getRecursiveMetadata(tis, false);
-            assertEquals(2, metadataList.size());
+            assertEquals(3, metadataList.size());
             assertContains("strict embedded",
                     metadataList.get(1).get(TikaCoreProperties.TIKA_CONTENT));
+            assertContains("chart embedded",
+                    metadataList.get(2).get(TikaCoreProperties.TIKA_CONTENT));
         }
     }
 
@@ -363,6 +370,68 @@ public class OOXMLPoiParityTest extends TikaTest {
     }
 
     @Test
+    public void testXlsxDateCells() throws Exception {
+        String sheet = "<worksheet " + sml(false) + "><sheetData><row r=\"1\">"
+                // ISO 8601 cells: a UTC offset is dropped, and a value may be a time alone
+                + "<c r=\"A1\" s=\"3\" t=\"d\"><v>2008-01-04T13:30:00+01:00</v></c>"
+                + "<c r=\"B1\" s=\"2\" t=\"d\"><v>13:30:00</v></c>"
+                + "<c r=\"C1\" s=\"1\" t=\"d\"><v>2008-01-04Z</v></c>"
+                + "<c r=\"D1\" s=\"1\"><v>1</v></c>"
+                // a formula's cached result
+                + "<c r=\"E1\" s=\"1\" t=\"d\"><f>TODAY()</f><v>2025-12-11</v></c>"
+                + "</row></sheetData></worksheet>";
+        Map<String, String> parts = xlsxParts("<sst " + sml(false) + "/>", sheet,
+                "<comments " + sml(false) + "/>", false, false);
+        parts.put("xl/_rels/workbook.xml.rels",
+                rels(rel("rId1", REL + "/worksheet", "worksheets/sheet1.xml")
+                        + rel("rId2", REL + "/sharedStrings", "sharedStrings.xml")
+                        + rel("rId3", REL + "/styles", "styles.xml")));
+        parts.put("xl/styles.xml", "<styleSheet " + sml(false) + "><numFmts count=\"3\">"
+                + "<numFmt numFmtId=\"164\" formatCode=\"yyyy/mm/dd\"/>"
+                + "<numFmt numFmtId=\"165\" formatCode=\"hh:mm\"/>"
+                + "<numFmt numFmtId=\"166\" formatCode=\"yyyy/mm/dd hh:mm\"/></numFmts>"
+                + "<fonts count=\"1\"><font/></fonts><cellXfs count=\"4\"><xf numFmtId=\"0\"/>"
+                + "<xf numFmtId=\"164\" applyNumberFormat=\"1\"/>"
+                + "<xf numFmtId=\"165\" applyNumberFormat=\"1\"/>"
+                + "<xf numFmtId=\"166\" applyNumberFormat=\"1\"/></cellXfs></styleSheet>");
+        String xml = parse(zip(parts));
+        assertContains("<td>2008/01/04 13:30</td>", xml);
+        assertContains("<td>13:30</td>", xml);
+        assertContains("<td>2008/01/04</td>", xml);
+        assertContains("<td>1900/01/01</td>", xml);
+        assertContains("<td>2025/12/11</td>", xml);
+
+        // the 1904 date system moves a serial number, not an ISO 8601 date
+        parts.put("xl/workbook.xml", parts.get("xl/workbook.xml").replace("<sheets>",
+                "<workbookPr date1904=\"1\"/><sheets>"));
+        xml = parse(zip(parts));
+        assertContains("<td>2008/01/04 13:30</td>", xml);
+        assertContains("<td>2008/01/04</td>", xml);
+        assertContains("<td>1904/01/02</td>", xml);
+    }
+
+    @Test
+    public void testDocxChartOwnedPart() throws Exception {
+        Map<String, String> parts = docxParts("<w:document " + WML + "><w:body><w:p><w:r>"
+                + "<w:t>body text</w:t></w:r></w:p></w:body></w:document>");
+        parts.put("[Content_Types].xml", parts.get("[Content_Types].xml").replace("</Types>",
+                override("/word/embeddings/chart.txt", "text/plain") + "</Types>"));
+        parts.put("word/_rels/document.xml.rels",
+                rels(rel("rId1", REL + "/chart", "charts/chart1.xml")));
+        parts.put("word/charts/chart1.xml", "<c:chartSpace xmlns:c=\"http://schemas."
+                + "openxmlformats.org/drawingml/2006/chart\"/>");
+        parts.put("word/charts/_rels/chart1.xml.rels",
+                rels(rel("rId1", REL + "/package", "../embeddings/chart.txt")));
+        parts.put("word/embeddings/chart.txt", "chart embedded");
+        try (TikaInputStream tis = TikaInputStream.get(zip(parts))) {
+            List<Metadata> metadataList = getRecursiveMetadata(tis, false);
+            assertEquals(2, metadataList.size());
+            assertContains("chart embedded",
+                    metadataList.get(1).get(TikaCoreProperties.TIKA_CONTENT));
+        }
+    }
+
+    @Test
     public void testStrictPptx() throws Exception {
         Map<String, String> parts = pptxParts("<authorLst xmlns=\"" + P188 + "\"/>",
                 "<cmLst xmlns=\"" + P188 + "\"/>");
@@ -409,7 +478,7 @@ public class OOXMLPoiParityTest extends TikaTest {
         return parts;
     }
 
-    private static Map<String, String> docxParts(String document) {
+    static Map<String, String> docxParts(String document) {
         Map<String, String> parts = new LinkedHashMap<>();
         parts.put("[Content_Types].xml", types() + override("/word/document.xml",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml."
@@ -510,16 +579,16 @@ public class OOXMLPoiParityTest extends TikaTest {
         return "<Override PartName=\"" + part + "\" ContentType=\"" + contentType + "\"/>";
     }
 
-    private static String rel(String id, String type, String target) {
+    static String rel(String id, String type, String target) {
         return "<Relationship Id=\"" + id + "\" Type=\"" + type + "\" Target=\"" + target
                 + "\"/>";
     }
 
-    private static String rels(String relationships) {
+    static String rels(String relationships) {
         return "<Relationships xmlns=\"" + PKG_REL + "\">" + relationships + "</Relationships>";
     }
 
-    private static byte[] zip(Map<String, String> parts) throws Exception {
+    static byte[] zip(Map<String, String> parts) throws Exception {
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         try (ZipOutputStream zos = new ZipOutputStream(bos)) {
             for (Map.Entry<String, String> e : parts.entrySet()) {

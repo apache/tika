@@ -37,6 +37,7 @@ import org.xml.sax.Attributes;
 import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.metadata.DublinCore;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
@@ -47,7 +48,6 @@ import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.microsoft.SummaryExtractor;
-import org.apache.tika.utils.XMLReaderUtils;
 
 /**
  * SAX-based metadata extractor for OOXML documents that reads document properties
@@ -126,7 +126,7 @@ class SAXBasedMetadataExtractor extends MetadataExtractor {
         }
     }
 
-    private void extractExtendedProperties(Metadata metadata) {
+    private void extractExtendedProperties(Metadata metadata) throws TikaException {
         try {
             PackagePart extPart = getRelatedPart(EXTENDED_PROPERTIES_REL);
             if (extPart == null) {
@@ -134,15 +134,15 @@ class SAXBasedMetadataExtractor extends MetadataExtractor {
             }
             ExtendedPropertiesHandler handler = new ExtendedPropertiesHandler();
             try (InputStream is = extPart.getInputStream()) {
-                XMLReaderUtils.parseSAX(is, handler, parseContext);
+                StrictOOXML.parseSAX(is, handler, parseContext);
             }
             handler.applyTo(metadata);
         } catch (Exception e) {
-            //swallow
+            failOnLimit(e);
         }
     }
 
-    private void extractCustomProperties(Metadata metadata) {
+    private void extractCustomProperties(Metadata metadata) throws TikaException {
         try {
             PackagePart custPart = getRelatedPart(CUSTOM_PROPERTIES_REL);
             if (custPart == null) {
@@ -150,11 +150,20 @@ class SAXBasedMetadataExtractor extends MetadataExtractor {
             }
             CustomPropertiesHandler handler = new CustomPropertiesHandler();
             try (InputStream is = custPart.getInputStream()) {
-                XMLReaderUtils.parseSAX(is, handler, parseContext);
+                StrictOOXML.parseSAX(is, handler, parseContext);
             }
             handler.applyTo(metadata);
         } catch (Exception e) {
-            //swallow
+            failOnLimit(e);
+        }
+    }
+
+    // anything else is swallowed: the properties are optional
+    private static void failOnLimit(Exception e) throws TikaException {
+        try {
+            XMLParserLimitException.throwIfLimitReached(e);
+        } catch (XMLParserLimitException limit) {
+            throw new TikaException("XML parser limit reached in the document properties", limit);
         }
     }
 

@@ -28,6 +28,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
 import org.apache.tika.exception.TikaException;
+import org.apache.tika.exception.XMLParserLimitException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
 import org.apache.tika.parser.ParseContext;
@@ -43,11 +44,13 @@ import org.apache.tika.utils.XMLReaderUtils;
  */
 public class XWPFFeatureExtractor {
 
-    public void process(XWPFDocument xwpfDocument, Metadata metadata, ParseContext parseContext) {
+    public void process(XWPFDocument xwpfDocument, Metadata metadata, ParseContext parseContext)
+            throws XMLParserLimitException {
         process(xwpfDocument.getPackagePart(), metadata, parseContext);
     }
 
-    public void process(PackagePart packagePart, Metadata metadata, ParseContext parseContext) {
+    public void process(PackagePart packagePart, Metadata metadata, ParseContext parseContext)
+            throws XMLParserLimitException {
         try (InputStream is = packagePart.getInputStream()) {
             FeatureHandler featureHandler = new FeatureHandler();
             StrictOOXML.parseSAX(is, featureHandler, parseContext);
@@ -66,7 +69,7 @@ public class XWPFFeatureExtractor {
                 }
             }
         } catch (IOException | TikaException | SAXException e) {
-            //swallow
+            XMLParserLimitException.throwIfLimitReached(e);
         }
     }
 

@@ -79,7 +79,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                     XWPFRelation.FOOTNOTE.getRelation(),
                     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/endnotes",
                     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
-                    AbstractOOXMLExtractor.RELATION_DIAGRAM_DATA};
+                    AbstractOOXMLExtractor.RELATION_DIAGRAM_DATA,
+                    XWPFRelation.CHART.getRelation()};
 
     // Relationship types for Word settings
     private static final String SETTINGS_RELATION =
@@ -152,7 +153,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
      * Detects security-relevant features like mail merge, attached templates,
      * subdocuments, and framesets.
      */
-    private void detectSecurityFeatures(PackagePart documentPart, XHTMLContentHandler xhtml) {
+    private void detectSecurityFeatures(PackagePart documentPart, XHTMLContentHandler xhtml)
+            throws XMLParserLimitException {
         // Extract document features (hidden text, track changes, comments, comment persons)
         new XWPFFeatureExtractor().process(documentPart, metadata, context);
 
@@ -205,7 +207,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 }
             }
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
-            // swallow
+            XMLParserLimitException.throwIfLimitReached(e);
         }
 
         // Check webSettings.xml for framesets
@@ -225,7 +227,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 }
             }
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
-            // swallow
+            XMLParserLimitException.throwIfLimitReached(e);
         }
     }
 
@@ -256,6 +258,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         } catch (SecurityException e) {
             throw e;
         } catch (Exception e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
 
@@ -428,7 +431,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
         return embeddedPartMetadataMap;
     }
 
-    private OOXMLInlineBodyPartMap collectInlineParts(PackagePart documentPart) {
+    private OOXMLInlineBodyPartMap collectInlineParts(PackagePart documentPart)
+            throws XMLParserLimitException {
         Map<String, String> allRelationships = new java.util.HashMap<>();
         Map<String, byte[]> footnoteMap = collectPartContent(documentPart,
                 XWPFRelation.FOOTNOTE.getRelation(), Set.of("footnote"),
@@ -451,7 +455,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
      * @return the ids of the comments that reply to another comment. commentsExtended.xml
      * names a comment by the paraId of its last paragraph.
      */
-    private Set<String> collectReplyCommentIds(PackagePart documentPart, String commentsRel) {
+    private Set<String> collectReplyCommentIds(PackagePart documentPart, String commentsRel)
+            throws XMLParserLimitException {
         Set<String> replyParaIds = new HashSet<>();
         parseRelatedParts(documentPart, COMMENTS_EXTENDED_RELATION, new DefaultHandler() {
             @Override
@@ -511,7 +516,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     }
 
     private void parseRelatedParts(PackagePart documentPart, String relationshipType,
-                                   DefaultHandler handler) {
+                                   DefaultHandler handler) throws XMLParserLimitException {
         try {
             for (PackageRelationship rel :
                     StrictOOXML.relationships(documentPart, relationshipType)) {
@@ -524,20 +529,22 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 }
             }
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
     }
 
     private Map<String, byte[]> collectPartContent(PackagePart documentPart,
             String relationshipType, Set<String> wrapperElements,
-            Map<String, String> allRelationships) {
+            Map<String, String> allRelationships) throws XMLParserLimitException {
         return collectPartContent(documentPart, relationshipType, wrapperElements,
                 allRelationships, Set.of("0", "-1"));
     }
 
     private Map<String, byte[]> collectPartContent(PackagePart documentPart,
             String relationshipType, Set<String> wrapperElements,
-            Map<String, String> allRelationships, Set<String> skipIds) {
+            Map<String, String> allRelationships, Set<String> skipIds)
+            throws XMLParserLimitException {
         try {
             PackageRelationshipCollection prc =
                     StrictOOXML.relationships(documentPart, relationshipType);
@@ -561,6 +568,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
             }
             return collector.getContentMap();
         } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
             return Collections.emptyMap();
         }
@@ -587,7 +595,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
 
     }
 
-    private XWPFNumberingShim loadNumbering(PackagePart packagePart) {
+    private XWPFNumberingShim loadNumbering(PackagePart packagePart)
+            throws XMLParserLimitException {
         try {
             PackageRelationshipCollection numberingParts =
                     StrictOOXML.relationships(packagePart, XWPFRelation.NUMBERING.getRelation());
@@ -603,7 +612,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 return new XWPFNumberingShim(numberingPart, context);
             }
         } catch (IOException | InvalidFormatException | TikaException | SAXException e) {
-            //swallow
+            XMLParserLimitException.throwIfLimitReached(e);
         }
         return null;
     }
