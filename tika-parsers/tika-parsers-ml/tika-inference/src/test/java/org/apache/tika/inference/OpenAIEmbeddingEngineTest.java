@@ -119,10 +119,21 @@ public class OpenAIEmbeddingEngineTest {
     }
 
     @Test
-    public void testInitializeValidates() {
+    public void testInitializeValidates() throws Exception {
         OpenAIEmbeddingEngine bad = new OpenAIEmbeddingEngine();
         bad.setMaxBatchSize(0);
         assertThrows(org.apache.tika.exception.TikaConfigException.class, bad::initialize);
+        for (int n : new int[]{0, -1, OpenAIEmbeddingEngine.MAX_CONCURRENT_REQUESTS + 1,
+                Integer.MAX_VALUE}) {
+            OpenAIEmbeddingEngine engine = new OpenAIEmbeddingEngine();
+            engine.setMaxConcurrentRequests(n);
+            assertThrows(org.apache.tika.exception.TikaConfigException.class, engine::initialize,
+                    "maxConcurrentRequests " + n);
+        }
+        OpenAIEmbeddingEngine most = new OpenAIEmbeddingEngine();
+        most.setMaxConcurrentRequests(OpenAIEmbeddingEngine.MAX_CONCURRENT_REQUESTS);
+        most.initialize();
+        most.close();
     }
 
     /** Vendor keys ride every body verbatim, beside the engine's own model and input. */

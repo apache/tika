@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -93,6 +94,66 @@ public class FfmpegSegmenterTest {
         }
         assertTrue(Files.size(segmenter.cut(clip, new MediaSegmenter.Cell(0, 0, 2_000),
                 Modality.VISUAL, dir, new MediaFormats(), 1, new ParseContext())) > 0);
+    }
+
+    /** The arguments that bound a cut: its span, its threads, the formats, and no empty output. */
+    @Test
+    public void testCommand() {
+        MediaFormats formats = new MediaFormats();
+        formats.setAllowedFormats(List.of("mov", "wav"));
+        MediaSegmenter.Cell cell = new MediaSegmenter.Cell(3, 60_000, 85_500);
+        Path media = tmp.resolve("in.mp4");
+        for (boolean audio : new boolean[]{true, false}) {
+            Path out = tmp.resolve(audio ? "3.ogg" : "3.mp4");
+            List<String> cmd = FfmpegSegmenter.command(media, cell, audio, out, formats, 2);
+            String at = String.join(" ", cmd);
+            assertEquals("ffmpeg", cmd.get(0));
+            assertEquals(out.toAbsolutePath().toString(), cmd.get(cmd.size() - 1), at);
+            int input = cmd.indexOf("-i");
+            assertEquals(media.toAbsolutePath().toString(), cmd.get(input + 1), at);
+            // input options: after -i they would apply to the output, or not at all
+            for (String[] option : new String[][]{{"-ss", "60.000"}, {"-t", "25.500"},
+                    {"-format_whitelist", "mov,wav"}, {"-abort_on", "empty_output"},
+                    {"-threads", "2"}, {"-filter_threads", "2"}}) {
+                int i = cmd.indexOf(option[0]);
+                assertTrue(i >= 0 && i < input, option[0] + " before the input: " + at);
+                assertEquals(option[1], cmd.get(i + 1), at);
+            }
+            assertTrue(cmd.contains("-nostdin"), at);
+            assertEquals(audio, cmd.contains("-vn"), at);
+            assertEquals(!audio, cmd.contains("-an"), at);
+            // the encoder's own count, after the input
+            assertEquals(audio ? -1 : 1, Integer.signum(cmd.lastIndexOf("-threads") - input), at);
+        }
+        List<String> none = FfmpegSegmenter.command(media, cell, true, tmp.resolve("o"), formats, 0);
+        assertEquals("1", none.get(none.indexOf("-threads") + 1),
+                "never zero threads: ffmpeg reads that as all cores");
+    }
+
+    /** An interrupt is not reported as the parse running out of time. */
+    @Test
+    public void testInterruptIsNotATimeout() throws Exception {
+        FfmpegSegmenter segmenter = new FfmpegSegmenter();
+        assumeTrue(segmenter.available(), "ffmpeg not on the PATH");
+        Path clip = tmp.resolve("clip.wav");
+        assertEquals(0, ProcessUtils.execute(new ProcessBuilder("ffmpeg", "-loglevel", "error",
+                "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                clip.toString()), 60_000, 10_000, 10_000).getExitValue());
+        Path dir = Files.createDirectory(tmp.resolve("cuts"));
+        try {
+            Thread.currentThread().interrupt();
+            assertThrows(InterruptedIOException.class, () -> segmenter.cut(clip,
+                    new MediaSegmenter.Cell(0, 0, 2_000), Modality.AUDIO, dir, new MediaFormats(),
+                    1, new ParseContext()));
+            assertTrue(Thread.currentThread().isInterrupted(), "the flag is the caller's to see");
+            assertThrows(InterruptedIOException.class,
+                    () -> segmenter.probe(clip, new MediaFormats(), new ParseContext()));
+        } finally {
+            Thread.interrupted();
+        }
+        try (java.util.stream.Stream<Path> left = Files.list(dir)) {
+            assertEquals(0, left.count(), "no partial cut is left behind");
+        }
     }
 
     @Test

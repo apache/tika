@@ -21,11 +21,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +72,8 @@ public class EmbedTaskMediaContractTest {
         int timeoutOnCut = -1;
         int ioOnCut = -1;
         int engineTimeoutOnCut = -1;
+        int rejectCut = -1;
+        int errorOnCut = -1;
         int endsBeforeCut = Integer.MAX_VALUE;
         final Set<Integer> asked = ConcurrentHashMap.newKeySet();
         Runnable afterCut = () -> { };
@@ -115,6 +119,12 @@ public class EmbedTaskMediaContractTest {
             }
             if (cell.index() == engineTimeoutOnCut) {
                 throw new TikaTimeoutException("no budget for " + cell.index(), 1000, 0);
+            }
+            if (cell.index() == rejectCut) {
+                throw new TikaException("ffmpeg failed on segment " + cell.index());
+            }
+            if (cell.index() == errorOnCut) {
+                throw new StackOverflowError("on " + cell.index());
             }
             if (cell.index() == ioOnCut) {
                 throw new IOException("disk gone on " + cell.index());
@@ -493,6 +503,81 @@ public class EmbedTaskMediaContractTest {
         assertEquals(Set.of(0, 1), fake.asked, "no window after the end is cut");
         String warning = first.getDestination().get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
         assertTrue(warning.contains("from 20000 ms on, of the 185000 ms"), warning);
+        assertReleased();
+    }
+
+    /** One cell ffmpeg cannot cut costs that cell: its siblings are sent, then it is reported. */
+    @Test
+    public void testRejectedCutKeepsItsSiblings() throws Exception {
+        for (int segmentThreads : new int[]{1, 3}) {
+            fake.rejectCut = 1;
+            // windows of two: cell 0 goes alone, then cell 2
+            server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
+            server.enqueue(new TikaTestHttpServer.MockResponse(200, response(1)));
+            InferenceUnit unit = unit("a" + segmentThreads + ".mp4");
+            int before = server.getRequestCount();
+            TikaException e = assertThrows(TikaException.class,
+                    () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(segmentThreads)));
+            assertEquals("ffmpeg failed on segment 1", e.getMessage());
+            List<Chunk> chunks = chunks(unit);
+            assertEquals(2, chunks.size(), "cells 0 and 2");
+            assertEquals(0L, chunks.get(0).getLocators().getTemporal().get(0).getStartMs());
+            assertEquals(40_000L, chunks.get(1).getLocators().getTemporal().get(0).getStartMs());
+            assertEquals(2, server.getRequestCount() - before);
+            assertReleased();
+        }
+    }
+
+    /** An Error in a cutting worker is the caller's Error, with the workers done and the dir gone. */
+    @Test
+    public void testErrorInAWorkerPropagates() throws Exception {
+        fake.errorOnCut = 1;
+        InferenceUnit unit = unit("a.mp4");
+        StackOverflowError e = assertThrows(StackOverflowError.class,
+                () -> new EmbedTask().run(binding(), List.of(unit), engine, cuts(3)));
+        assertEquals("on 1", e.getMessage());
+        assertEquals(0, server.getRequestCount());
+        assertReleased();
+    }
+
+    /** A batch size and a concurrency whose product is past an int still cut and send. */
+    @Test
+    public void testWindowDoesNotOverflow() throws Exception {
+        EmbeddingEngine huge = new EmbeddingEngine() {
+            @Override
+            public List<float[]> embedImages(List<byte[]> images, List<String> mimeTypes,
+                                             ParseContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<float[]> embedTexts(List<String> texts, ParseContext context) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public List<float[]> embedMedia(List<MediaInput> media, ParseContext context) {
+                List<float[]> vectors = new ArrayList<>();
+                for (MediaInput input : media) {
+                    vectors.add(new float[]{input.bytes()[0]});
+                }
+                return vectors;
+            }
+
+            @Override
+            public int getMaxBatchSize() {
+                return Integer.MAX_VALUE;
+            }
+
+            @Override
+            public int getMaxConcurrentRequests() {
+                return 2;
+            }
+        };
+        InferenceUnit unit = unit("a.mp4");
+        assertTimeoutPreemptively(Duration.ofSeconds(30),
+                () -> new EmbedTask().run(binding(), List.of(unit), huge, cuts(1)));
+        assertEquals(3, chunks(unit).size());
         assertReleased();
     }
 
