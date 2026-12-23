@@ -524,6 +524,16 @@ budget runs out mid-file, cutting or sending, the task writes the segments it ha
 and stops, and reports the timeout once as the binding's warning on the root document; every
 later MEDIA binding's first probe fails fast the same way.
 
+The cuts are not counted against `temp-limits`
+(xref:advanced/setting-limits.adoc#temp-file-limits[Temp file limits]). ffmpeg writes
+them, and `maxTempBytes` counts only the temp files Tika itself writes; the audio or video
+file itself is counted where Tika holds it in a temp file. What bounds the cuts is the
+operator's configuration, not a request: one document has at most `maxBatchSize` x
+`maxConcurrentRequests` of them on disk at a time (32 at the defaults), never more than
+`media.maxSegments` (480 unless set, and a request can only lower it), and a server at
+most `numClients` times that. Lower any of these to hold fewer. A cut larger than the
+binding's `maxBytes` is deleted as soon as it is written and its segment is not sent.
+
 [[jina-omni]]
 === Jina omni
 
