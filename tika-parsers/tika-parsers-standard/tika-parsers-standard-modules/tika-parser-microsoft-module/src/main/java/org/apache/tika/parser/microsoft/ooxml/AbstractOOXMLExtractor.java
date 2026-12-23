@@ -23,6 +23,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -298,7 +299,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
         }
         if (rel.getTargetMode() != TargetMode.INTERNAL) {
             // External target - emit as external reference for security analysis
-            String type = rel.getRelationshipType();
+            String type = StrictOOXML.transitionalType(rel.getRelationshipType());
             if (OLE_OBJECT_REL_TYPE.equals(type)) {
                 emitExternalRef(xhtml, "externalOleObject", targetURI.toString());
                 parentMetadata.set(Office.HAS_EXTERNAL_OLE_OBJECTS, true);
@@ -317,7 +318,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
             return;
         }
         EmbeddedPartMetadata embeddedPartMetadata = embeddedPartMetadataMap.get(rel.getId());
-        String type = rel.getRelationshipType();
+        String type = StrictOOXML.transitionalType(rel.getRelationshipType());
         if (OLE_OBJECT_REL_TYPE.equals(type) &&
                 TYPE_OLE_OBJECT.equals(target.getContentType())) {
             handleEmbeddedOLE(target, xhtml, sourceDesc + rel.getId(), parentMetadata,
@@ -658,6 +659,24 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
      * @param contentHandler
      */
     /**
+     * @return the parts of a content type, whatever its case;
+     * {@link OPCPackage#getPartsByContentType} compares case
+     */
+    static List<PackagePart> getPartsByContentType(OPCPackage pkg, String contentType) {
+        List<PackagePart> parts = new ArrayList<>();
+        try {
+            for (PackagePart part : pkg.getParts()) {
+                if (contentType.equalsIgnoreCase(part.getContentType())) {
+                    parts.add(part);
+                }
+            }
+        } catch (InvalidFormatException e) {
+            return pkg.getPartsByContentType(contentType);
+        }
+        return parts;
+    }
+
+    /**
      * Safely resolves a related part, returning null if the part cannot be found
      * instead of throwing {@link IllegalArgumentException}.
      */
@@ -685,7 +704,7 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
         PackageRelationshipCollection relatedPartPRC = null;
 
         try {
-            relatedPartPRC = parentPart.getRelationshipsByType(contentType);
+            relatedPartPRC = StrictOOXML.relationships(parentPart, contentType);
         } catch (InvalidFormatException e) {
             EmbeddedDocumentUtil.recordException(e, parentMetadata, context);
         }

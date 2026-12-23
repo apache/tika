@@ -141,9 +141,6 @@ class XSSFSharedStringsShim {
      */
     static class RichTextHandler extends DefaultHandler {
 
-        static final String NS =
-                "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-
         private final String entryName;
         private final boolean includePhoneticRuns;
         private final boolean cellFontsMayBeScript;
@@ -294,17 +291,19 @@ class XSSFSharedStringsShim {
             int pos = 0;
             for (Span span : spans) {
                 // nested <r>/<rPh> give overlapping spans; the runs must partition the text
-                if (span.end <= pos) {
+                // a span that closed inside a <t> predates that <t>'s decoding, which shortens
+                int end = Math.min(span.end, characters.length());
+                int start = Math.max(span.start, pos);
+                if (end <= pos || start >= end) {
                     continue;
                 }
-                int start = Math.max(span.start, pos);
                 if (start > pos) {
                     // a <t> directly in the entry is in the cell's font
                     result.add(new Run(characters.substring(pos, start), null, false));
                 }
-                result.add(new Run(characters.substring(start, span.end), span.tag,
+                result.add(new Run(characters.substring(start, end), span.tag,
                         span.hasRPr));
-                pos = span.end;
+                pos = end;
             }
             if (pos < characters.length()) {
                 result.add(new Run(characters.substring(pos), null, false));

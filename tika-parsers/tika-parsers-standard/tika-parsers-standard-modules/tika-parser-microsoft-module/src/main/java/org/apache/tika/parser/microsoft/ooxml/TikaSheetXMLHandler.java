@@ -16,6 +16,8 @@
  */
 package org.apache.tika.parser.microsoft.ooxml;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -23,6 +25,7 @@ import java.util.Queue;
 
 import org.apache.poi.ss.usermodel.BuiltinFormats;
 import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.util.CellAddress;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,6 +73,8 @@ class TikaSheetXMLHandler extends DefaultHandler {
     private boolean hfIsOpen;
 
     private XssfDataType nextDataType;
+    // t="d": the value is an ISO 8601 date, as Strict workbooks write dates
+    private boolean cellIsIsoDate;
     private short formatIndex;
     private String formatString;
     // SUP or SUB if the cell style's font is superscript or subscript
@@ -190,6 +195,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
             cellRef = attributes.getValue("r");
             String cellType = attributes.getValue("t");
             String cellStyleStr = attributes.getValue("s");
+            this.cellIsIsoDate = "d".equals(cellType);
             int styleIndex = getStyleIndex(cellStyleStr);
             this.cellScriptTag = styleIndex >= 0 ? stylesShim.getScriptTag(styleIndex) : null;
 
@@ -349,7 +355,9 @@ class TikaSheetXMLHandler extends DefaultHandler {
                     break;
                 case NUMBER:
                     String n = value.toString();
-                    if (this.formatString != null && !n.isEmpty()) {
+                    if (cellIsIsoDate) {
+                        thisStr = formatIsoDate(n);
+                    } else if (this.formatString != null && !n.isEmpty()) {
                         try {
                             thisStr = formatter.formatRawCellContents(
                                     Double.parseDouble(n.trim()),
@@ -378,6 +386,29 @@ class TikaSheetXMLHandler extends DefaultHandler {
             output.scriptedCell(cellRef, scripted, comment);
         } else {
             output.cell(cellRef, thisStr, comment);
+        }
+    }
+
+    /**
+     * @return the date in the cell's date format; {@code iso} itself if the cell has no
+     * date format or {@code iso} is not a date or date-time
+     */
+    private String formatIsoDate(String iso) {
+        if (formatString == null || !DateUtil.isADateFormat(formatIndex, formatString)) {
+            return iso;
+        }
+        String s = iso.trim();
+        if (s.endsWith("Z")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        try {
+            LocalDateTime dateTime = s.indexOf('T') < 0 ? LocalDate.parse(s).atStartOfDay()
+                    : LocalDateTime.parse(s);
+            double excelDate = DateUtil.getExcelDate(dateTime);
+            return excelDate < 0 ? iso
+                    : formatter.formatRawCellContents(excelDate, formatIndex, formatString);
+        } catch (RuntimeException e) {
+            return iso;
         }
     }
 

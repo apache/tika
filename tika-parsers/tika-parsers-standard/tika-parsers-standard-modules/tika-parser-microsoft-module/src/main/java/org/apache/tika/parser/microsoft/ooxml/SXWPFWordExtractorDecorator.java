@@ -74,8 +74,6 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private static final String COMMENTS_EXTENDED_RELATION =
             "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
 
-
-
     //include all parts that might have embedded objects
     private final static String[] MAIN_PART_RELATIONS =
             new String[]{XWPFRelation.HEADER.getRelation(), XWPFRelation.FOOTER.getRelation(),
@@ -660,7 +658,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private List<PackagePart> getStoryDocumentParts() {
 
         for (String contentType : MAIN_STORY_PART_RELATIONS) {
-            List<PackagePart> pps = opcPackage.getPartsByContentType(contentType);
+            List<PackagePart> pps = getPartsByContentType(opcPackage, contentType);
             if (pps.size() > 0) {
                 return pps;
             }

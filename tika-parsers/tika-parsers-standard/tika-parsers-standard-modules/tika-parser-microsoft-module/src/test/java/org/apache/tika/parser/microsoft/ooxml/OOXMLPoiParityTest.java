@@ -18,9 +18,11 @@ package org.apache.tika.parser.microsoft.ooxml;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +37,9 @@ import org.apache.tika.TikaTest;
 import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Office;
+import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.microsoft.OfficeParserConfig;
 
 public class OOXMLPoiParityTest extends TikaTest {
 
@@ -47,7 +52,10 @@ public class OOXMLPoiParityTest extends TikaTest {
     private static final String DML = "http://schemas.openxmlformats.org/drawingml/2006/main";
     private static final String P188 =
             "http://schemas.microsoft.com/office/powerpoint/2018/8/main";
-    private static final String MS_REL = "http://schemas.microsoft.com/office/2018/10/relationships";
+    private static final String MS_REL =
+            "http://schemas.microsoft.com/office/2018/10/relationships";
+    private static final String WML = "xmlns:w=\"http://schemas.openxmlformats.org/"
+            + "wordprocessingml/2006/main\"";
 
     @Test
     public void testXlsxEscapes() throws Exception {
@@ -65,6 +73,9 @@ public class OOXMLPoiParityTest extends TikaTest {
                 + "<c r=\"E1\" t=\"s\"><v>4</v></c>"
                 + "<c r=\"F1\" t=\"inlineStr\"><is><t>in_x0043_line</t></is></c>"
                 + "<c r=\"G1\" t=\"str\"><f>\"x\"</f><v>formula_x0044_</v></c>"
+                // a run that closes inside a <t> ends before the <t> is decoded
+                + "<c r=\"H1\" t=\"inlineStr\"><is><t>_x0041__x0041_<r><rPr>"
+                + "<vertAlign val=\"superscript\"/></rPr>BB</r></t></is></c>"
                 + "</row></sheetData></worksheet>";
         String comments = "<comments " + sml(false) + "><authors><author>Author</author>"
                 + "</authors><commentList><comment ref=\"A1\" authorId=\"0\"><text><r>"
@@ -77,6 +88,7 @@ public class OOXMLPoiParityTest extends TikaTest {
         assertContains("<td>not_x00G1_hex_x41_short_x0041</td>", xml);
         assertContains("<td>inCline</td>", xml);
         assertContains("<td>formulaD</td>", xml);
+        assertContains("<td>AABB</td>", xml);
         assertContains("comFment", xml);
     }
 
@@ -92,6 +104,13 @@ public class OOXMLPoiParityTest extends TikaTest {
         // a surrogate pair is two escapes
         assertEquals("\uD83D\uDE00", XStringDecoder.decode("_xD83D__xDE00_"));
         assertEquals("_x\u0661234_", XStringDecoder.decode("_x\u0661234_"));
+    }
+
+    @Test
+    public void testXStringDecoderIsLinear() {
+        String escapes = "_x0041_".repeat(2_000_000);
+        assertEquals("A".repeat(2_000_000), assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> XStringDecoder.decode(escapes)));
     }
 
     @Test
@@ -118,7 +137,7 @@ public class OOXMLPoiParityTest extends TikaTest {
                 + "\" status=\"resolved\" created=\"2026-12-21T09:30:00.000\">"
                 + "<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Resolved thread: please fix"
                 + "</a:t></a:r></a:p></p188:txBody></p188:cm></p188:cmLst>";
-        XMLResult r = parseResult(pptx(authors, comments));
+        XMLResult r = parseResult(zip(pptxParts(authors, comments)));
         assertContains("<p class=\"slide-comment\"><b>Alice Author (AA)</b>"
                 + "Open thread: a question</p>", r.xml);
         assertContains("<p class=\"slide-comment-reply\"><b>Bob Builder</b>First reply\n"
@@ -134,6 +153,28 @@ public class OOXMLPoiParityTest extends TikaTest {
     public void testDocxSymEx() throws Exception {
         String xml = getXML("testWORD_symEx.docx").xml;
         assertContains("Symbols: [\uD83D\uDE00] [\uD835\uDFD8]", xml);
+    }
+
+    @Test
+    public void testDocxSymExInAlternateContent() throws Exception {
+        String document = "<w:document " + WML + " xmlns:mc=\"http://schemas.openxmlformats.org/"
+                + "markup-compatibility/2006\" xmlns:w16se=\"http://schemas.microsoft.com/office/"
+                + "word/2015/wordml/symex\"><w:body><w:p><w:r><w:t>emoji [</w:t>"
+                + "<mc:AlternateContent><mc:Choice Requires=\"w16se\"><w16se:symEx "
+                + "w16se:font=\"Segoe UI Emoji\" w16se:char=\"1F600\"/></mc:Choice>"
+                + "<mc:Fallback><w:t>\uD83D\uDE00</w:t></mc:Fallback></mc:AlternateContent>"
+                + "<w:t>]</w:t></w:r></w:p></w:body></w:document>";
+        byte[] docx = zip(docxParts(document));
+        for (boolean preferChoice : new boolean[]{true, false}) {
+            OfficeParserConfig config = new OfficeParserConfig();
+            config.setPreferAlternateContentChoice(preferChoice);
+            ParseContext context = new ParseContext();
+            context.set(OfficeParserConfig.class, config);
+            try (TikaInputStream tis = TikaInputStream.get(docx)) {
+                assertContains("emoji [\uD83D\uDE00]",
+                        getXML(tis, AUTO_DETECT_PARSER, new Metadata(), context).xml);
+            }
+        }
     }
 
     @Test
@@ -163,6 +204,9 @@ public class OOXMLPoiParityTest extends TikaTest {
                 // an index past the end of the shared strings is an empty cell
                 + "<c r=\"C1\" t=\"s\"><v>99</v></c>"
                 + "<c r=\"D1\" t=\"d\"><v>2008-01-04T00:00:00Z</v></c>"
+                + "<c r=\"E1\" s=\"1\" t=\"d\"><v>2008-01-04T00:00:00Z</v></c>"
+                + "<c r=\"F1\" s=\"1\" t=\"d\"><v>2008-01-05</v></c>"
+                + "<c r=\"G1\" s=\"1\" t=\"d\"><v>not a date</v></c>"
                 + "</row></sheetData><hyperlinks><hyperlink ref=\"A1\" r:id=\"rId2\"/>"
                 + "</hyperlinks><drawing r:id=\"rId3\"/></worksheet>";
         String comments = "<comments " + sml(true) + "><authors><author>Author</author>"
@@ -175,20 +219,49 @@ public class OOXMLPoiParityTest extends TikaTest {
                 + "<Relationship Id=\"rId2\" Type=\"" + rel + "/hyperlink\" "
                 + "Target=\"http://tika.apache.org/strict\" TargetMode=\"External\"/>"
                 + rel("rId3", rel + "/drawing", "../drawings/drawing1.xml")
+                + rel("rId4", rel + "/package", "../embeddings/note.txt")
                 + "</Relationships>");
+        parts.put("[Content_Types].xml", parts.get("[Content_Types].xml").replace("</Types>",
+                override("/xl/embeddings/note.txt", "text/plain") + "</Types>"));
+        parts.put("xl/embeddings/note.txt", "strict embedded");
+        parts.put("xl/_rels/workbook.xml.rels",
+                rels(rel("rId1", rel + "/worksheet", "worksheets/sheet1.xml")
+                        + rel("rId2", rel + "/sharedStrings", "sharedStrings.xml")
+                        + rel("rId3", rel + "/styles", "styles.xml")));
+        parts.put("xl/styles.xml", "<styleSheet " + sml(true) + "><numFmts count=\"1\">"
+                + "<numFmt numFmtId=\"164\" formatCode=\"yyyy/mm/dd\"/></numFmts>"
+                + "<fonts count=\"1\"><font/></fonts><cellXfs count=\"2\"><xf numFmtId=\"0\"/>"
+                + "<xf numFmtId=\"164\" applyNumberFormat=\"1\"/></cellXfs></styleSheet>");
+        parts.put("xl/drawings/_rels/drawing1.xml.rels",
+                rels(rel("rId1", rel + "/chart", "../charts/chart1.xml")));
+        parts.put("xl/charts/chart1.xml", "<c:chartSpace xmlns:c=\"http://purl.oclc.org/ooxml/"
+                + "drawingml/chart\" xmlns:a=\"http://purl.oclc.org/ooxml/drawingml/main\">"
+                + "<c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>strict chart</a:t>"
+                + "</a:r></a:p></c:rich></c:tx></c:title></c:chart></c:chartSpace>");
         parts.put("xl/drawings/drawing1.xml", "<xdr:wsDr xmlns:xdr=\"http://purl.oclc.org/"
                 + "ooxml/drawingml/spreadsheetDrawing\" xmlns:a=\"http://purl.oclc.org/ooxml/"
                 + "drawingml/main\"><xdr:twoCellAnchor><xdr:sp><xdr:txBody><a:bodyPr/><a:p>"
                 + "<a:r><a:t>strict shape</a:t></a:r></a:p></xdr:txBody></xdr:sp>"
                 + "</xdr:twoCellAnchor></xdr:wsDr>");
-        String xml = parse(zip(parts));
+        byte[] xlsx = zip(parts);
+        String xml = parse(xlsx);
         assertContains("<td>strict cell", xml);
+        assertContains("strict chart", xml);
         assertContains("<p>strict shape</p>", xml);
         assertContains("<a href=\"http://tika.apache.org/strict\">", xml);
-        // an ISO 8601 date cell (t="d") is not formatted
+        // an ISO 8601 date cell (t="d") takes its cell's date format, if it has one
         assertContains("<td>2008-01-04T00:00:00Z</td>", xml);
+        assertContains("<td>2008/01/04</td>", xml);
+        assertContains("<td>2008/01/05</td>", xml);
+        assertContains("<td>not a date</td>", xml);
         assertContains("<td>inline</td>", xml);
         assertContains("strict comment", xml);
+        try (TikaInputStream tis = TikaInputStream.get(xlsx)) {
+            List<Metadata> metadataList = getRecursiveMetadata(tis, false);
+            assertEquals(2, metadataList.size());
+            assertContains("strict embedded",
+                    metadataList.get(1).get(TikaCoreProperties.TIKA_CONTENT));
+        }
     }
 
     @Test
@@ -237,6 +310,36 @@ public class OOXMLPoiParityTest extends TikaTest {
                         + "<c r=\"A1\" t=\"s\"><v>0</v></c></row></sheetData></worksheet>",
                 "<comments " + sml(false) + "/>", false, true));
         assertContains("<td>cased</td>", xml);
+
+        Map<String, String> docx = docxParts("<w:document " + WML + "><w:body><w:p><w:r>"
+                + "<w:t>cased docx</w:t></w:r></w:p></w:body></w:document>");
+        assertContains("cased docx", parse(zip(upperCaseMainType(docx, "document.main+xml"))));
+
+        Map<String, String> pptx = pptxParts("<authorLst xmlns=\"" + P188 + "\"/>",
+                "<cmLst xmlns=\"" + P188 + "\"/>");
+        assertContains("slide text",
+                parse(zip(upperCaseMainType(pptx, "presentation.main+xml"))));
+    }
+
+    private static Map<String, String> upperCaseMainType(Map<String, String> parts,
+                                                         String subtypeSuffix) {
+        String types = parts.get("[Content_Types].xml");
+        int end = types.indexOf(subtypeSuffix) + subtypeSuffix.length();
+        int start = types.lastIndexOf('"', end - 1) + 1;
+        parts.put("[Content_Types].xml", types.substring(0, start)
+                + types.substring(start, end).toUpperCase(Locale.ROOT) + types.substring(end));
+        return parts;
+    }
+
+    private static Map<String, String> docxParts(String document) {
+        Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("[Content_Types].xml", types() + override("/word/document.xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml."
+                        + "document.main+xml") + "</Types>");
+        parts.put("_rels/.rels", rels(rel("rId1", REL + "/officeDocument",
+                "word/document.xml")));
+        parts.put("word/document.xml", document);
+        return parts;
     }
 
     private static List<String> sorted(String[] values) {
@@ -291,7 +394,7 @@ public class OOXMLPoiParityTest extends TikaTest {
         return parts;
     }
 
-    private static byte[] pptx(String authors, String comments) throws Exception {
+    private static Map<String, String> pptxParts(String authors, String comments) {
         String ct = "application/vnd.openxmlformats-officedocument.presentationml.";
         Map<String, String> parts = new LinkedHashMap<>();
         parts.put("[Content_Types].xml", types()
@@ -315,7 +418,7 @@ public class OOXMLPoiParityTest extends TikaTest {
                 rels(rel("rId1", MS_REL + "/comments", "../comments/modernComment_100_0.xml")));
         parts.put("ppt/authors.xml", authors);
         parts.put("ppt/comments/modernComment_100_0.xml", comments);
-        return zip(parts);
+        return parts;
     }
 
     private static String types() {

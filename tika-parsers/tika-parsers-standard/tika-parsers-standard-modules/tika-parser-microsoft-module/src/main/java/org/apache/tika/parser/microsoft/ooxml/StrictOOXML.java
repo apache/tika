@@ -16,6 +16,8 @@
  */
 package org.apache.tika.parser.microsoft.ooxml;
 
+import java.util.List;
+
 import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.openxml4j.opc.PackagePart;
@@ -66,6 +68,35 @@ final class StrictOOXML {
         return part.getRelationshipsByType(strict);
     }
 
+    /**
+     * @return the parts that the package's relationships of the Transitional type name
+     * or, if there are none, of the matching Strict type
+     */
+    static List<PackagePart> parts(OPCPackage pkg, String type) {
+        List<PackagePart> parts = pkg.getPartsByRelationshipType(type);
+        String strict = strictType(type);
+        if (strict == null || !parts.isEmpty()) {
+            return parts;
+        }
+        return pkg.getPartsByRelationshipType(strict);
+    }
+
+    /**
+     * @return the Transitional relationship type for a Strict one, else {@code type}
+     */
+    static String transitionalType(String type) {
+        if (type == null || !type.startsWith(STRICT_RELATIONSHIPS + "/")) {
+            return type;
+        }
+        String name = type.substring(STRICT_RELATIONSHIPS.length() + 1);
+        if ("extendedProperties".equals(name)) {
+            name = "extended-properties";
+        } else if ("customProperties".equals(name)) {
+            name = "custom-properties";
+        }
+        return RELATIONSHIPS + "/" + name;
+    }
+
     static PackageRelationshipCollection relationships(OPCPackage pkg, String type) {
         PackageRelationshipCollection rels = pkg.getRelationshipsByType(type);
         String strict = strictType(type);
@@ -79,6 +110,13 @@ final class StrictOOXML {
         if (!type.startsWith(RELATIONSHIPS + "/")) {
             return null;
         }
-        return STRICT_RELATIONSHIPS + type.substring(RELATIONSHIPS.length());
+        String name = type.substring(RELATIONSHIPS.length() + 1);
+        // the two names that Strict spells differently
+        if ("extended-properties".equals(name)) {
+            name = "extendedProperties";
+        } else if ("custom-properties".equals(name)) {
+            name = "customProperties";
+        }
+        return STRICT_RELATIONSHIPS + "/" + name;
     }
 }

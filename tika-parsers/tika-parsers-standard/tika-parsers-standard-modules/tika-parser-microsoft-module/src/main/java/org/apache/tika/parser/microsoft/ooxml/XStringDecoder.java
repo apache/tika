@@ -42,15 +42,24 @@ final class XStringDecoder {
      */
     static void decode(StringBuilder sb, int from) {
         int i = sb.indexOf("_x", from);
-        while (i >= 0 && i + ESCAPE_LENGTH <= sb.length()) {
-            int c = sb.charAt(i + ESCAPE_LENGTH - 1) == '_' ? hex(sb, i + 2) : -1;
+        if (i < 0) {
+            return;
+        }
+        int length = sb.length();
+        int out = i;
+        while (i < length) {
+            char ch = sb.charAt(i);
+            int c = ch == '_' && i + ESCAPE_LENGTH <= length && sb.charAt(i + 1) == 'x'
+                    && sb.charAt(i + ESCAPE_LENGTH - 1) == '_' ? hex(sb, i + 2) : -1;
             if (c >= 0) {
-                sb.replace(i, i + ESCAPE_LENGTH, String.valueOf((char) c));
-                i = sb.indexOf("_x", i + 1);
+                sb.setCharAt(out++, (char) c);
+                i += ESCAPE_LENGTH;
             } else {
-                i = sb.indexOf("_x", i + 2);
+                sb.setCharAt(out++, ch);
+                i++;
             }
         }
+        sb.setLength(out);
     }
 
     private static int hex(StringBuilder sb, int start) {

@@ -183,6 +183,7 @@ public class OOXMLParserTest extends MultiThreadedTikaTest {
         assertEquals("Nick Burch", metadata.get(TikaCoreProperties.CREATOR));
         assertEquals("This is a sample spreadsheet, for use when testing things",
                 metadata.get(TikaCoreProperties.DESCRIPTION));
+        assertEquals("Microsoft Excel", metadata.get(OfficeOpenXMLExtended.APPLICATION));
         assertContains("Test spreadsheet", content);
         assertContains("This one is red", content);
         assertContains("cb=10", content);

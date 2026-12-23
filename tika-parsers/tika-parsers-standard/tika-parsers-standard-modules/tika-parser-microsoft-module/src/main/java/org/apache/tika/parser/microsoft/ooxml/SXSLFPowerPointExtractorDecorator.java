@@ -100,7 +100,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         super(context, extractor.getPackage());
         this.metadata = metadata;
         for (String contentType : MAIN_STORY_PART_RELATIONS) {
-            List<PackagePart> pps = opcPackage.getPartsByContentType(contentType);
+            List<PackagePart> pps = getPartsByContentType(opcPackage, contentType);
             if (pps.size() > 0) {
                 mainDocument = pps.get(0);
                 break;

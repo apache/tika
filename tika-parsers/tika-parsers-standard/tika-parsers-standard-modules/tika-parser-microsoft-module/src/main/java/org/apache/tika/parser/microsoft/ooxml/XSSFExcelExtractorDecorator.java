@@ -987,8 +987,7 @@ public class XSSFExcelExtractorDecorator extends AbstractOOXMLExtractor {
 
         //add main document so that macros can be extracted
         //by AbstractOOXMLExtractor
-        parts.addAll(opcPackage
-                .getPartsByRelationshipType(PackageRelationshipTypes.CORE_DOCUMENT));
+        parts.addAll(StrictOOXML.parts(opcPackage, PackageRelationshipTypes.CORE_DOCUMENT));
 
         return parts;
     }
