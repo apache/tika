@@ -309,6 +309,11 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
             }
             return;
         }
+        String type = StrictOOXML.transitionalType(rel.getRelationshipType());
+        if (PackageRelationshipTypes.HYPERLINK_PART.equals(type)) {
+            // a link within the document, e.g. Target="#bookmark", names no part
+            return;
+        }
         PackagePart target;
 
         try {
@@ -317,7 +322,6 @@ public abstract class AbstractOOXMLExtractor implements OOXMLExtractor {
             return;
         }
         EmbeddedPartMetadata embeddedPartMetadata = embeddedPartMetadataMap.get(rel.getId());
-        String type = StrictOOXML.transitionalType(rel.getRelationshipType());
         if (OLE_OBJECT_REL_TYPE.equals(type) &&
                 TYPE_OLE_OBJECT.equals(target.getContentType())) {
             handleEmbeddedOLE(target, xhtml, sourceDesc + rel.getId(), parentMetadata,

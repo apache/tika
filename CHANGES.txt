@@ -58,6 +58,17 @@ Release 4.4.0 - ???
      Strict .docx had its body text but no headers, footers, endnotes, comments or
      diagram text. In a Strict .xlsx, chart values are in the text (TIKA-5138).
 
+   * OOXML: in an .xlsx that uses the 1904 date system, dates are right; they were four
+     years and a day early. An ISO 8601 date cell with a UTC offset, a time alone or a
+     formula is in its cell's format. In .docx and .xlsx, a file that only a chart refers
+     to, such as the chart's workbook or an image, is an embedded document, as in .pptx.
+     A Strict OOXML file's custom properties are in the metadata. An XML parser limit
+     reached in any part that Tika reads fails the parse, as it does in the body: that
+     now includes .docx footnotes, endnotes, comments, settings, styles and numbering,
+     .pptx comment authors, .xlsx comments and pivot caches, and the extended and custom
+     properties. A link within a slide no longer records an embedded-stream exception
+     (TIKA-5139).
+
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 

@@ -18,6 +18,8 @@ package org.apache.tika.parser.microsoft.ooxml;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
@@ -75,6 +77,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
     private XssfDataType nextDataType;
     // t="d": the value is an ISO 8601 date, as Strict workbooks write dates
     private boolean cellIsIsoDate;
+    private final boolean date1904;
     private short formatIndex;
     private String formatString;
     // SUP or SUB if the cell style's font is superscript or subscript
@@ -83,6 +86,8 @@ class TikaSheetXMLHandler extends DefaultHandler {
     private int rowNum;
     private int nextRowNum;
     private String cellRef;
+
+    private static final long NANOS_PER_DAY = 24L * 60 * 60 * 1_000_000_000L;
 
     private final StringBuilder value = new StringBuilder(64);
     private final StringBuilder formula = new StringBuilder(64);
@@ -96,7 +101,9 @@ class TikaSheetXMLHandler extends DefaultHandler {
                          TikaSheetContentsHandler sheetContentsHandler,
                          DataFormatter dataFormatter,
                          boolean formulasNotResults,
-                         boolean includePhoneticRuns) {
+                         boolean includePhoneticRuns,
+                         boolean date1904) {
+        this.date1904 = date1904;
         this.stylesShim = stylesShim;
         this.commentsShim = commentsShim;
         this.sharedStringsShim = sharedStringsShim;
@@ -116,7 +123,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
                          boolean formulasNotResults,
                          boolean includePhoneticRuns) {
         this(stylesShim, null, sharedStringsShim, sheetContentsHandler, dataFormatter,
-                formulasNotResults, includePhoneticRuns);
+                formulasNotResults, includePhoneticRuns, false);
     }
 
     private void initComments(XSSFCommentsShim commentsShim) {
@@ -317,11 +324,13 @@ class TikaSheetXMLHandler extends DefaultHandler {
                         thisStr = formula.toString();
                     } else {
                         String fv = value.toString();
-                        if (this.formatString != null) {
+                        if (cellIsIsoDate) {
+                            thisStr = formatIsoDate(fv);
+                        } else if (this.formatString != null) {
                             try {
                                 double d = Double.parseDouble(fv.trim());
                                 thisStr = formatter.formatRawCellContents(
-                                        d, this.formatIndex, this.formatString);
+                                        d, this.formatIndex, this.formatString, date1904);
                             } catch (Exception e) {
                                 thisStr = XStringDecoder.decode(fv);
                             }
@@ -361,7 +370,7 @@ class TikaSheetXMLHandler extends DefaultHandler {
                         try {
                             thisStr = formatter.formatRawCellContents(
                                     Double.parseDouble(n.trim()),
-                                    this.formatIndex, this.formatString);
+                                    this.formatIndex, this.formatString, date1904);
                         } catch (Exception e) {
                             thisStr = n;
                         }
@@ -397,19 +406,26 @@ class TikaSheetXMLHandler extends DefaultHandler {
         if (formatString == null || !DateUtil.isADateFormat(formatIndex, formatString)) {
             return iso;
         }
-        String s = iso.trim();
-        if (s.endsWith("Z")) {
-            s = s.substring(0, s.length() - 1);
-        }
         try {
-            LocalDateTime dateTime = s.indexOf('T') < 0 ? LocalDate.parse(s).atStartOfDay()
-                    : LocalDateTime.parse(s);
-            double excelDate = DateUtil.getExcelDate(dateTime);
-            return excelDate < 0 ? iso
-                    : formatter.formatRawCellContents(excelDate, formatIndex, formatString);
+            double excelDate = excelDate(iso.trim());
+            return excelDate < 0 ? iso : formatter.formatRawCellContents(excelDate,
+                    formatIndex, formatString, date1904);
         } catch (RuntimeException e) {
             return iso;
         }
+    }
+
+    // a date, a time or both; a UTC offset is dropped, as the cell shows the time as written
+    private double excelDate(String iso) {
+        if (iso.indexOf('T') >= 0) {
+            return DateUtil.getExcelDate(
+                    LocalDateTime.from(DateTimeFormatter.ISO_DATE_TIME.parse(iso)), date1904);
+        } else if (iso.indexOf(':') >= 0) {
+            return LocalTime.from(DateTimeFormatter.ISO_TIME.parse(iso)).toNanoOfDay()
+                    / (double) NANOS_PER_DAY;
+        }
+        return DateUtil.getExcelDate(
+                LocalDate.from(DateTimeFormatter.ISO_DATE.parse(iso)).atStartOfDay(), date1904);
     }
 
     /**

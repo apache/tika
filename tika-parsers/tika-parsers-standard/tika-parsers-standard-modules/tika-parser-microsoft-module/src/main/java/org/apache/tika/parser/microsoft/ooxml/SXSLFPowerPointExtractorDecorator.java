@@ -157,7 +157,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
      * Slide relationships in presentation order ({@code p:sldIdLst}), not in the
      * relationship-id order POI iterates. Slides related but absent from the list go last.
      */
-    private List<PackageRelationship> getSlideRelationships() {
+    private List<PackageRelationship> getSlideRelationships() throws XMLParserLimitException {
         if (slideRelationships != null) {
             return slideRelationships;
         }
@@ -181,6 +181,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
             StrictOOXML.parseSAX(stream, handler, context);
             parsed = true;
         } catch (TikaException | SAXException | IOException e) {
+            XMLParserLimitException.throwIfLimitReached(e);
             EmbeddedDocumentUtil.recordException(e, metadata, context);
         }
         for (String rId : handler.rIds) {
@@ -196,12 +197,12 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
         return slideRelationships;
     }
 
-    private void loadCommentAuthors() {
+    private void loadCommentAuthors() throws XMLParserLimitException {
         loadCommentAuthors(XSLFRelation.COMMENT_AUTHORS.getRelation());
         loadCommentAuthors(MODERN_AUTHORS_RELATION);
     }
 
-    private void loadCommentAuthors(String relation) {
+    private void loadCommentAuthors(String relation) throws XMLParserLimitException {
         PackageRelationshipCollection prc = null;
         try {
             prc = StrictOOXML.relationships(mainDocument, relation);
@@ -227,6 +228,7 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
                         new XSLFCommentAuthorHandler(commentAuthors), context);
 
             } catch (TikaException | SAXException | IOException e) {
+                XMLParserLimitException.throwIfLimitReached(e);
                 EmbeddedDocumentUtil.recordException(e, metadata, context);
             }
         }
@@ -320,11 +322,16 @@ public class SXSLFPowerPointExtractorDecorator extends AbstractOOXMLExtractor {
      * and slide drawings which have the images
      */
     @Override
-    protected List<PackagePart> getMainDocumentParts() {
+    protected List<PackagePart> getMainDocumentParts() throws TikaException {
         List<PackagePart> parts = new ArrayList<>();
         //TODO: consider: getPackage().getPartsByName(Pattern.compile("/ppt/embeddings/.*?
         //TODO: consider: getPackage().getPartsByName(Pattern.compile("/ppt/media/.*?
-        List<PackageRelationship> slideRels = getSlideRelationships();
+        List<PackageRelationship> slideRels;
+        try {
+            slideRels = getSlideRelationships();
+        } catch (XMLParserLimitException e) {
+            throw new TikaException("XML parser limit reached in the presentation part", e);
+        }
         for (int i = 0; i < slideRels.size(); i++) {
             PackagePart slidePart = null;
             try {

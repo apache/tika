@@ -797,7 +797,8 @@ public class OOXMLDocxSAXTest extends TikaTest {
         List<Metadata> metadataList =
                 getRecursiveMetadata("testWORD_2006ml.docx");
 
-        assertEquals(8, metadataList.size());
+        // the chart's workbook is one of the embedded files
+        assertEquals(9, metadataList.size());
         Metadata m = metadataList.get(0);
 
         assertEquals("2016-11-29T00:58:00Z", m.get(TikaCoreProperties.CREATED));
