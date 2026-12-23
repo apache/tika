@@ -165,6 +165,21 @@ public final class ParseHooks implements TransientParseState {
         return false;
     }
 
+    /** Whether any hook wants this page of the current document; every hook is asked. */
+    public boolean wantsPage(MediaType renderType, int page, ParseContext context)
+            throws TikaException {
+        Run run = context.get(Run.class);
+        Metadata document = run == null ? null : run.current();
+        if (document == null) {
+            return false;
+        }
+        boolean wanted = false;
+        for (ParseHook hook : hooks) {
+            wanted |= hook.wantsPage(renderType, document, page, context);
+        }
+        return wanted;
+    }
+
     /** A rendered page of the current document, from its own parser; never fails it. */
     public void offerPage(MediaType type, int page, Path bytes, ParseContext context) {
         Run run = context.get(Run.class);

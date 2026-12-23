@@ -114,10 +114,24 @@ public class PagesConfig implements Serializable {
             throws TikaConfigException, IOException {
         PagesConfig effective = resolve(context, operatorOverlay, localOverlay);
         OperatorPages operator = context == null ? null : context.get(OperatorPages.class);
-        if (operator == null || !(fromRequest(context, KEY) || fromRequest(context, componentName))) {
+        if (operator != null && (fromRequest(context, KEY) || fromRequest(context, componentName))) {
+            effective = effective.tightenedTo(defaults().over(operator.pages()).over(operatorOverlay));
+        }
+        LastLayer last = context == null ? null : context.get(LastLayer.class);
+        if (last == null || !last.componentName().equals(componentName)) {
             return effective;
         }
-        return effective.tightenedTo(defaults().over(operator.pages()).over(operatorOverlay));
+        return effective.over(last.pages()).tightenedTo(effective);
+    }
+
+    /**
+     * A block for one parser that its host puts on the context by class, never read from
+     * JSON: it goes over everything else, and its render limits may tighten what was
+     * resolved without it but not loosen them.
+     *
+     * @since Apache Tika 4.4
+     */
+    public record LastLayer(String componentName, PagesConfig pages) {
     }
 
     private static boolean fromRequest(ParseContext context, String key) {

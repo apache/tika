@@ -64,6 +64,7 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.writelimiter.MetadataWriteLimiterFactory;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
+import org.apache.tika.parser.inference.ChunkWindow;
 import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.core.extractor.UnpackConfig;
 import org.apache.tika.sax.BasicContentHandlerFactory;
@@ -288,6 +289,10 @@ public class TikaResource {
         JsonNode root = mapper.readTree(configJson);
         // Request-supplied config: restrict so it cannot bind wire-blocked components.
         ParseContext configuredContext = ParseContextDeserializer.readParseContext(root, true);
+        if (configuredContext.hasJsonConfig(ChunkWindow.KEY)) {
+            // it redirects the parse's output to the server's own emitter; only /chunk sets it
+            throw new TikaConfigException("'" + ChunkWindow.KEY + "' may not be set by a request");
+        }
         ParseContextUtils.resolveAll(configuredContext, Thread.currentThread().getContextClassLoader());
         // Copy resolved context entries
         for (Map.Entry<String, Object> entry : configuredContext.getContextMap().entrySet()) {
@@ -479,6 +484,20 @@ public class TikaResource {
         long taskId = serverStatus.start(ServerStatus.TASK.PARSE, fileName);
         try {
             return pipesParsingHelper.parseContentOnlyToBytes(tis, metadata, parseContext);
+        } finally {
+            serverStatus.complete(taskId);
+        }
+    }
+
+    public PipesParsingHelper.ChunkWindowResult parseChunkWindow(String relativeName,
+            Metadata metadata, ParseContext parseContext) throws IOException {
+        if (pipesParsingHelper == null) {
+            throw new IllegalStateException("Pipes-based parsing is not enabled");
+        }
+        long taskId = serverStatus.start(ServerStatus.TASK.PARSE,
+                metadata.get(TikaCoreProperties.RESOURCE_NAME_KEY));
+        try {
+            return pipesParsingHelper.parseChunkWindow(relativeName, metadata, parseContext);
         } finally {
             serverStatus.complete(taskId);
         }

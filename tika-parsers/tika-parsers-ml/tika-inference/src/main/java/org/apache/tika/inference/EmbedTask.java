@@ -17,6 +17,7 @@
 package org.apache.tika.inference;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.TikaPagedText;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.inference.ChunkCapture;
 import org.apache.tika.parser.inference.Engine;
 import org.apache.tika.parser.inference.InferenceBinding;
 import org.apache.tika.parser.inference.InferenceTask;
@@ -102,8 +104,28 @@ public class EmbedTask implements InferenceTask {
     }
 
     @Override
+    public boolean captures() {
+        return true;
+    }
+
+    @Override
     public void run(InferenceBinding binding, List<InferenceUnit> units, Engine engine,
                     ParseContext context) throws IOException, TikaException {
+        ChunkCapture capture = ChunkCapture.get(context);
+        if (capture != null) {
+            TikaException rejected;
+            try {
+                rejected = capture(binding, units, capture, context);
+            } catch (IOException | TikaException | RuntimeException e) {
+                // what the window did not reach is still to come, not absent
+                capture.fail(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                throw e;
+            }
+            if (rejected != null) {
+                throw rejected;
+            }
+            return;
+        }
         EmbeddingEngine embedder = (EmbeddingEngine) engine;
         if (binding.getInput() == InputKind.TEXT) {
             embedText(binding, units, embedder, context);
@@ -347,6 +369,32 @@ public class EmbedTask implements InferenceTask {
     private static void embedText(InferenceBinding binding, List<InferenceUnit> units,
                                   EmbeddingEngine embedder, ParseContext context)
             throws IOException, TikaException {
+        List<Owned> owned = textChunks(binding, units);
+        int batchSize = Math.max(1, embedder.getMaxBatchSize());
+        List<Batch> batches = new ArrayList<>();
+        for (int start = 0; start < owned.size(); start += batchSize) {
+            List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
+            batches.add(new Batch((embedded, ctx) -> {
+                vectors(batch, embedder, ctx);
+                embedded.addAll(batch);
+            }, () -> {
+                List<Request> perDocument = new ArrayList<>();
+                List<List<Owned>> documents = byOwner(batch);
+                // one document: the same request again would get the same answer
+                for (List<Owned> document : documents.size() == 1 ? List.<List<Owned>>of() : documents) {
+                    perDocument.add((embedded, ctx) -> {
+                        vectors(document, embedder, ctx);
+                        embedded.addAll(document);
+                    });
+                }
+                return perDocument;
+            }));
+        }
+        send(batches, embedder, context);
+    }
+
+    /** The chunks of every unit, in order, capped at {@code maxChunks}: what a request is filled from. */
+    private static List<Owned> textChunks(InferenceBinding binding, List<InferenceUnit> units) {
         List<Owned> owned = new ArrayList<>();
         for (InferenceUnit unit : units) {
             String text = unit.getText();
@@ -381,27 +429,7 @@ public class EmbedTask implements InferenceTask {
             }
             owned = owned.subList(0, binding.getMaxChunks());
         }
-        int batchSize = Math.max(1, embedder.getMaxBatchSize());
-        List<Batch> batches = new ArrayList<>();
-        for (int start = 0; start < owned.size(); start += batchSize) {
-            List<Owned> batch = owned.subList(start, Math.min(start + batchSize, owned.size()));
-            batches.add(new Batch((embedded, ctx) -> {
-                vectors(batch, embedder, ctx);
-                embedded.addAll(batch);
-            }, () -> {
-                List<Request> perDocument = new ArrayList<>();
-                List<List<Owned>> documents = byOwner(batch);
-                // one document: the same request again would get the same answer
-                for (List<Owned> document : documents.size() == 1 ? List.<List<Owned>>of() : documents) {
-                    perDocument.add((embedded, ctx) -> {
-                        vectors(document, embedder, ctx);
-                        embedded.addAll(document);
-                    });
-                }
-                return perDocument;
-            }));
-        }
-        send(batches, embedder, context);
+        return owned;
     }
 
     private static void vectors(List<Owned> batch, EmbeddingEngine embedder,
@@ -451,22 +479,8 @@ public class EmbedTask implements InferenceTask {
     private static void embedMedia(InferenceBinding binding, List<InferenceUnit> units,
                                    EmbeddingEngine embedder, ParseContext context)
             throws IOException, TikaException {
-        MediaConfig config;
-        MediaFormats formats;
-        try {
-            config = ParseContextConfig.getConfig(context, "media", MediaConfig.class,
-                    new MediaConfig());
-            // a programmatic block skipped the loader's check
-            config.initialize();
-        } catch (TikaConfigException e) {
-            throw new TikaException("invalid \"media\" in parse-context", e);
-        }
-        try {
-            formats = MediaFormats.get(context);
-            formats.initialize();
-        } catch (TikaConfigException e) {
-            throw new TikaException("invalid \"media-formats\" in parse-context", e);
-        }
+        MediaConfig config = mediaConfig(context);
+        MediaFormats formats = mediaFormats(context);
         if (!segmenter.available()) {
             for (InferenceUnit unit : units) {
                 unit.getDestination().add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
@@ -560,6 +574,28 @@ public class EmbedTask implements InferenceTask {
         }
     }
 
+    private static MediaConfig mediaConfig(ParseContext context) throws IOException, TikaException {
+        try {
+            MediaConfig config = ParseContextConfig.getConfig(context, "media", MediaConfig.class,
+                    new MediaConfig());
+            // a programmatic block skipped the loader's check
+            config.initialize();
+            return config;
+        } catch (TikaConfigException e) {
+            throw new TikaException("invalid \"media\" in parse-context", e);
+        }
+    }
+
+    private static MediaFormats mediaFormats(ParseContext context) throws TikaException {
+        try {
+            MediaFormats formats = MediaFormats.get(context);
+            formats.initialize();
+            return formats;
+        } catch (TikaConfigException e) {
+            throw new TikaException("invalid \"media-formats\" in parse-context", e);
+        }
+    }
+
     private static void deleteTree(Path dir) {
         try (Stream<Path> paths = Files.list(dir)) {
             paths.forEach(EmbedTask::delete);
@@ -612,18 +648,24 @@ public class EmbedTask implements InferenceTask {
             inputs.add(new MediaInput(Files.readAllBytes(cut.path()), mime, modality));
         }
         List<float[]> vectors = embedder.embedMedia(inputs, context);
-        ChunkTarget target = ChunkTarget.of(unit);
         for (int i = 0; i < cuts.size(); i++) {
-            MediaSegmenter.Cell cell = cuts.get(i).cell();
-            Chunk chunk = new Chunk(null, new Locators()
-                    .addTemporal(new TemporalLocator(cell.startMs(), cell.endMs())));
-            chunk.setVector(vectors.get(i));
-            chunk.setProducer(binding.getId());
-            chunk.setModality(modality);
-            chunk.setCorrelator(MediaSegmenter.correlator(unit.getTargetIdPath(), cell));
-            target.tag(List.of(chunk));
-            embedded.add(new Owned(chunk, target.getMetadata()));
+            Owned owned = cellChunk(binding, unit, cuts.get(i).cell(), modality);
+            owned.chunk().setVector(vectors.get(i));
+            embedded.add(owned);
         }
+    }
+
+    /** A cell's chunk, without its vector, tagged for the unit's destination. */
+    private static Owned cellChunk(InferenceBinding binding, InferenceUnit unit,
+                                   MediaSegmenter.Cell cell, Modality modality) {
+        Chunk chunk = new Chunk(null, new Locators()
+                .addTemporal(new TemporalLocator(cell.startMs(), cell.endMs())));
+        chunk.setProducer(binding.getId());
+        chunk.setModality(modality);
+        chunk.setCorrelator(MediaSegmenter.correlator(unit.getTargetIdPath(), cell));
+        ChunkTarget target = ChunkTarget.of(unit);
+        target.tag(List.of(chunk));
+        return new Owned(chunk, target.getMetadata());
     }
 
     /** Embeds the batch and adds each unit's chunk, tagged for its destination, to {@code embedded}. */
@@ -638,21 +680,167 @@ public class EmbedTask implements InferenceTask {
         }
         List<float[]> vectors = embedder.embedImages(images, mimeTypes, context);
         for (int i = 0; i < batch.size(); i++) {
-            InferenceUnit unit = batch.get(i);
-            Locators locators = new Locators();
-            String page = unit.getTarget().get(TikaPagedText.PAGE_NUMBER);
-            if (unit.getPage() > 0) {
-                locators.addPaginated(new PaginatedLocator(unit.getPage()));
-            } else if (page != null) {
-                locators.addPaginated(new PaginatedLocator(Integer.parseInt(page)));
-            }
-            Chunk chunk = new Chunk(null, locators);
-            chunk.setVector(vectors.get(i));
-            chunk.setProducer(binding.getId());
-            chunk.setModality(binding.getModality());
-            ChunkTarget target = ChunkTarget.of(unit);
-            target.tag(List.of(chunk));
-            embedded.add(new Owned(chunk, target.getMetadata()));
+            Owned owned = unitChunk(binding, batch.get(i));
+            owned.chunk().setVector(vectors.get(i));
+            embedded.add(owned);
         }
+    }
+
+    /** An image's or a page's chunk, without its vector, tagged for the unit's destination. */
+    private static Owned unitChunk(InferenceBinding binding, InferenceUnit unit) {
+        Locators locators = new Locators();
+        String page = unit.getTarget().get(TikaPagedText.PAGE_NUMBER);
+        if (unit.getPage() > 0) {
+            locators.addPaginated(new PaginatedLocator(unit.getPage()));
+        } else if (page != null) {
+            locators.addPaginated(new PaginatedLocator(Integer.parseInt(page)));
+        }
+        Chunk chunk = new Chunk(null, locators);
+        chunk.setProducer(binding.getId());
+        chunk.setModality(binding.getModality());
+        ChunkTarget target = ChunkTarget.of(unit);
+        target.tag(List.of(chunk));
+        return new Owned(chunk, target.getMetadata());
+    }
+
+    /**
+     * The chunks {@link #run} would send, into the window instead: the same code builds them,
+     * and nothing here reaches an engine or the documents' metadata. Returns the first
+     * candidate-level rejection (a segment that would not cut, a file that would not probe),
+     * which costs the window that candidate and nothing else; throws what stops the window.
+     */
+    private static TikaException capture(InferenceBinding binding, List<InferenceUnit> units,
+                                         ChunkCapture capture, ParseContext context)
+            throws IOException, TikaException {
+        if (binding.getInput() == InputKind.TEXT) {
+            for (Owned owned : textChunks(binding, units)) {
+                int index = capture.claim();
+                long bytes = owned.chunk().getText().getBytes(StandardCharsets.UTF_8).length;
+                if (capture.admit(index, bytes)) {
+                    capture.put(index, ChunkSerializer.toJson(owned.chunk()));
+                } else if (capture.isFull()) {
+                    return null;
+                }
+            }
+            return null;
+        }
+        if (binding.getInput() == InputKind.MEDIA) {
+            return captureMedia(binding, units, capture, context);
+        }
+        // images and pages: the dispatcher admitted these units, in this order
+        List<Integer> admitted = capture.admitted();
+        if (admitted.size() != units.size()) {
+            throw new TikaException("chunk window admitted " + admitted.size() + " units, got "
+                    + units.size());
+        }
+        for (int i = 0; i < units.size(); i++) {
+            InferenceUnit unit = units.get(i);
+            capture.put(admitted.get(i), ChunkSerializer.toJson(unitChunk(binding, unit).chunk()),
+                    unit.getType().getBaseType().toString(), unit.getPath());
+        }
+        return null;
+    }
+
+    /**
+     * As {@link #embedMedia}, cutting only the cells of the window: the ones before it are
+     * numbered from the probe alone, and cutting stops with the wave that fills it.
+     */
+    private static TikaException captureMedia(InferenceBinding binding, List<InferenceUnit> units,
+                                              ChunkCapture capture, ParseContext context)
+            throws IOException, TikaException {
+        MediaConfig config = mediaConfig(context);
+        MediaFormats formats = mediaFormats(context);
+        if (!segmenter.available()) {
+            // as the embed run: the file's audio and video are skipped, and said to be
+            return new TikaException("ffmpeg/ffprobe not on the PATH");
+        }
+        Modality modality = binding.getModality();
+        int cap = config.getMaxSegments() >= 0 ? config.getMaxSegments() : Integer.MAX_VALUE;
+        if (binding.getMaxChunks() >= 0) {
+            cap = Math.min(cap, binding.getMaxChunks());
+        }
+        String mime = MediaSegmenter.mimeType(modality);
+        TikaException first = null;
+        for (InferenceUnit unit : units) {
+            if (capture.isFull()) {
+                break;
+            }
+            MediaSegmenter.Probe probe;
+            try {
+                probe = segmenter.probe(unit.getPath(), formats, context);
+            } catch (MediaSegmenter.Timeout t) {
+                throw t;
+            } catch (TikaException e) {
+                first = first == null ? e : first;
+                continue;
+            }
+            if (modality == Modality.AUDIO ? !probe.hasAudio() : !probe.hasVideo()) {
+                continue;
+            }
+            List<MediaSegmenter.Cell> cells = MediaSegmenter.cells(probe.durationMs(), config, cap);
+            if (cells.size() == cap && cells.get(cap - 1).endMs() < probe.durationMs()
+                    && capture.getWindow().getIndex() == 0) {
+                // said once, on the first window: the rest of the file is not coming
+                unit.getDestination().add(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING,
+                        binding.getId() + ": " + cap + " segments is the limit; nothing after "
+                                + cells.get(cap - 1).endMs() / 1000 + " s of "
+                                + probe.durationMs() / 1000 + " s is cut");
+            }
+            int base = capture.claimed();
+            capture.skip(cells.size());
+            int from = 0;
+            while (from < cells.size() && !capture.wants(base + from)) {
+                from++;
+            }
+            if (from == cells.size()) {
+                continue;
+            }
+            Path dir = Files.createTempDirectory("tika-media-");
+            try {
+                // one cut first: its size says how many more the window has room for
+                int width = 1;
+                long largest = 0;
+                for (int start = from; start < cells.size() && !capture.isFull(); ) {
+                    List<MediaSegmenter.Cell> wave =
+                            cells.subList(start, Math.min(start + width, cells.size()));
+                    start += wave.size();
+                    int threads = Math.max(1, formats.getSegmentThreads() / wave.size());
+                    List<Function<ParseContext, Cut>> jobs = new ArrayList<>();
+                    for (MediaSegmenter.Cell cell : wave) {
+                        jobs.add(ctx -> cut(binding, unit, cell, modality, dir, formats, threads, ctx));
+                    }
+                    for (Cut cut : each(jobs, wave.size(), c -> c.fatal() != null, context)) {
+                        if (cut.fatal() != null) {
+                            rethrow(cut.fatal());
+                        }
+                        if (cut.rejected() != null) {
+                            first = first == null ? cut.rejected() : first;
+                            continue;
+                        }
+                        int index = base + cut.cell().index();
+                        long bytes = ChunkCapture.encodedLength(Files.size(cut.path()));
+                        largest = Math.max(largest, bytes);
+                        if (capture.admit(index, bytes)) {
+                            capture.put(index, ChunkSerializer.toJson(
+                                    cellChunk(binding, unit, cut.cell(), modality).chunk()),
+                                    mime, cut.path());
+                        }
+                    }
+                    if (Thread.currentThread().isInterrupted()) {
+                        throw new IOException("interrupted while cutting " + unit.getPath().getFileName());
+                    }
+                    if (largest > 0) {
+                        long room = capture.remaining() / largest;
+                        if (room == 0 && start < cells.size()) {
+                            capture.stopAt(base + start);
+                        }
+                        width = (int) Math.max(1, Math.min(formats.getSegmentThreads(), room));
+                    }
+                }
+            } finally {
+                deleteTree(dir);
+            }
+        }
+        return first;
     }
 }

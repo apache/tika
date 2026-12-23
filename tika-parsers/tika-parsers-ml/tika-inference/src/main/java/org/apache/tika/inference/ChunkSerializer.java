@@ -55,25 +55,35 @@ public final class ChunkSerializer {
     public static String toJson(List<Chunk> chunks) throws IOException {
         ArrayNode array = MAPPER.createArrayNode();
         for (Chunk chunk : chunks) {
-            ObjectNode node = array.addObject();
-            if (chunk.getText() != null) {
-                node.put("text", chunk.getText());
-            }
-            if (chunk.getVector() != null) {
-                node.put("vector", VectorSerializer.encode(chunk.getVector()));
-            }
-            if (chunk.getProducer() != null) {
-                node.put("producer", chunk.getProducer());
-            }
-            if (chunk.getModality() != null) {
-                node.put("modality", chunk.getModality().name().toLowerCase(Locale.ROOT));
-            }
-            if (chunk.getCorrelator() != null) {
-                node.put("correlator", chunk.getCorrelator());
-            }
-            serializeLocators(node, chunk.getLocators());
+            write(chunk, array.addObject());
         }
         return MAPPER.writeValueAsString(array);
+    }
+
+    /** One chunk as a JSON object string. */
+    public static String toJson(Chunk chunk) throws IOException {
+        ObjectNode node = MAPPER.createObjectNode();
+        write(chunk, node);
+        return MAPPER.writeValueAsString(node);
+    }
+
+    private static void write(Chunk chunk, ObjectNode node) {
+        if (chunk.getText() != null) {
+            node.put("text", chunk.getText());
+        }
+        if (chunk.getVector() != null) {
+            node.put("vector", VectorSerializer.encode(chunk.getVector()));
+        }
+        if (chunk.getProducer() != null) {
+            node.put("producer", chunk.getProducer());
+        }
+        if (chunk.getModality() != null) {
+            node.put("modality", chunk.getModality().name().toLowerCase(Locale.ROOT));
+        }
+        if (chunk.getCorrelator() != null) {
+            node.put("correlator", chunk.getCorrelator());
+        }
+        serializeLocators(node, chunk.getLocators());
     }
 
     /**

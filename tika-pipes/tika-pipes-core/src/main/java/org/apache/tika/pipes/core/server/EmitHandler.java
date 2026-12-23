@@ -38,6 +38,7 @@ import org.apache.tika.metadata.filter.MetadataFilter;
 import org.apache.tika.metadata.filter.NoOpFilter;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.ParseRecord;
+import org.apache.tika.parser.inference.ChunkCapture;
 import org.apache.tika.parser.inference.InferenceDispatcher;
 import org.apache.tika.pipes.api.FetchEmitTuple;
 import org.apache.tika.pipes.api.ParseMode;
@@ -359,12 +360,14 @@ class EmitHandler {
 
     /** The TEXT inference stage: before the filters so they shape its output; not for CONTENT_ONLY, whose filter would drop it. */
     private void runTextInference(MetadataListAndEmbeddedBytes parseData, ParseContext parseContext) {
-        if (inferenceDispatcher == null
+        ChunkCapture capture = ChunkCapture.get(parseContext);
+        InferenceDispatcher dispatcher = capture == null ? inferenceDispatcher : capture.getDispatcher();
+        if (dispatcher == null
                 || parseContext.get(ParseMode.class) == ParseMode.CONTENT_ONLY) {
             return;
         }
         try {
-            inferenceDispatcher.text(parseData.getMetadataList(), parseContext);
+            dispatcher.text(parseData.getMetadataList(), parseContext);
         } catch (TikaException e) {
             LOG.warn("text inference failed", e);
         }
