@@ -21,7 +21,9 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipException;
@@ -69,6 +71,8 @@ import org.apache.tika.utils.XMLReaderUtils;
  */
 public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
 
+    private static final String COMMENTS_EXTENDED_RELATION =
+            "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
 
     //include all parts that might have embedded objects
     private final static String[] MAIN_PART_RELATIONS =
@@ -338,7 +342,8 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 continue;
             }
             try {
-                xhtml.startElement("div", "class", "comment");
+                xhtml.startElement("div", "class",
+                        inlinePartMap.getCommentClass(entry.getKey()));
                 XMLReaderUtils.parseSAX(
                         new java.io.ByteArrayInputStream(entry.getValue()),
                         new EmbeddedContentHandler(
@@ -439,7 +444,89 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
                 commentsRel, Set.of("comment"),
                 allRelationships, Collections.emptySet());
         return new OOXMLInlineBodyPartMap(footnoteMap, endnoteMap,
-                commentMap, allRelationships);
+                commentMap, allRelationships,
+                collectReplyCommentIds(documentPart, commentsRel));
+    }
+
+    /**
+     * @return the ids of the comments that reply to another comment. commentsExtended.xml
+     * names a comment by the paraId of its last paragraph.
+     */
+    private Set<String> collectReplyCommentIds(PackagePart documentPart, String commentsRel) {
+        Set<String> replyParaIds = new HashSet<>();
+        parseRelatedParts(documentPart, COMMENTS_EXTENDED_RELATION, new DefaultHandler() {
+            @Override
+            public void startElement(String uri, String localName, String qName,
+                                     Attributes atts) {
+                if ("commentEx".equals(localName)
+                        && attribute(atts, "paraIdParent") != null) {
+                    String paraId = attribute(atts, "paraId");
+                    if (paraId != null) {
+                        replyParaIds.add(paraId.toUpperCase(Locale.ROOT));
+                    }
+                }
+            }
+        });
+        if (replyParaIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<String> replyIds = new HashSet<>();
+        parseRelatedParts(documentPart, commentsRel, new DefaultHandler() {
+            private String commentId;
+            private String lastParaId;
+
+            @Override
+            public void startElement(String uri, String localName, String qName,
+                                     Attributes atts) {
+                if ("comment".equals(localName)) {
+                    commentId = attribute(atts, "id");
+                    lastParaId = null;
+                } else if ("p".equals(localName) && commentId != null) {
+                    String paraId = attribute(atts, "paraId");
+                    if (paraId != null) {
+                        lastParaId = paraId.toUpperCase(Locale.ROOT);
+                    }
+                }
+            }
+
+            @Override
+            public void endElement(String uri, String localName, String qName) {
+                if ("comment".equals(localName)) {
+                    if (commentId != null && replyParaIds.contains(lastParaId)) {
+                        replyIds.add(commentId);
+                    }
+                    commentId = null;
+                }
+            }
+        });
+        return replyIds;
+    }
+
+    private static String attribute(Attributes atts, String localName) {
+        for (int i = 0; i < atts.getLength(); i++) {
+            if (localName.equals(atts.getLocalName(i))) {
+                return atts.getValue(i);
+            }
+        }
+        return null;
+    }
+
+    private void parseRelatedParts(PackagePart documentPart, String relationshipType,
+                                   DefaultHandler handler) {
+        try {
+            for (PackageRelationship rel :
+                    documentPart.getRelationshipsByType(relationshipType)) {
+                PackagePart part = safeGetRelatedPart(documentPart, rel);
+                if (part == null) {
+                    continue;
+                }
+                try (InputStream stream = part.getInputStream()) {
+                    XMLReaderUtils.parseSAX(stream, handler, context);
+                }
+            }
+        } catch (InvalidFormatException | IOException | TikaException | SAXException e) {
+            EmbeddedDocumentUtil.recordException(e, metadata, context);
+        }
     }
 
     private Map<String, byte[]> collectPartContent(PackagePart documentPart,
@@ -571,7 +658,7 @@ public class SXWPFWordExtractorDecorator extends AbstractOOXMLExtractor {
     private List<PackagePart> getStoryDocumentParts() {
 
         for (String contentType : MAIN_STORY_PART_RELATIONS) {
-            List<PackagePart> pps = opcPackage.getPartsByContentType(contentType);
+            List<PackagePart> pps = getPartsByContentType(opcPackage, contentType);
             if (pps.size() > 0) {
                 return pps;
             }

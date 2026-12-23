@@ -161,7 +161,7 @@ class SAXBasedMetadataExtractor extends MetadataExtractor {
     private PackagePart getRelatedPart(String relationshipType) {
         try {
             PackageRelationshipCollection rels =
-                    opcPackage.getRelationshipsByType(relationshipType);
+                    StrictOOXML.relationships(opcPackage, relationshipType);
             if (rels == null || rels.size() == 0) {
                 return null;
             }

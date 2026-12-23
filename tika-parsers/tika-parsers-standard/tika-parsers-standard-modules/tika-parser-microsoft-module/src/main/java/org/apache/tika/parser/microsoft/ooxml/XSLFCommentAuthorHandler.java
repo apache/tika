@@ -21,7 +21,7 @@ import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
 
 /**
- * SAX handler that parses PPTX commentAuthors.xml and populates
+ * SAX handler that parses PPTX commentAuthors.xml or authors.xml and populates
  * a {@link CommentAuthors} map with author names and initials by ID.
  */
 class XSLFCommentAuthorHandler extends DefaultHandler {
@@ -35,7 +35,7 @@ class XSLFCommentAuthorHandler extends DefaultHandler {
     @Override
     public void startElement(String uri, String localName, String qName, Attributes atts)
             throws SAXException {
-        if ("cmAuthor".equals(localName)) {
+        if ("cmAuthor".equals(localName) || "author".equals(localName)) {
             String id = null;
             String name = null;
             String initials = null;

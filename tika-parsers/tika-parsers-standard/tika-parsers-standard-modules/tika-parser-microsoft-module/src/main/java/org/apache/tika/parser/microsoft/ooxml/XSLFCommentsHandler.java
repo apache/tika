@@ -56,33 +56,39 @@ class XSLFCommentsHandler extends DefaultHandler {
     @Override
     public void endElement(String uri, String localName, String qName) throws SAXException {
         if ("cm".equals(localName)) {
-            xhtml.startElement("p", "class", "slide-comment");
-
-            String authorString = commentAuthors.getName(commentAuthorId);
-            String authorInitials = commentAuthors.getInitials(commentAuthorId);
-            if (authorString != null || authorInitials != null) {
-                xhtml.startElement("b");
-                boolean authorExists = false;
-                if (authorString != null) {
-                    xhtml.characters(authorString);
-                    authorExists = true;
-                }
-                if (authorExists && authorInitials != null) {
-                    xhtml.characters(" (");
-                }
-                if (authorInitials != null) {
-                    xhtml.characters(authorInitials);
-                }
-                if (authorExists && authorInitials != null) {
-                    xhtml.characters(")");
-                }
-                xhtml.endElement("b");
-            }
-            xhtml.characters(commentBuffer.toString());
-            xhtml.endElement("p");
-
+            writeComment(xhtml, "slide-comment", commentAuthors, commentAuthorId,
+                    commentBuffer.toString());
             commentBuffer.setLength(0);
             commentAuthorId = null;
         }
+    }
+
+    static void writeComment(XHTMLContentHandler xhtml, String cssClass,
+                             CommentAuthors commentAuthors, String authorId, String text)
+            throws SAXException {
+        xhtml.startElement("p", "class", cssClass);
+
+        String authorString = commentAuthors.getName(authorId);
+        String authorInitials = commentAuthors.getInitials(authorId);
+        if (authorString != null || authorInitials != null) {
+            xhtml.startElement("b");
+            boolean authorExists = false;
+            if (authorString != null) {
+                xhtml.characters(authorString);
+                authorExists = true;
+            }
+            if (authorExists && authorInitials != null) {
+                xhtml.characters(" (");
+            }
+            if (authorInitials != null) {
+                xhtml.characters(authorInitials);
+            }
+            if (authorExists && authorInitials != null) {
+                xhtml.characters(")");
+            }
+            xhtml.endElement("b");
+        }
+        xhtml.characters(text);
+        xhtml.endElement("p");
     }
 }

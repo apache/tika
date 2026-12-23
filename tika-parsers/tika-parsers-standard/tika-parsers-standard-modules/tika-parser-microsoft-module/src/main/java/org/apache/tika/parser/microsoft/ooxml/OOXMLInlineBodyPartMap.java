@@ -18,6 +18,7 @@ package org.apache.tika.parser.microsoft.ooxml;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Holds pre-parsed XML content fragments for OOXML document parts that are
@@ -37,15 +38,33 @@ class OOXMLInlineBodyPartMap {
     private final Map<String, byte[]> endnotes;
     private final Map<String, byte[]> comments;
     private final Map<String, String> linkedRelationships;
+    private final Set<String> replyCommentIds;
 
     OOXMLInlineBodyPartMap(Map<String, byte[]> footnotes,
             Map<String, byte[]> endnotes,
             Map<String, byte[]> comments,
             Map<String, String> linkedRelationships) {
+        this(footnotes, endnotes, comments, linkedRelationships, Collections.emptySet());
+    }
+
+    OOXMLInlineBodyPartMap(Map<String, byte[]> footnotes,
+            Map<String, byte[]> endnotes,
+            Map<String, byte[]> comments,
+            Map<String, String> linkedRelationships,
+            Set<String> replyCommentIds) {
         this.footnotes = footnotes;
         this.endnotes = endnotes;
         this.comments = comments;
         this.linkedRelationships = linkedRelationships;
+        this.replyCommentIds = replyCommentIds;
+    }
+
+    /**
+     * @return {@code comment-reply} for a comment that replies to another, else
+     * {@code comment}
+     */
+    String getCommentClass(String id) {
+        return replyCommentIds.contains(id) ? "comment-reply" : "comment";
     }
 
     Map<String, String> getLinkedRelationships() {

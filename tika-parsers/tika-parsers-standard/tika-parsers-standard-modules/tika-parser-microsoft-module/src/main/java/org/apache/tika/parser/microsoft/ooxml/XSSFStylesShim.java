@@ -109,9 +109,6 @@ class XSSFStylesShim {
 
     private class StylesHandler extends DefaultHandler {
 
-        private static final String NS =
-                "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-
         private boolean inCellXfs;
         private boolean inNumFmts;
         private boolean inFonts;
@@ -119,7 +116,7 @@ class XSSFStylesShim {
         @Override
         public void startElement(String uri, String localName, String qName,
                                  Attributes attributes) {
-            if (!NS.equals(uri)) {
+            if (!StrictOOXML.isSpreadsheetML(uri)) {
                 return;
             }
             switch (localName) {
@@ -187,7 +184,7 @@ class XSSFStylesShim {
 
         @Override
         public void endElement(String uri, String localName, String qName) {
-            if (!NS.equals(uri)) {
+            if (!StrictOOXML.isSpreadsheetML(uri)) {
                 return;
             }
             if ("numFmts".equals(localName)) {
