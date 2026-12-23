@@ -435,6 +435,14 @@ hosted omni engines enforce (see <<jina-omni>>); `maxSegments` caps a document, 
 file is not embedded. A block with `overlap` outside `[0, seconds)`, or `maxSegments` of 0
 or below -1, fails at config load and per request.
 
+A request may send its own `media` block: the grid is its to choose, and it may lower
+`maxSegments` but not raise it past the server's (480 when the server sets none).
+
+The grid is laid over the duration the file declares, but a file is embedded only as far as
+it has sound or picture: at the first segment with nothing in it the file is done, with a warning in its metadata
+that says where, and no empty segment is sent to the engine. A file with a gap longer than
+a segment stops at the gap.
+
 ffmpeg reads a file only as one of the formats in `allowedFormats`, a list of ffmpeg demuxer
 names in a parse-context block of its own:
 

@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.apache.tika.config.EmbeddedLimits;
 import org.apache.tika.config.ExceptionReporting;
 import org.apache.tika.config.OutputLimits;
+import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.TempLimits;
 import org.apache.tika.config.TimeoutLimits;
 import org.apache.tika.exception.TikaConfigException;
@@ -48,6 +49,7 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.writelimiter.MetadataWriteLimiterFactory;
 import org.apache.tika.metadata.writelimiter.StandardMetadataLimiterFactory;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.inference.MediaConfig;
 import org.apache.tika.pipes.api.PipesResult;
 import org.apache.tika.pipes.core.emitter.EmitDataImpl;
 import org.apache.tika.pipes.core.extractor.UnpackConfig;
@@ -207,6 +209,43 @@ class ServerProtocolIOTest {
         } else {
             assertEquals(expected, budget.getMaxBytes());
         }
+    }
+
+    // operator maxSegments (0 = no block), request maxSegments (0 = block without one), expected
+    @ParameterizedTest(name = "operator {0}, request {1}")
+    @CsvSource({"100, -1, 100", "100, 1000, 100", "100, 0, 100", "100, 7, 7", "0, -1, 480",
+            "0, 7, 7", "-1, -1, -1", "-1, 1000, 1000"})
+    public void testRequestMayOnlyLowerMaxSegments(int operatorMax, int requestMax, int expected)
+            throws Exception {
+        ParseContext operator = new ParseContext();
+        if (operatorMax != 0) {
+            operator.setJsonConfig(MediaConfig.KEY, "{\"maxSegments\": " + operatorMax + "}", true);
+        }
+        ParseContext request = new ParseContext();
+        request.setJsonConfig(MediaConfig.KEY, "{\"segment\": {\"seconds\": 10, \"overlap\": 2}"
+                + (requestMax == 0 ? "" : ", \"maxSegments\": " + requestMax) + "}");
+        ParseContext merged = overlay(operator, request);
+        ParseContextUtils.resolveAll(merged, getClass().getClassLoader());
+
+        ServerProtocolIO.clampRequestLimits(operator, merged);
+
+        MediaConfig media = ParseContextConfig.getConfig(merged, MediaConfig.KEY,
+                MediaConfig.class, null);
+        assertEquals(expected, media.getMaxSegments());
+        assertEquals(10, media.getSegment().getSeconds(), "the grid is the request's to choose");
+    }
+
+    @Test
+    public void testOperatorMediaBlockIsLeftAlone() throws Exception {
+        ParseContext operator = new ParseContext();
+        operator.setJsonConfig(MediaConfig.KEY, "{\"maxSegments\": -1}", true);
+        ParseContext merged = overlay(operator, new ParseContext());
+        ParseContextUtils.resolveAll(merged, getClass().getClassLoader());
+
+        ServerProtocolIO.clampRequestLimits(operator, merged);
+
+        assertEquals(-1, ParseContextConfig.getConfig(merged, MediaConfig.KEY, MediaConfig.class,
+                null).getMaxSegments());
     }
 
     @Test

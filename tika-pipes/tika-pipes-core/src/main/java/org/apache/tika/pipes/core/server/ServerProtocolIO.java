@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import org.apache.tika.config.EmbeddedLimits;
 import org.apache.tika.config.ExceptionReporting;
+import org.apache.tika.config.JsonConfig;
 import org.apache.tika.config.OutputLimits;
 import org.apache.tika.config.ParseContextConfig;
 import org.apache.tika.config.TempLimits;
@@ -38,6 +39,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.writelimiter.MetadataWriteLimiterFactory;
 import org.apache.tika.metadata.writelimiter.StandardMetadataLimiterFactory;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.inference.MediaConfig;
 import org.apache.tika.parser.pages.PagesConfig;
 import org.apache.tika.pipes.api.ParseMode;
 import org.apache.tika.pipes.api.PipesResult;
@@ -426,9 +428,10 @@ public class ServerProtocolIO {
 
     /**
      * A request may tighten the operator's {@link OutputLimits},
-     * {@link EmbeddedLimits}, {@link TempLimits}, content-handler write limit, metadata limiter and
-     * {@code maxUnpackBytes} but not loosen them. Render limits in {@code "pages"} are bounded
-     * where the parser resolves them, by the {@link PagesConfig.OperatorPages} recorded here.
+     * {@link EmbeddedLimits}, {@link TempLimits}, content-handler write limit, metadata limiter,
+     * {@code maxUnpackBytes} and {@code media.maxSegments} but not loosen them. Render limits
+     * in {@code "pages"} are bounded where the parser resolves them, by the
+     * {@link PagesConfig.OperatorPages} recorded here.
      * {@code operatorContext} is the server's config plus any preset, before the request was
      * overlaid; entries it already holds are the operator's and are left alone. Must run after
      * {@code ParseContextUtils.resolveAll}.
@@ -479,6 +482,23 @@ public class ServerProtocolIO {
                 LOG.warn("request-supplied {} is looser than the server's {}; clamping",
                         standard, operatorStandard);
                 merged.set(MetadataWriteLimiterFactory.class, tightened);
+            }
+        }
+        JsonConfig media = merged.getJsonConfig(MediaConfig.KEY);
+        if (media != null && !media.trusted()) {
+            try {
+                MediaConfig requested = ParseContextConfig.getConfig(merged, MediaConfig.KEY,
+                        MediaConfig.class, null);
+                MediaConfig operatorMedia = ParseContextConfig.getConfig(operatorContext,
+                        MediaConfig.KEY, MediaConfig.class, new MediaConfig());
+                MediaConfig tightened = requested.tightenedTo(operatorMedia);
+                if (tightened != requested) {
+                    LOG.warn("request-supplied {} is looser than the server's {}; clamping",
+                            requested, operatorMedia);
+                    merged.setResolvedConfig(MediaConfig.KEY, MediaConfig.class, tightened);
+                }
+            } catch (IOException e) {
+                throw new TikaConfigException("failed to read the media config", e);
             }
         }
         try {

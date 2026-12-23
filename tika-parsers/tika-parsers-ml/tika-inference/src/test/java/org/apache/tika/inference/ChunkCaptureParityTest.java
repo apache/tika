@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -356,6 +357,39 @@ public class ChunkCaptureParityTest {
                 // cells 0..2 when it started at 0, nothing when it started on the bad one
                 assertEquals(from == 0 ? 3 : 0, capture.entries().size());
                 assertEquals(3, capture.next(), "the bad cell is where the next window starts");
+            }
+        }
+    }
+
+    /** A file shorter than its declared duration: cutting stops at its end, on any window. */
+    @Test
+    public void testFileShorterThanItsDurationStopsAtItsEnd() throws Exception {
+        Path file = Files.write(tmp.resolve("a.mp4"), new byte[]{1});
+        InferenceBinding binding = InferenceBinding.builder("video", "none", InputKind.MEDIA)
+                .modality(Modality.VISUAL).build();
+        fake.endsBeforeCut = 3;
+        for (int from : new int[]{0, 5}) {
+            fake.asked.clear();
+            ChunkWindow window = new ChunkWindow();
+            window.setInput(InputKind.MEDIA);
+            window.setIndex(from);
+            window.setMaxBytes(1L << 40);
+            InferenceDispatcher dispatcher = dispatcher(binding, null);
+            ParseContext context = context();
+            try (ChunkCapture capture = new ChunkCapture(window, dispatcher)) {
+                context.set(ChunkCapture.class, capture);
+                Metadata root = new Metadata();
+                dispatcher.start(root, context);
+                dispatcher.offer(InputKind.MEDIA, MediaType.video("mp4"), root, null, file, context);
+                dispatcher.flush(root, context);
+                assertNull(capture.failure());
+                assertEquals(from == 0 ? 3 : 0, capture.entries().size());
+                assertEquals(-1, capture.next(), "nothing is left for a later window");
+                // one cut, then waves of two: no cell past the wave that met the end
+                assertTrue((from == 0 ? Set.of(0, 1, 2, 3, 4) : Set.of(5)).containsAll(fake.asked),
+                        "asked " + fake.asked);
+                String warning = root.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
+                assertTrue(warning.contains("of the 205000 ms the file declares"), warning);
             }
         }
     }
