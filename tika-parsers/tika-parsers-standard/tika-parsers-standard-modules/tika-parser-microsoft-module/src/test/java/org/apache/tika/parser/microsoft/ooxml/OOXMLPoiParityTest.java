@@ -178,6 +178,68 @@ public class OOXMLPoiParityTest extends TikaTest {
     }
 
     @Test
+    public void testDocxSym() throws Exception {
+        String document = "<w:document " + WML + "><w:body>"
+                + "<w:p><w:r><w:t>Temp 25</w:t></w:r><w:r><w:sym w:font=\"Symbol\" "
+                + "w:char=\"F0B0\"/></w:r><w:r><w:t>C</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>Limit [</w:t><w:sym w:font=\"Symbol\" w:char=\"F0A3\"/>"
+                // the same character without the private use offset
+                + "<w:sym w:font=\"Symbol\" w:char=\"00A3\"/><w:t>] 5 mg</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>not from POI [</w:t>" + symbols("F027", "F05C", "F0AC", "F0B5",
+                        "F0B7", "F0C1", "F07F", "F0F0", "F0FF") + "<w:t>]</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>none [</w:t><w:sym w:font=\"Wingdings\" w:char=\"F0FC\"/>"
+                + "<w:sym w:font=\"Symbol\" w:char=\"zz\"/><w:sym w:font=\"Symbol\" "
+                + "w:char=\"-1\"/><w:sym w:font=\"Symbol\" w:char=\"7FFFFFFF\"/>"
+                + "<w:sym w:font=\"Symbol\"/><w:sym w:char=\"F0B0\"/><w:t>]</w:t></w:r></w:p>"
+                + "</w:body></w:document>";
+        String xml;
+        try (TikaInputStream tis = TikaInputStream.get(zip(docxParts(document)))) {
+            xml = getXML(tis, AUTO_DETECT_PARSER, new Metadata(), new ParseContext()).xml;
+        }
+        assertContains("Temp 25\u00B0C", xml);
+        assertContains("Limit [\u2264\u2264] 5 mg", xml);
+        assertContains("not from POI [\u220B\u2234\u2190\u221D\u2022\u2111]", xml);
+        assertContains("none []", xml);
+    }
+
+    private static String symbols(String... codes) {
+        StringBuilder sb = new StringBuilder();
+        for (String code : codes) {
+            sb.append("<w:sym w:font=\"Symbol\" w:char=\"").append(code).append("\"/>");
+        }
+        return sb.toString();
+    }
+
+    @Test
+    public void testDocxSymbolsInExcludedText() throws Exception {
+        String run = "<w:r>" + symbols("F0B0") + "<w16se:symEx w16se:font=\"Segoe UI Emoji\" "
+                + "w16se:char=\"1F600\"/></w:r>";
+        String deleted = "<w:del w:id=\"1\" w:author=\"a\">" + run + "</w:del>";
+        String movedFrom = "<w:moveFrom w:id=\"1\" w:author=\"a\">" + run + "</w:moveFrom>";
+        String textBox = "<w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p>" + run
+                + "</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>";
+        for (String excluded : new String[]{deleted, movedFrom, textBox}) {
+            String document = "<w:document " + WML + " xmlns:v=\"urn:schemas-microsoft-com:vml\" "
+                    + "xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\">"
+                    + "<w:body><w:p>" + excluded + "</w:p></w:body></w:document>";
+            byte[] docx = zip(docxParts(document));
+            for (boolean include : new boolean[]{true, false}) {
+                OfficeParserConfig config = new OfficeParserConfig();
+                config.setIncludeDeletedContent(include);
+                config.setIncludeMoveFromContent(include);
+                config.setIncludeShapeBasedContent(include);
+                ParseContext context = new ParseContext();
+                context.set(OfficeParserConfig.class, config);
+                try (TikaInputStream tis = TikaInputStream.get(docx)) {
+                    String xml = getXML(tis, AUTO_DETECT_PARSER, new Metadata(), context).xml;
+                    assertEquals(include, xml.contains("\u00B0"), excluded);
+                    assertEquals(include, xml.contains("\uD83D\uDE00"), excluded);
+                }
+            }
+        }
+    }
+
+    @Test
     public void testDocxSdtRowsAndRuns() throws Exception {
         assertContains("<td>SDT Cell 1</td>\t<td>SDT Cell 2</td>",
                 getXML("testWORD_sdt_table_row.docx").xml);
