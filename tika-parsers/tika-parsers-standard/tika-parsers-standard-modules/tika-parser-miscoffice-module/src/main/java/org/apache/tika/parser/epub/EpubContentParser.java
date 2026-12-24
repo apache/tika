@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.Set;
 
+import org.apache.commons.lang3.StringEscapeUtils;
 import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 
@@ -29,6 +30,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
+import org.apache.tika.sax.ContentHandlerDecorator;
 import org.apache.tika.utils.XMLReaderUtils;
 
 /**
@@ -47,10 +49,32 @@ public class EpubContentParser implements Parser {
 
         tis.setCloseShield();
         try {
-            XMLReaderUtils.parseSAX(tis, handler, context);
+            XMLReaderUtils.parseSAX(tis, new EntityHandler(handler), context);
         } finally {
             tis.removeCloseShield();
         }
     }
 
+    /**
+     * Writes the characters of the XHTML entities, such as {@code &nbsp;}. The DTD that
+     * declares them is never read, so the parser skips each reference to one in the text.
+     * It doesn't report those in attribute values.
+     */
+    private static class EntityHandler extends ContentHandlerDecorator {
+
+        EntityHandler(ContentHandler handler) {
+            super(handler);
+        }
+
+        @Override
+        public void skippedEntity(String name) throws SAXException {
+            String reference = "&" + name + ";";
+            String text = StringEscapeUtils.unescapeHtml4(reference);
+            if (text.equals(reference)) {
+                super.skippedEntity(name);
+            } else {
+                characters(text.toCharArray(), 0, text.length());
+            }
+        }
+    }
 }
