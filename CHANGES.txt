@@ -51,8 +51,8 @@ Release 4.4.0 - ???
      that replies to another is a <div class="comment-reply">, where it was a
      <div class="comment">. In .xlsx text, _xHHHH_ escapes are decoded (_x000D_ is a
      carriage return) in cell strings and comment text. In .docx, symbols written as
-     w16se:symEx are in the text. A main part whose content type differs only in case
-     is parsed (TIKA-5135).
+     w16se:symEx, or as w:sym in the Symbol font, are in the text. A main part whose
+     content type differs only in case is parsed (TIKA-5135).
 
    * Strict OOXML .docx and .pptx are parsed in full. A Strict .pptx had no text; a
      Strict .docx had its body text but no headers, footers, endnotes, comments or

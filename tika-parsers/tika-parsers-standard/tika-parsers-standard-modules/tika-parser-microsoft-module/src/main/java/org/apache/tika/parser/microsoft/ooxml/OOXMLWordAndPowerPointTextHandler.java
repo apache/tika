@@ -22,6 +22,7 @@ import java.util.Date;
 import java.util.Deque;
 import java.util.Map;
 
+import org.apache.poi.util.StringUtil;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.DefaultHandler;
@@ -62,6 +63,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String PPR_CHANGE = "pPrChange";
     private final static String T = "t";
     private final static String TAB = "tab";
+    // w:sym, a symbol by its code in the font
+    private final static String SYM = "sym";
     // w16se:symEx, a symbol by its Unicode code point; the font is only a rendering hint
     private final static String SYM_EX = "symEx";
     private final static String SYM_EX_NS =
@@ -282,7 +285,7 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     @Override
     public void startElement(String uri, String localName, String qName, Attributes atts)
             throws SAXException {
-        //TODO: checkBox, textBox, sym, headerReference, footerReference, commentRangeEnd
+        //TODO: checkBox, textBox, headerReference, footerReference, commentRangeEnd
 
         if (PPR_CHANGE.equals(localName)) {
             inPPrChange = true;
@@ -339,6 +342,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             inT = true;
         } else if (TAB.equals(localName)) {
             runBuffer.append(TAB_CHAR);
+        } else if (SYM.equals(localName) && W_NS.equals(uri)) {
+            appendSym(atts.getValue(W_NS, "font"), atts.getValue(W_NS, "char"));
         } else if (SYM_EX.equals(localName) && SYM_EX_NS.equals(uri)) {
             appendSymEx(atts.getValue(SYM_EX_NS, "char"));
         } else if (P.equals(localName)) {
@@ -967,8 +972,48 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         currRunProperties.reset();
     }
 
-    private void appendSymEx(String hex) {
-        if (hex == null) {
+    // POI maps only the Symbol font to Unicode; a symbol in Wingdings, for example, is left out
+    private void appendSym(String font, String hex) throws SAXException {
+        if (hex == null || !"Symbol".equalsIgnoreCase(font) || inExcludedText()) {
+            return;
+        }
+        try {
+            int code = Integer.parseInt(hex, 16);
+            // the private use offset is optional
+            runBuffer.append(mapSymbol(code < 0x100 ? code + 0xF000 : code));
+        } catch (IllegalArgumentException e) {
+            //swallow
+        }
+    }
+
+    private static String mapSymbol(int code) {
+        return switch (code) {
+            // POI has another character for these; the values are from Adobe's symbol.txt
+            case 0xF027 -> "\u220B"; // contains as member
+            case 0xF05C -> "\u2234"; // therefore
+            case 0xF0AC -> "\u2190"; // leftwards arrow
+            case 0xF0B5 -> "\u221D"; // proportional to
+            case 0xF0B7 -> "\u2022"; // bullet
+            case 0xF0C1 -> "\u2111"; // black-letter capital I
+            // not in the font
+            case 0xF07F, 0xF0F0, 0xF0FF -> "";
+            default -> {
+                String symbol = Character.toString(code);
+                String mapped = StringUtil.mapMsCodepointString(symbol);
+                yield mapped.equals(symbol) ? "" : mapped;
+            }
+        };
+    }
+
+    // where characters() drops the text of a run, drop its symbols too
+    private boolean inExcludedText() throws SAXException {
+        return (!includeTextBox && inTextBox)
+                || (editType == EditType.DELETE && !bodyContentsHandler.isIncludeDeletedText())
+                || (editType == EditType.MOVE_FROM && !bodyContentsHandler.isIncludeMoveFromText());
+    }
+
+    private void appendSymEx(String hex) throws SAXException {
+        if (hex == null || inExcludedText()) {
             return;
         }
         try {
