@@ -651,14 +651,19 @@ public class TikaCLI {
                 throw new IllegalArgumentException("Unknown option '" + arg + "'." + hint);
             }
             pipeMode = false;
+            // one per document: it holds the embedded count, the deadline and the like
+            context = new ParseContext();
             configure();
 
+            // some of the writers below close the stream they are given, and a closed
+            // System.out would silently drop the output of the inputs that follow
+            OutputStream output = CloseShieldOutputStream.wrap(System.out);
             if (arg.equals("-")) {
                 try (TikaInputStream tis = TikaInputStream.get(CloseShieldInputStream.wrap(System.in))) {
                     if (forkMode) {
-                        processWithFork(tis, Metadata.newInstance(context), System.out);
+                        processWithFork(tis, Metadata.newInstance(context), output);
                     } else {
-                        type.process(tis, System.out, Metadata.newInstance(context));
+                        type.process(tis, output, Metadata.newInstance(context));
                     }
                 }
             } else {
@@ -673,14 +678,14 @@ public class TikaCLI {
                 if (forkMode) {
                     Metadata metadata = Metadata.newInstance(context);
                     try (TikaInputStream tis = TikaInputStream.get(url, metadata)) {
-                        processWithFork(tis, metadata, System.out);
+                        processWithFork(tis, metadata, output);
                     }
                 } else if (recursiveJSON) {
-                    handleRecursiveJson(url, System.out);
+                    handleRecursiveJson(url, output);
                 } else {
                     Metadata metadata = Metadata.newInstance(context);
                     try (TikaInputStream tis = TikaInputStream.get(url, metadata)) {
-                        type.process(tis, System.out, metadata);
+                        type.process(tis, output, metadata);
                     } finally {
                         System.out.flush();
                     }
@@ -1071,7 +1076,6 @@ public class TikaCLI {
         parser = tikaLoader.loadAutoDetectParser();
 
         // Load configs from tika-config.json and merge into existing context
-        // (preserves EmbeddedDocumentExtractor and other items set before configure())
         ParseContext loadedContext = tikaLoader.loadParseContext();
         context.copyFrom(loadedContext);
 

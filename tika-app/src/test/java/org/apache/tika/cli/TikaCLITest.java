@@ -56,6 +56,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -276,10 +278,8 @@ public class TikaCLITest {
     /**
      * TIKA-4813 follow-up: --task-timeout and --progress-timeout must be recognized
      * arguments (not fall through to the generic "Unknown option" error) and not disturb
-     * a normal parse. Exercised without --fork here since fork mode needs a built
-     * plugins directory that this test module doesn't set up (no other test in this
-     * class runs fork mode either); the values' actual effect on fork mode's
-     * TimeoutLimits is covered directly at the pipes layer.
+     * a normal parse. Exercised without --fork here; the values' actual effect on fork
+     * mode's TimeoutLimits is covered directly at the pipes layer.
      */
     @Test
     public void testTaskAndProgressTimeoutFlagsAreRecognized() throws Exception {
@@ -382,6 +382,50 @@ public class TikaCLITest {
         assertTrue(json.contains("tk:exception:container-exception"), json);
         assertTrue(json.contains("Suspected zip bomb"), json);
         assertTrue(json.contains("the same log line"), json);
+    }
+
+    /**
+     * The output is that of each input alone, one after the other.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"-J", "--json", "-m"})
+    public void testSeveralInputs(String option) throws Exception {
+        String[] options = {option};
+        String first = resourcePrefix + "alice.cli.test";
+        String second = resourcePrefix + "testJsonMultipleInts.html";
+        String firstOnly = runOn(options, first);
+        String secondOnly = runOn(options, second);
+        assertFalse(firstOnly.isEmpty());
+        assertFalse(secondOnly.isEmpty());
+        assertEquals(firstOnly + secondOnly, runOn(options, first, second));
+    }
+
+    @Test
+    public void testSeveralInputsForked() throws Exception {
+        String json = getParamOutContent("--fork",
+                "--fork-plugins-dir=" + Paths.get("target/plugins").toAbsolutePath(), "-J",
+                resourcePrefix + "alice.cli.test", resourcePrefix + "testJsonMultipleInts.html");
+        assertTrue(json.contains("finished off the cake"), json);
+        assertTrue(json.contains("this is a title"), json);
+    }
+
+    /**
+     * The embedded documents of the first input don't count toward the second's limit.
+     */
+    @Test
+    public void testEmbeddedLimitIsPerInput() throws Exception {
+        String input = resourcePrefix + "test_recursive_embedded.docx";
+        String[] options = {"--maxEmbeddedCount=3", "-t"};
+        String once = runOn(options, input);
+        assertEquals(once + once, runOn(options, input, input));
+    }
+
+    private String runOn(String[] options, String... inputs) throws Exception {
+        List<String> args = new ArrayList<>(Arrays.asList(options));
+        args.addAll(Arrays.asList(inputs));
+        // the parse time differs from run to run
+        return getParamOutContent(args.toArray(new String[0]))
+                .replaceAll("(parse-time-millis\"?\\s*:\\s*\"?)\\d+", "$1");
     }
 
     @Test
