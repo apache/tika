@@ -43,6 +43,7 @@ import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.parser.ParseContext;
 
 public class EpubParserTest extends TikaTest {
 
@@ -299,11 +300,47 @@ public class EpubParserTest extends TikaTest {
         }
     }
 
+    @Test
+    public void testMalformedMimetypeEntryDoesNotOverwriteDetectedType() throws Exception {
+        //TIKA-5131: malformed mimetype entry (e.g. shifted bytes) must not corrupt Content-Type
+        assertDetectedContentType("plication/", "application/epub+zip");
+    }
+
+    @Test
+    public void testUnsupportedMimetypeEntryDoesNotOverwriteDetectedType() throws Exception {
+        //TIKA-5131: non-EPUB mimetype entry (e.g. application/zip) must not overwrite Content-Type
+        assertDetectedContentType("application/zip", "application/epub+zip");
+    }
+
+    @Test
+    public void testSupportedMimetypeEntryIsApplied() throws Exception {
+        assertDetectedContentType("application/x-ibooks+zip\n", "application/x-ibooks+zip");
+    }
+
+    private void assertDetectedContentType(String mimetypeEntry, String expectedContentType)
+            throws Exception {
+        byte[] bytes = epub(new String[][]{
+                {"c1", "c1.xhtml", "OEBPS/c1.xhtml", "MIMETYPECHAPTER"}}, null, mimetypeEntry);
+        Metadata metadata = new Metadata();
+        metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, "test.epub");
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(bytes)) {
+            list = getRecursiveMetadata(tis, metadata, new ParseContext(), true);
+        }
+        assertEquals(expectedContentType, list.get(0).get(HttpHeaders.CONTENT_TYPE));
+        assertContains("MIMETYPECHAPTER", list.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+    }
+
     /**
      * An EPUB with its OPF in OEBPS/, one spine item per {id, href, entry name, text}, a
      * cover image whose href holds an escaped space, and, if given, an encrypted URI.
      */
     private static byte[] epub(String[][] items, String encryptedUri) throws IOException {
+        return epub(items, encryptedUri, "application/epub+zip");
+    }
+
+    private static byte[] epub(String[][] items, String encryptedUri, String mimetypeValue)
+            throws IOException {
         StringBuilder manifest = new StringBuilder();
         StringBuilder spine = new StringBuilder();
         for (String[] item : items) {
@@ -315,7 +352,7 @@ public class EpubParserTest extends TikaTest {
                 + "media-type=\"image/png\" properties=\"cover-image\"/>");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
-            byte[] mimetype = "application/epub+zip".getBytes(StandardCharsets.US_ASCII);
+            byte[] mimetype = mimetypeValue.getBytes(StandardCharsets.US_ASCII);
             ZipEntry first = new ZipEntry("mimetype");
             first.setMethod(ZipEntry.STORED);
             first.setSize(mimetype.length);

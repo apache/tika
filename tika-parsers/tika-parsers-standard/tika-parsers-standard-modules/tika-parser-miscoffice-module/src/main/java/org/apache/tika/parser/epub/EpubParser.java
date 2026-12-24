@@ -140,8 +140,10 @@ public class EpubParser implements Parser {
         if (type != null) {
             type = type.trim();
         }
-        metadata.set(HttpHeaders.CONTENT_TYPE, type);
-
+        MediaType parsed = MediaType.parse(type);
+        if (parsed != null && SUPPORTED_TYPES.contains(parsed.getBaseType())) {
+            metadata.set(HttpHeaders.CONTENT_TYPE, parsed.toString());
+        }
     }
 
     private Set<String> bufferedParse(TikaInputStream tis, ContentHandler bodyHandler,
