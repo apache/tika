@@ -42,6 +42,14 @@ public class DcXMLParser extends XMLParser {
         return new ElementMetadataHandler(DublinCore.NAMESPACE_URI_DC, element, metadata, property);
     }
 
+    /**
+     * Returns the handler for {@code dc:date}, by default the date of creation. A format
+     * that says what the date is of can override this.
+     */
+    protected ContentHandler getDateHandler(Metadata metadata) {
+        return getDublinCoreHandler(metadata, TikaCoreProperties.CREATED, "date");
+    }
+
     protected ContentHandler getContentHandler(ContentHandler handler, Metadata metadata,
                                                ParseContext context) {
         return new TeeContentHandler(super.getContentHandler(handler, metadata, context),
@@ -51,7 +59,7 @@ public class DcXMLParser extends XMLParser {
                 getDublinCoreHandler(metadata, TikaCoreProperties.DESCRIPTION, "description"),
                 getDublinCoreHandler(metadata, TikaCoreProperties.PUBLISHER, "publisher"),
                 getDublinCoreHandler(metadata, TikaCoreProperties.CONTRIBUTOR, "contributor"),
-                getDublinCoreHandler(metadata, TikaCoreProperties.CREATED, "date"),
+                getDateHandler(metadata),
                 getDublinCoreHandler(metadata, TikaCoreProperties.TYPE, "type"),
                 getDublinCoreHandler(metadata, TikaCoreProperties.FORMAT, "format"),
                 getDublinCoreHandler(metadata, TikaCoreProperties.IDENTIFIER, "identifier"),
