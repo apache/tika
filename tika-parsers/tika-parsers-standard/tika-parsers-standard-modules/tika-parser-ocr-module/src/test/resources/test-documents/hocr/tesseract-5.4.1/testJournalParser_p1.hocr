@@ -1,0 +1,976 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+ <head>
+  <title></title>
+  <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
+  <meta name='ocr-system' content='tesseract 5.4.1-32-g4f43' />
+  <meta name='ocr-capabilities' content='ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir ocrp_lang ocrp_wconf'/>
+ </head>
+ <body>
+  <div class='ocr_page' id='page_1' title='image "stdin"; bbox 0 0 2550 3300; ppageno 0; scan_res 300 300'>
+   <div class='ocr_carea' id='block_1_1' title="bbox 232 249 2314 684">
+    <p class='ocr_par' id='par_1_1' lang='eng' title="bbox 232 249 2314 569">
+     <span class='ocr_header' id='line_1_1' title="bbox 329 249 2220 339; baseline 0.001 -22; x_size 90; x_descenders 21; x_ascenders 22">
+      <span class='ocrx_word' id='word_1_1' title='bbox 329 249 751 339; x_wconf 96'>Scalability</span>
+      <span class='ocrx_word' id='word_1_2' title='bbox 781 249 865 318; x_wconf 95'>of</span>
+      <span class='ocrx_word' id='word_1_3' title='bbox 888 249 1343 339; x_wconf 95'>Controlling</span>
+      <span class='ocrx_word' id='word_1_4' title='bbox 1374 251 1923 339; x_wconf 93'>Heterogenous</span>
+      <span class='ocrx_word' id='word_1_5' title='bbox 1956 249 2220 318; x_wconf 92'>Stress-</span>
+     </span>
+     <span class='ocr_header' id='line_1_2' title="bbox 249 364 2297 454; baseline 0 -22; x_size 85; x_descenders 16; x_ascenders 22">
+      <span class='ocrx_word' id='word_1_6' title='bbox 249 364 703 454; x_wconf 95'>Engineered</span>
+      <span class='ocrx_word' id='word_1_7' title='bbox 729 364 1016 433; x_wconf 93'>MEMS</span>
+      <span class='ocrx_word' id='word_1_8' title='bbox 1049 364 1539 433; x_wconf 91'>Microrobots</span>
+      <span class='ocrx_word' id='word_1_9' title='bbox 1573 364 2297 449; x_wconf 91'>(MicroStressBots)</span>
+     </span>
+     <span class='ocr_header' id='line_1_3' title="bbox 232 479 2314 569; baseline 0 -22; x_size 90; x_descenders 21; x_ascenders 22">
+      <span class='ocrx_word' id='word_1_10' title='bbox 232 479 541 569; x_wconf 95'>through</span>
+      <span class='ocrx_word' id='word_1_11' title='bbox 571 479 938 548; x_wconf 95'>Common</span>
+      <span class='ocrx_word' id='word_1_12' title='bbox 968 479 1269 548; x_wconf 96'>Control</span>
+      <span class='ocrx_word' id='word_1_13' title='bbox 1300 479 1550 569; x_wconf 96'>Signal</span>
+      <span class='ocrx_word' id='word_1_14' title='bbox 1578 479 1790 569; x_wconf 96'>using</span>
+      <span class='ocrx_word' id='word_1_15' title='bbox 1819 479 2314 548; x_wconf 96'>Electrostatic</span>
+     </span>
+    </p>
+
+    <p class='ocr_par' id='par_1_2' lang='eng' title="bbox 1068 594 1479 684">
+     <span class='ocr_header' id='line_1_4' title="bbox 1068 594 1479 684; baseline 0.002 -22; x_size 91; x_descenders 22; x_ascenders 22">
+      <span class='ocrx_word' id='word_1_16' title='bbox 1068 594 1479 684; x_wconf 95'>Hysteresis</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_2' title="bbox 523 765 2029 867">
+    <p class='ocr_par' id='par_1_3' lang='eng' title="bbox 523 765 2029 867">
+     <span class='ocr_header' id='line_1_5' title="bbox 947 765 1600 811; baseline 0 -10; x_size 45; x_descenders 10; x_ascenders 14">
+      <span class='ocrx_word' id='word_1_17' title='bbox 947 770 1057 801; x_wconf 92'>Vahid</span>
+      <span class='ocrx_word' id='word_1_18' title='bbox 1071 765 1272 807; x_wconf 0'>Foroutan&#39;’,</span>
+      <span class='ocrx_word' id='word_1_19' title='bbox 1287 770 1385 801; x_wconf 93'>Ratul</span>
+      <span class='ocrx_word' id='word_1_20' title='bbox 1399 766 1600 811; x_wconf 95'>Majumdar!</span>
+     </span>
+     <span class='ocr_header' id='line_1_6' title="bbox 523 826 2029 867; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_21' title='bbox 523 826 728 867; x_wconf 56'>‘Department</span>
+      <span class='ocrx_word' id='word_1_22' title='bbox 740 830 776 858; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_23' title='bbox 785 830 942 858; x_wconf 96'>Electrical</span>
+      <span class='ocrx_word' id='word_1_24' title='bbox 956 830 1013 858; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_25' title='bbox 1026 830 1191 867; x_wconf 96'>Computer</span>
+      <span class='ocrx_word' id='word_1_26' title='bbox 1203 830 1403 867; x_wconf 96'>Engineering</span>
+      <span class='ocrx_word' id='word_1_27' title='bbox 1417 830 1592 867; x_wconf 96'>University</span>
+      <span class='ocrx_word' id='word_1_28' title='bbox 1604 830 1640 858; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_29' title='bbox 1649 830 1774 864; x_wconf 89'>Illinois,</span>
+      <span class='ocrx_word' id='word_1_30' title='bbox 1788 830 1933 867; x_wconf 96'>Chicago,</span>
+      <span class='ocrx_word' id='word_1_31' title='bbox 1947 830 2029 859; x_wconf 96'>USA</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_3' title="bbox 183 1021 1239 2126">
+    <p class='ocr_par' id='par_1_4' lang='eng' title="bbox 183 1021 1239 2126">
+     <span class='ocr_line' id='line_1_7' title="bbox 183 1021 1236 1055; baseline 0.001 -8; x_size 35; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_32' title='bbox 183 1021 353 1048; x_wconf 92'>Abstract—</span>
+      <span class='ocrx_word' id='word_1_33' title='bbox 381 1022 415 1047; x_wconf 95'>In</span>
+      <span class='ocrx_word' id='word_1_34' title='bbox 444 1021 500 1048; x_wconf 95'>this</span>
+      <span class='ocrx_word' id='word_1_35' title='bbox 530 1029 622 1055; x_wconf 96'>paper</span>
+      <span class='ocrx_word' id='word_1_36' title='bbox 650 1029 693 1048; x_wconf 96'>we</span>
+      <span class='ocrx_word' id='word_1_37' title='bbox 722 1023 839 1055; x_wconf 96'>present</span>
+      <span class='ocrx_word' id='word_1_38' title='bbox 868 1022 981 1048; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_39' title='bbox 1010 1021 1160 1055; x_wconf 96'>strategies</span>
+      <span class='ocrx_word' id='word_1_40' title='bbox 1188 1021 1236 1048; x_wconf 96'>for</span>
+     </span>
+     <span class='ocr_line' id='line_1_8' title="bbox 187 1065 1236 1099; baseline 0 -8; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_41' title='bbox 187 1065 405 1099; x_wconf 95'>implementing</span>
+      <span class='ocrx_word' id='word_1_42' title='bbox 416 1065 650 1099; x_wconf 96'>reconfigurable</span>
+      <span class='ocrx_word' id='word_1_43' title='bbox 661 1066 766 1099; x_wconf 92'>planar</span>
+      <span class='ocrx_word' id='word_1_44' title='bbox 777 1065 997 1099; x_wconf 92'>microassmbly</span>
+      <span class='ocrx_word' id='word_1_45' title='bbox 1009 1065 1092 1099; x_wconf 96'>using</span>
+      <span class='ocrx_word' id='word_1_46' title='bbox 1105 1065 1236 1099; x_wconf 96'>multiple</span>
+     </span>
+     <span class='ocr_line' id='line_1_9' title="bbox 187 1108 1237 1142; baseline -0.001 -7; x_size 33; x_descenders 6; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_47' title='bbox 187 1108 461 1142; x_wconf 91'>stress-engineered</span>
+      <span class='ocrx_word' id='word_1_48' title='bbox 490 1108 605 1135; x_wconf 93'>MEMS</span>
+      <span class='ocrx_word' id='word_1_49' title='bbox 635 1108 828 1135; x_wconf 86'>microrobots</span>
+      <span class='ocrx_word' id='word_1_50' title='bbox 858 1108 1154 1140; x_wconf 68'>(MicroStressBots).</span>
+      <span class='ocrx_word' id='word_1_51' title='bbox 1211 1108 1237 1134; x_wconf 93'>A</span>
+     </span>
+     <span class='ocr_line' id='line_1_10' title="bbox 187 1151 1236 1178; baseline 0.001 -1; x_size 34.816513; x_descenders 7.8165116; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_52' title='bbox 187 1151 435 1178; x_wconf 92'>MicroStressBot</span>
+      <span class='ocrx_word' id='word_1_53' title='bbox 449 1151 473 1178; x_wconf 95'>is</span>
+      <span class='ocrx_word' id='word_1_54' title='bbox 487 1159 525 1178; x_wconf 96'>an</span>
+      <span class='ocrx_word' id='word_1_55' title='bbox 540 1151 732 1178; x_wconf 93'>electrostatic</span>
+      <span class='ocrx_word' id='word_1_56' title='bbox 747 1151 925 1178; x_wconf 92'>microrobot</span>
+      <span class='ocrx_word' id='word_1_57' title='bbox 940 1152 1003 1178; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_58' title='bbox 1018 1151 1139 1178; x_wconf 96'>consists</span>
+      <span class='ocrx_word' id='word_1_59' title='bbox 1154 1151 1187 1178; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_60' title='bbox 1199 1159 1236 1178; x_wconf 96'>an</span>
+     </span>
+     <span class='ocr_line' id='line_1_11' title="bbox 187 1194 1235 1228; baseline 0 -7; x_size 32; x_descenders 5; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_61' title='bbox 187 1195 359 1221; x_wconf 91'>untethered</span>
+      <span class='ocrx_word' id='word_1_62' title='bbox 372 1195 487 1221; x_wconf 96'>scratch</span>
+      <span class='ocrx_word' id='word_1_63' title='bbox 501 1194 582 1221; x_wconf 96'>drive</span>
+      <span class='ocrx_word' id='word_1_64' title='bbox 596 1196 729 1221; x_wconf 96'>actuator</span>
+      <span class='ocrx_word' id='word_1_65' title='bbox 743 1194 867 1226; x_wconf 96'>(USDA)</span>
+      <span class='ocrx_word' id='word_1_66' title='bbox 881 1195 944 1221; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_67' title='bbox 957 1194 1092 1228; x_wconf 96'>provides</span>
+      <span class='ocrx_word' id='word_1_68' title='bbox 1105 1194 1235 1221; x_wconf 96'>forward</span>
+     </span>
+     <span class='ocr_line' id='line_1_12' title="bbox 187 1237 1236 1271; baseline -0.001 -7; x_size 32; x_descenders 7; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_69' title='bbox 187 1237 305 1270; x_wconf 96'>motion,</span>
+      <span class='ocrx_word' id='word_1_70' title='bbox 319 1238 377 1264; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_71' title='bbox 390 1245 407 1264; x_wconf 92'>a</span>
+      <span class='ocrx_word' id='word_1_72' title='bbox 420 1237 625 1271; x_wconf 91'>steering-arm</span>
+      <span class='ocrx_word' id='word_1_73' title='bbox 636 1239 770 1264; x_wconf 96'>actuator</span>
+      <span class='ocrx_word' id='word_1_74' title='bbox 782 1238 845 1264; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_75' title='bbox 858 1237 1033 1264; x_wconf 96'>determines</span>
+      <span class='ocrx_word' id='word_1_76' title='bbox 1045 1238 1175 1264; x_wconf 95'>whether</span>
+      <span class='ocrx_word' id='word_1_77' title='bbox 1188 1238 1236 1264; x_wconf 95'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_13' title="bbox 187 1280 1236 1314; baseline 0.001 -8; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_78' title='bbox 187 1281 272 1307; x_wconf 96'>robot</span>
+      <span class='ocrx_word' id='word_1_79' title='bbox 283 1288 381 1307; x_wconf 95'>moves</span>
+      <span class='ocrx_word' id='word_1_80' title='bbox 391 1280 421 1306; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_81' title='bbox 431 1280 554 1314; x_wconf 96'>straight</span>
+      <span class='ocrx_word' id='word_1_82' title='bbox 565 1280 622 1307; x_wconf 96'>line</span>
+      <span class='ocrx_word' id='word_1_83' title='bbox 632 1288 666 1307; x_wconf 96'>or</span>
+      <span class='ocrx_word' id='word_1_84' title='bbox 676 1282 769 1307; x_wconf 96'>turns.</span>
+      <span class='ocrx_word' id='word_1_85' title='bbox 780 1281 841 1307; x_wconf 93'>The</span>
+      <span class='ocrx_word' id='word_1_86' title='bbox 851 1280 1057 1314; x_wconf 91'>steering-arm</span>
+      <span class='ocrx_word' id='word_1_87' title='bbox 1067 1280 1090 1307; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_88' title='bbox 1101 1281 1236 1307; x_wconf 96'>actuated</span>
+     </span>
+     <span class='ocr_line' id='line_1_14' title="bbox 187 1323 1236 1357; baseline 0.001 -8; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_89' title='bbox 187 1324 313 1357; x_wconf 96'>through</span>
+      <span class='ocrx_word' id='word_1_90' title='bbox 329 1323 522 1350; x_wconf 96'>electrostatic</span>
+      <span class='ocrx_word' id='word_1_91' title='bbox 538 1324 698 1357; x_wconf 96'>pull-down</span>
+      <span class='ocrx_word' id='word_1_92' title='bbox 715 1325 744 1350; x_wconf 96'>to</span>
+      <span class='ocrx_word' id='word_1_93' title='bbox 760 1324 808 1350; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_94' title='bbox 824 1324 970 1350; x_wconf 96'>substrate</span>
+      <span class='ocrx_word' id='word_1_95' title='bbox 987 1323 1118 1350; x_wconf 96'>initiated</span>
+      <span class='ocrx_word' id='word_1_96' title='bbox 1134 1324 1172 1357; x_wconf 96'>by</span>
+      <span class='ocrx_word' id='word_1_97' title='bbox 1188 1324 1236 1350; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_15' title="bbox 187 1366 1238 1400; baseline -0.001 -7; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_98' title='bbox 187 1366 303 1400; x_wconf 92'>applied</span>
+      <span class='ocrx_word' id='word_1_99' title='bbox 326 1367 422 1400; x_wconf 92'>global</span>
+      <span class='ocrx_word' id='word_1_100' title='bbox 446 1374 544 1400; x_wconf 96'>power</span>
+      <span class='ocrx_word' id='word_1_101' title='bbox 567 1366 694 1400; x_wconf 95'>delivery</span>
+      <span class='ocrx_word' id='word_1_102' title='bbox 718 1367 776 1393; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_103' title='bbox 799 1367 912 1393; x_wconf 95'>control</span>
+      <span class='ocrx_word' id='word_1_104' title='bbox 935 1366 1035 1400; x_wconf 96'>signal.</span>
+      <span class='ocrx_word' id='word_1_105' title='bbox 1060 1366 1183 1393; x_wconf 95'>Control</span>
+      <span class='ocrx_word' id='word_1_106' title='bbox 1206 1366 1238 1393; x_wconf 96'>of</span>
+     </span>
+     <span class='ocr_line' id='line_1_16' title="bbox 187 1409 1239 1443; baseline 0.001 -8; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_107' title='bbox 187 1409 318 1443; x_wconf 93'>multiple</span>
+      <span class='ocrx_word' id='word_1_108' title='bbox 331 1409 595 1436; x_wconf 92'>MicroStressBots</span>
+      <span class='ocrx_word' id='word_1_109' title='bbox 608 1409 631 1436; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_110' title='bbox 645 1409 782 1436; x_wconf 96'>achieved</span>
+      <span class='ocrx_word' id='word_1_111' title='bbox 796 1410 834 1443; x_wconf 96'>by</span>
+      <span class='ocrx_word' id='word_1_112' title='bbox 848 1409 969 1443; x_wconf 96'>varying</span>
+      <span class='ocrx_word' id='word_1_113' title='bbox 983 1410 1031 1436; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_114' title='bbox 1044 1411 1193 1443; x_wconf 95'>geometry</span>
+      <span class='ocrx_word' id='word_1_115' title='bbox 1206 1409 1239 1436; x_wconf 96'>of</span>
+     </span>
+     <span class='ocr_line' id='line_1_17' title="bbox 187 1453 1237 1487; baseline 0.001 -8; x_size 33; x_descenders 7; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_116' title='bbox 187 1454 235 1480; x_wconf 93'>the</span>
+      <span class='ocrx_word' id='word_1_117' title='bbox 250 1453 464 1487; x_wconf 92'>steering-arm,</span>
+      <span class='ocrx_word' id='word_1_118' title='bbox 480 1454 539 1480; x_wconf 95'>and</span>
+      <span class='ocrx_word' id='word_1_119' title='bbox 555 1454 645 1480; x_wconf 95'>hence</span>
+      <span class='ocrx_word' id='word_1_120' title='bbox 661 1453 799 1487; x_wconf 95'>affecting</span>
+      <span class='ocrx_word' id='word_1_121' title='bbox 815 1453 851 1480; x_wconf 95'>its</span>
+      <span class='ocrx_word' id='word_1_122' title='bbox 867 1453 1059 1480; x_wconf 96'>electrostatic</span>
+      <span class='ocrx_word' id='word_1_123' title='bbox 1075 1454 1237 1487; x_wconf 96'>pull-down</span>
+     </span>
+     <span class='ocr_line' id='line_1_18' title="bbox 187 1496 1236 1530; baseline -0.001 -7; x_size 34; x_descenders 8; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_124' title='bbox 187 1496 291 1523; x_wconf 87'>and/or</span>
+      <span class='ocrx_word' id='word_1_125' title='bbox 336 1497 444 1523; x_wconf 65'>release</span>
+      <span class='ocrx_word' id='word_1_126' title='bbox 490 1497 625 1530; x_wconf 65'>voltages.</span>
+      <span class='ocrx_word' id='word_1_127' title='bbox 671 1497 871 1530; x_wconf 93'>Independent</span>
+      <span class='ocrx_word' id='word_1_128' title='bbox 916 1497 1029 1523; x_wconf 95'>control</span>
+      <span class='ocrx_word' id='word_1_129' title='bbox 1074 1496 1106 1523; x_wconf 95'>of</span>
+      <span class='ocrx_word' id='word_1_130' title='bbox 1149 1504 1236 1530; x_wconf 96'>many</span>
+     </span>
+     <span class='ocr_line' id='line_1_19' title="bbox 187 1539 1236 1573; baseline -0.001 -7; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_131' title='bbox 187 1539 449 1566; x_wconf 92'>MicroStressBots</span>
+      <span class='ocrx_word' id='word_1_132' title='bbox 476 1539 499 1566; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_133' title='bbox 525 1539 662 1566; x_wconf 96'>achieved</span>
+      <span class='ocrx_word' id='word_1_134' title='bbox 688 1540 726 1573; x_wconf 96'>by</span>
+      <span class='ocrx_word' id='word_1_135' title='bbox 751 1539 926 1573; x_wconf 95'>fabricating</span>
+      <span class='ocrx_word' id='word_1_136' title='bbox 953 1540 1001 1566; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_137' title='bbox 1027 1547 1107 1566; x_wconf 96'>arms</span>
+      <span class='ocrx_word' id='word_1_138' title='bbox 1133 1539 1165 1566; x_wconf 95'>of</span>
+      <span class='ocrx_word' id='word_1_139' title='bbox 1188 1540 1236 1566; x_wconf 95'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_20' title="bbox 187 1582 1236 1616; baseline 0.001 -8; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_140' title='bbox 187 1582 347 1609; x_wconf 92'>individual</span>
+      <span class='ocrx_word' id='word_1_141' title='bbox 372 1582 566 1609; x_wconf 91'>microrobots</span>
+      <span class='ocrx_word' id='word_1_142' title='bbox 589 1582 619 1608; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_143' title='bbox 643 1583 715 1609; x_wconf 95'>such</span>
+      <span class='ocrx_word' id='word_1_144' title='bbox 739 1590 756 1609; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_145' title='bbox 780 1590 844 1616; x_wconf 96'>way</span>
+      <span class='ocrx_word' id='word_1_146' title='bbox 868 1583 931 1609; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_147' title='bbox 955 1583 1003 1609; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_148' title='bbox 1027 1583 1127 1609; x_wconf 95'>robots</span>
+      <span class='ocrx_word' id='word_1_149' title='bbox 1153 1590 1236 1609; x_wconf 96'>move</span>
+     </span>
+     <span class='ocr_line' id='line_1_21' title="bbox 187 1625 1237 1659; baseline 0 -8; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_150' title='bbox 187 1625 353 1659; x_wconf 96'>differently</span>
+      <span class='ocrx_word' id='word_1_151' title='bbox 364 1625 443 1652; x_wconf 96'>from</span>
+      <span class='ocrx_word' id='word_1_152' title='bbox 453 1633 508 1652; x_wconf 96'>one</span>
+      <span class='ocrx_word' id='word_1_153' title='bbox 519 1626 642 1652; x_wconf 96'>another</span>
+      <span class='ocrx_word' id='word_1_154' title='bbox 654 1625 761 1659; x_wconf 96'>during</span>
+      <span class='ocrx_word' id='word_1_155' title='bbox 772 1625 903 1659; x_wconf 96'>portions</span>
+      <span class='ocrx_word' id='word_1_156' title='bbox 915 1625 947 1652; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_157' title='bbox 956 1626 1004 1652; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_158' title='bbox 1016 1626 1112 1659; x_wconf 96'>global</span>
+      <span class='ocrx_word' id='word_1_159' title='bbox 1124 1626 1237 1652; x_wconf 96'>control</span>
+     </span>
+     <span class='ocr_line' id='line_1_22' title="bbox 187 1668 1237 1702; baseline 0 -8; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_160' title='bbox 187 1668 287 1702; x_wconf 96'>signal.</span>
+      <span class='ocrx_word' id='word_1_161' title='bbox 305 1669 339 1694; x_wconf 96'>In</span>
+      <span class='ocrx_word' id='word_1_162' title='bbox 356 1668 412 1695; x_wconf 96'>this</span>
+      <span class='ocrx_word' id='word_1_163' title='bbox 429 1676 521 1702; x_wconf 96'>paper</span>
+      <span class='ocrx_word' id='word_1_164' title='bbox 537 1676 580 1695; x_wconf 96'>we</span>
+      <span class='ocrx_word' id='word_1_165' title='bbox 597 1669 716 1702; x_wconf 96'>analyze</span>
+      <span class='ocrx_word' id='word_1_166' title='bbox 733 1669 781 1695; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_167' title='bbox 798 1668 958 1702; x_wconf 96'>scalability</span>
+      <span class='ocrx_word' id='word_1_168' title='bbox 976 1668 1008 1695; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_169' title='bbox 1022 1669 1135 1695; x_wconf 95'>control</span>
+      <span class='ocrx_word' id='word_1_170' title='bbox 1152 1668 1181 1694; x_wconf 95'>in</span>
+      <span class='ocrx_word' id='word_1_171' title='bbox 1199 1676 1237 1695; x_wconf 96'>an</span>
+     </span>
+     <span class='ocr_line' id='line_1_23' title="bbox 187 1711 1236 1745; baseline 0 -7; x_size 35; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_172' title='bbox 187 1712 313 1738; x_wconf 95'>obstacle</span>
+      <span class='ocrx_word' id='word_1_173' title='bbox 341 1711 403 1738; x_wconf 95'>free</span>
+      <span class='ocrx_word' id='word_1_174' title='bbox 433 1711 647 1745; x_wconf 96'>configuration</span>
+      <span class='ocrx_word' id='word_1_175' title='bbox 677 1719 771 1745; x_wconf 96'>space.</span>
+      <span class='ocrx_word' id='word_1_176' title='bbox 801 1712 895 1738; x_wconf 95'>Based</span>
+      <span class='ocrx_word' id='word_1_177' title='bbox 925 1719 962 1738; x_wconf 94'>on</span>
+      <span class='ocrx_word' id='word_1_178' title='bbox 992 1712 1094 1738; x_wconf 94'>robust</span>
+      <span class='ocrx_word' id='word_1_179' title='bbox 1123 1712 1236 1738; x_wconf 95'>control</span>
+     </span>
+     <span class='ocr_line' id='line_1_24' title="bbox 187 1754 1236 1788; baseline -0.001 -7; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_180' title='bbox 187 1754 345 1788; x_wconf 96'>strategies,</span>
+      <span class='ocrx_word' id='word_1_181' title='bbox 357 1762 400 1781; x_wconf 96'>we</span>
+      <span class='ocrx_word' id='word_1_182' title='bbox 410 1754 508 1781; x_wconf 96'>derive</span>
+      <span class='ocrx_word' id='word_1_183' title='bbox 518 1755 566 1781; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_184' title='bbox 577 1755 690 1781; x_wconf 95'>control</span>
+      <span class='ocrx_word' id='word_1_185' title='bbox 701 1754 807 1788; x_wconf 96'>signals</span>
+      <span class='ocrx_word' id='word_1_186' title='bbox 818 1755 880 1781; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_187' title='bbox 891 1755 1047 1781; x_wconf 96'>command</span>
+      <span class='ocrx_word' id='word_1_188' title='bbox 1057 1762 1137 1781; x_wconf 96'>some</span>
+      <span class='ocrx_word' id='word_1_189' title='bbox 1148 1754 1180 1781; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_190' title='bbox 1188 1755 1236 1781; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_25' title="bbox 187 1798 1236 1832; baseline -0.001 -7; x_size 33; x_descenders 7; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_191' title='bbox 187 1799 286 1825; x_wconf 96'>robots</span>
+      <span class='ocrx_word' id='word_1_192' title='bbox 299 1800 329 1825; x_wconf 96'>to</span>
+      <span class='ocrx_word' id='word_1_193' title='bbox 342 1799 427 1825; x_wconf 96'>make</span>
+      <span class='ocrx_word' id='word_1_194' title='bbox 440 1806 576 1832; x_wconf 96'>progress</span>
+      <span class='ocrx_word' id='word_1_195' title='bbox 588 1799 701 1825; x_wconf 96'>toward</span>
+      <span class='ocrx_word' id='word_1_196' title='bbox 714 1799 762 1825; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_197' title='bbox 774 1799 848 1832; x_wconf 96'>goal,</span>
+      <span class='ocrx_word' id='word_1_198' title='bbox 862 1798 947 1825; x_wconf 96'>while</span>
+      <span class='ocrx_word' id='word_1_199' title='bbox 959 1799 1007 1825; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_200' title='bbox 1020 1799 1118 1825; x_wconf 95'>others</span>
+      <span class='ocrx_word' id='word_1_201' title='bbox 1131 1800 1194 1832; x_wconf 95'>stay</span>
+      <span class='ocrx_word' id='word_1_202' title='bbox 1207 1798 1236 1824; x_wconf 96'>in</span>
+     </span>
+     <span class='ocr_line' id='line_1_26' title="bbox 187 1841 1236 1875; baseline 0 -7; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_203' title='bbox 187 1842 270 1868; x_wconf 95'>small</span>
+      <span class='ocrx_word' id='word_1_204' title='bbox 287 1841 388 1874; x_wconf 96'>orbits,</span>
+      <span class='ocrx_word' id='word_1_205' title='bbox 405 1841 452 1868; x_wconf 96'>for</span>
+      <span class='ocrx_word' id='word_1_206' title='bbox 468 1842 579 1868; x_wconf 96'>several</span>
+      <span class='ocrx_word' id='word_1_207' title='bbox 596 1842 702 1868; x_wconf 96'>classes</span>
+      <span class='ocrx_word' id='word_1_208' title='bbox 719 1841 751 1868; x_wconf 93'>of</span>
+      <span class='ocrx_word' id='word_1_209' title='bbox 765 1841 970 1875; x_wconf 90'>steering-arm</span>
+      <span class='ocrx_word' id='word_1_210' title='bbox 986 1841 1166 1875; x_wconf 96'>geometries.</span>
+      <span class='ocrx_word' id='word_1_211' title='bbox 1184 1842 1236 1868; x_wconf 96'>We</span>
+     </span>
+     <span class='ocr_line' id='line_1_27' title="bbox 187 1884 1236 1918; baseline 0 -7; x_size 34; x_descenders 8; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_212' title='bbox 187 1885 247 1911; x_wconf 96'>also</span>
+      <span class='ocrx_word' id='word_1_213' title='bbox 264 1886 381 1918; x_wconf 95'>present</span>
+      <span class='ocrx_word' id='word_1_214' title='bbox 397 1892 414 1911; x_wconf 95'>a</span>
+      <span class='ocrx_word' id='word_1_215' title='bbox 432 1884 669 1918; x_wconf 95'>comprehensive</span>
+      <span class='ocrx_word' id='word_1_216' title='bbox 687 1884 812 1918; x_wconf 96'>analysis</span>
+      <span class='ocrx_word' id='word_1_217' title='bbox 829 1885 887 1911; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_218' title='bbox 904 1884 1090 1918; x_wconf 96'>comparison</span>
+      <span class='ocrx_word' id='word_1_219' title='bbox 1107 1885 1236 1911; x_wconf 95'>between</span>
+     </span>
+     <span class='ocr_line' id='line_1_28' title="bbox 187 1927 1236 1961; baseline 0.001 -8; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_220' title='bbox 187 1928 235 1954; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_221' title='bbox 259 1928 399 1954; x_wconf 96'>numbers</span>
+      <span class='ocrx_word' id='word_1_222' title='bbox 423 1927 456 1954; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_223' title='bbox 477 1927 614 1961; x_wconf 95'>required</span>
+      <span class='ocrx_word' id='word_1_224' title='bbox 638 1927 835 1961; x_wconf 96'>independent</span>
+      <span class='ocrx_word' id='word_1_225' title='bbox 859 1928 1021 1961; x_wconf 95'>pull-down</span>
+      <span class='ocrx_word' id='word_1_226' title='bbox 1045 1928 1103 1954; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_227' title='bbox 1127 1928 1236 1954; x_wconf 96'>release</span>
+     </span>
+     <span class='ocr_line' id='line_1_29' title="bbox 187 1970 1237 2004; baseline -0.001 -7; x_size 34; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_228' title='bbox 187 1971 322 2004; x_wconf 96'>voltages,</span>
+      <span class='ocrx_word' id='word_1_229' title='bbox 339 1970 570 2004; x_wconf 96'>demonstrating</span>
+      <span class='ocrx_word' id='word_1_230' title='bbox 585 1970 751 2004; x_wconf 96'>significant</span>
+      <span class='ocrx_word' id='word_1_231' title='bbox 766 1970 978 2004; x_wconf 96'>improvement</span>
+      <span class='ocrx_word' id='word_1_232' title='bbox 993 1970 1023 1996; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_233' title='bbox 1038 1972 1128 1997; x_wconf 94'>terms</span>
+      <span class='ocrx_word' id='word_1_234' title='bbox 1144 1970 1176 1997; x_wconf 94'>of</span>
+      <span class='ocrx_word' id='word_1_235' title='bbox 1189 1971 1237 1997; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_30' title="bbox 187 2013 1236 2047; baseline -0.001 -7; x_size 35; x_descenders 8; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_236' title='bbox 187 2013 336 2047; x_wconf 96'>efficiency</span>
+      <span class='ocrx_word' id='word_1_237' title='bbox 348 2021 380 2040; x_wconf 96'>as</span>
+      <span class='ocrx_word' id='word_1_238' title='bbox 391 2014 455 2040; x_wconf 95'>well</span>
+      <span class='ocrx_word' id='word_1_239' title='bbox 466 2021 497 2040; x_wconf 96'>as</span>
+      <span class='ocrx_word' id='word_1_240' title='bbox 509 2014 557 2040; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_241' title='bbox 569 2013 625 2040; x_wconf 96'>size</span>
+      <span class='ocrx_word' id='word_1_242' title='bbox 637 2013 669 2040; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_243' title='bbox 678 2014 725 2040; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_244' title='bbox 737 2014 850 2040; x_wconf 95'>control</span>
+      <span class='ocrx_word' id='word_1_245' title='bbox 861 2013 953 2047; x_wconf 96'>signal</span>
+      <span class='ocrx_word' id='word_1_246' title='bbox 964 2014 1118 2047; x_wconf 96'>presented</span>
+      <span class='ocrx_word' id='word_1_247' title='bbox 1130 2013 1159 2039; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_248' title='bbox 1171 2015 1236 2047; x_wconf 96'>past</span>
+     </span>
+     <span class='ocr_line' id='line_1_31' title="bbox 187 2056 1235 2090; baseline 0 -7; x_size 34; x_descenders 7; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_249' title='bbox 187 2057 277 2083; x_wconf 96'>work.</span>
+      <span class='ocrx_word' id='word_1_250' title='bbox 297 2056 362 2083; x_wconf 96'>Our</span>
+      <span class='ocrx_word' id='word_1_251' title='bbox 382 2056 507 2090; x_wconf 96'>analysis</span>
+      <span class='ocrx_word' id='word_1_252' title='bbox 527 2058 658 2090; x_wconf 96'>presents</span>
+      <span class='ocrx_word' id='word_1_253' title='bbox 678 2064 716 2083; x_wconf 96'>an</span>
+      <span class='ocrx_word' id='word_1_254' title='bbox 735 2056 896 2090; x_wconf 96'>important</span>
+      <span class='ocrx_word' id='word_1_255' title='bbox 916 2058 979 2090; x_wconf 96'>step</span>
+      <span class='ocrx_word' id='word_1_256' title='bbox 997 2056 1044 2083; x_wconf 96'>for</span>
+      <span class='ocrx_word' id='word_1_257' title='bbox 1064 2056 1235 2090; x_wconf 96'>developing</span>
+     </span>
+     <span class='ocr_line' id='line_1_32' title="bbox 187 2099 925 2126; baseline 0.001 -1; x_size 34.816513; x_descenders 7.8165116; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_258' title='bbox 187 2099 478 2126; x_wconf 91'>multi-microrobots</span>
+      <span class='ocrx_word' id='word_1_259' title='bbox 489 2100 602 2126; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_260' title='bbox 613 2099 646 2126; x_wconf 93'>of</span>
+      <span class='ocrx_word' id='word_1_261' title='bbox 654 2099 925 2126; x_wconf 91'>MicroStressBots.</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_4' title="bbox 187 2184 695 2261">
+    <p class='ocr_par' id='par_1_5' lang='eng' title="bbox 187 2184 695 2261">
+     <span class='ocr_line' id='line_1_33' title="bbox 187 2184 695 2218; baseline -0.002 -7; x_size 34; x_descenders 8; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_262' title='bbox 187 2185 357 2218; x_wconf 85'>Keywords:</span>
+      <span class='ocrx_word' id='word_1_263' title='bbox 419 2184 695 2211; x_wconf 72'>_multi-microrobot</span>
+     </span>
+     <span class='ocr_line' id='line_1_34' title="bbox 187 2228 544 2261; baseline -0.003 -7; x_size 34; x_descenders 8; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_264' title='bbox 187 2228 418 2254; x_wconf 92'>underactuated</span>
+      <span class='ocrx_word' id='word_1_265' title='bbox 429 2229 544 2261; x_wconf 96'>system.</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_5' title="bbox 753 2184 1235 2218">
+    <p class='ocr_par' id='par_1_6' lang='eng' title="bbox 753 2184 1235 2218">
+     <span class='ocr_line' id='line_1_35' title="bbox 753 2184 1235 2218; baseline -0.002 -7; x_size 33; x_descenders 7; x_ascenders 7">
+      <span class='ocrx_word' id='word_1_266' title='bbox 753 2186 873 2218; x_wconf 85'>systems</span>
+      <span class='ocrx_word' id='word_1_267' title='bbox 932 2185 1053 2217; x_wconf 85'>control,</span>
+      <span class='ocrx_word' id='word_1_268' title='bbox 1112 2184 1235 2217; x_wconf 94'>MEMS,</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_6' title="bbox 575 2313 881 2341">
+    <p class='ocr_par' id='par_1_7' lang='eng' title="bbox 575 2313 881 2341">
+     <span class='ocr_line' id='line_1_36' title="bbox 575 2313 881 2341; baseline 0 0; x_size 33.377777; x_descenders 5.3777776; x_ascenders 6">
+      <span class='ocrx_word' id='word_1_269' title='bbox 575 2313 595 2341; x_wconf 93'>I.</span>
+      <span class='ocrx_word' id='word_1_270' title='bbox 628 2313 881 2341; x_wconf 95'>INTRODUCTION</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_7' title="bbox 187 2425 1238 2990">
+    <p class='ocr_par' id='par_1_8' lang='eng' title="bbox 187 2425 1238 2846">
+     <span class='ocr_line' id='line_1_37' title="bbox 262 2425 1236 2462; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_271' title='bbox 262 2425 444 2453; x_wconf 96'>Microscale</span>
+      <span class='ocrx_word' id='word_1_272' title='bbox 468 2425 585 2453; x_wconf 96'>robotic</span>
+      <span class='ocrx_word' id='word_1_273' title='bbox 611 2430 738 2462; x_wconf 96'>systems</span>
+      <span class='ocrx_word' id='word_1_274' title='bbox 765 2425 840 2453; x_wconf 96'>have</span>
+      <span class='ocrx_word' id='word_1_275' title='bbox 867 2434 957 2462; x_wconf 96'>many</span>
+      <span class='ocrx_word' id='word_1_276' title='bbox 982 2425 1180 2462; x_wconf 95'>applications</span>
+      <span class='ocrx_word' id='word_1_277' title='bbox 1205 2425 1236 2453; x_wconf 95'>in</span>
+     </span>
+     <span class='ocr_line' id='line_1_38' title="bbox 188 2473 1236 2508; baseline 0 -7; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_278' title='bbox 188 2482 269 2501; x_wconf 87'>areas</span>
+      <span class='ocrx_word' id='word_1_279' title='bbox 315 2473 388 2501; x_wconf 87'>such</span>
+      <span class='ocrx_word' id='word_1_280' title='bbox 433 2482 464 2501; x_wconf 75'>as</span>
+      <span class='ocrx_word' id='word_1_281' title='bbox 508 2473 713 2501; x_wconf 75'>biomedicine</span>
+      <span class='ocrx_word' id='word_1_282' title='bbox 760 2473 813 2508; x_wconf 92'>[1],</span>
+      <span class='ocrx_word' id='word_1_283' title='bbox 859 2473 1056 2501; x_wconf 92'>surveillance</span>
+      <span class='ocrx_word' id='word_1_284' title='bbox 1104 2473 1157 2508; x_wconf 87'>[2],</span>
+      <span class='ocrx_word' id='word_1_285' title='bbox 1202 2482 1236 2501; x_wconf 87'>or</span>
+     </span>
+     <span class='ocr_line' id='line_1_39' title="bbox 187 2521 1238 2558; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_286' title='bbox 187 2521 437 2558; x_wconf 91'>microassembly</span>
+      <span class='ocrx_word' id='word_1_287' title='bbox 453 2521 505 2556; x_wconf 95'>[3].</span>
+      <span class='ocrx_word' id='word_1_288' title='bbox 521 2521 554 2549; x_wconf 93'>In</span>
+      <span class='ocrx_word' id='word_1_289' title='bbox 571 2521 611 2556; x_wconf 92'>[4,</span>
+      <span class='ocrx_word' id='word_1_290' title='bbox 626 2521 654 2555; x_wconf 96'>5,</span>
+      <span class='ocrx_word' id='word_1_291' title='bbox 670 2521 699 2556; x_wconf 96'>6]</span>
+      <span class='ocrx_word' id='word_1_292' title='bbox 717 2530 733 2549; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_293' title='bbox 746 2521 881 2558; x_wconf 95'>globally</span>
+      <span class='ocrx_word' id='word_1_294' title='bbox 894 2521 1091 2549; x_wconf 96'>controllable</span>
+      <span class='ocrx_word' id='word_1_295' title='bbox 1105 2521 1166 2550; x_wconf 96'>240</span>
+      <span class='ocrx_word' id='word_1_296' title='bbox 1184 2527 1238 2557; x_wconf 87'>Um</span>
+     </span>
+     <span class='ocr_line' id='line_1_40' title="bbox 188 2570 1236 2607; baseline 0.001 -10; x_size 37; x_descenders 8; x_ascenders 10">
+      <span class='ocrx_word' id='word_1_297' title='bbox 188 2578 208 2597; x_wconf 95'>x</span>
+      <span class='ocrx_word' id='word_1_298' title='bbox 268 2570 308 2599; x_wconf 94'>60</span>
+      <span class='ocrx_word' id='word_1_299' title='bbox 369 2576 423 2606; x_wconf 82'>um</span>
+      <span class='ocrx_word' id='word_1_300' title='bbox 482 2578 502 2597; x_wconf 91'>x</span>
+      <span class='ocrx_word' id='word_1_301' title='bbox 566 2570 602 2599; x_wconf 89'>10</span>
+      <span class='ocrx_word' id='word_1_302' title='bbox 663 2576 717 2606; x_wconf 2'>wum_</span>
+      <span class='ocrx_word' id='word_1_303' title='bbox 776 2570 889 2598; x_wconf 91'>mobile</span>
+      <span class='ocrx_word' id='word_1_304' title='bbox 908 2565 920 2611; x_wconf 13'>_</span>
+      <span class='ocrx_word' id='word_1_305' title='bbox 949 2570 1236 2607; x_wconf 87'>stress-engineered</span>
+     </span>
+     <span class='ocr_line' id='line_1_41' title="bbox 187 2617 1236 2654; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_306' title='bbox 187 2617 584 2645; x_wconf 91'>microelectromechanical</span>
+      <span class='ocrx_word' id='word_1_307' title='bbox 649 2622 776 2654; x_wconf 92'>systems</span>
+      <span class='ocrx_word' id='word_1_308' title='bbox 842 2617 988 2652; x_wconf 84'>(MEMS)</span>
+      <span class='ocrx_word' id='word_1_309' title='bbox 1004 2613 1023 2658; x_wconf 48'>_</span>
+      <span class='ocrx_word' id='word_1_310' title='bbox 1053 2617 1236 2645; x_wconf 66'>microrobot</span>
+     </span>
+     <span class='ocr_line' id='line_1_42' title="bbox 188 2665 1236 2702; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_311' title='bbox 188 2665 473 2700; x_wconf 92'>(MicroStressBot)</span>
+      <span class='ocrx_word' id='word_1_312' title='bbox 492 2665 517 2693; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_313' title='bbox 535 2665 701 2702; x_wconf 96'>presented.</span>
+      <span class='ocrx_word' id='word_1_314' title='bbox 722 2665 750 2693; x_wconf 92'>A</span>
+      <span class='ocrx_word' id='word_1_315' title='bbox 767 2665 1027 2694; x_wconf 91'>MicroStressBot</span>
+      <span class='ocrx_word' id='word_1_316' title='bbox 1044 2665 1179 2693; x_wconf 96'>contains</span>
+      <span class='ocrx_word' id='word_1_317' title='bbox 1200 2674 1236 2693; x_wconf 96'>an</span>
+     </span>
+     <span class='ocr_line' id='line_1_43' title="bbox 187 2713 1235 2750; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_318' title='bbox 187 2713 360 2741; x_wconf 92'>untethered</span>
+      <span class='ocrx_word' id='word_1_319' title='bbox 378 2713 493 2741; x_wconf 96'>scratch</span>
+      <span class='ocrx_word' id='word_1_320' title='bbox 509 2713 592 2741; x_wconf 96'>drive</span>
+      <span class='ocrx_word' id='word_1_321' title='bbox 611 2718 743 2741; x_wconf 96'>actuator</span>
+      <span class='ocrx_word' id='word_1_322' title='bbox 760 2713 896 2748; x_wconf 96'>(USDA)</span>
+      <span class='ocrx_word' id='word_1_323' title='bbox 917 2713 959 2748; x_wconf 96'>[7]</span>
+      <span class='ocrx_word' id='word_1_324' title='bbox 979 2713 1078 2741; x_wconf 96'>which</span>
+      <span class='ocrx_word' id='word_1_325' title='bbox 1094 2713 1235 2750; x_wconf 96'>provides</span>
+     </span>
+     <span class='ocr_line' id='line_1_44' title="bbox 187 2761 1235 2798; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_326' title='bbox 187 2761 316 2789; x_wconf 96'>forward</span>
+      <span class='ocrx_word' id='word_1_327' title='bbox 327 2761 513 2798; x_wconf 96'>propulsion,</span>
+      <span class='ocrx_word' id='word_1_328' title='bbox 528 2761 585 2789; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_329' title='bbox 598 2770 614 2789; x_wconf 93'>a</span>
+      <span class='ocrx_word' id='word_1_330' title='bbox 627 2761 836 2798; x_wconf 92'>steering-arm</span>
+      <span class='ocrx_word' id='word_1_331' title='bbox 848 2766 980 2789; x_wconf 96'>actuator</span>
+      <span class='ocrx_word' id='word_1_332' title='bbox 992 2761 1091 2789; x_wconf 96'>which</span>
+      <span class='ocrx_word' id='word_1_333' title='bbox 1103 2761 1235 2789; x_wconf 96'>controls</span>
+     </span>
+     <span class='ocr_line' id='line_1_45' title="bbox 187 2809 950 2846; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_334' title='bbox 187 2809 275 2837; x_wconf 96'>when</span>
+      <span class='ocrx_word' id='word_1_335' title='bbox 287 2809 335 2837; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_336' title='bbox 347 2809 435 2837; x_wconf 96'>robot</span>
+      <span class='ocrx_word' id='word_1_337' title='bbox 447 2818 552 2837; x_wconf 96'>moves</span>
+      <span class='ocrx_word' id='word_1_338' title='bbox 565 2809 596 2837; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_339' title='bbox 609 2809 731 2846; x_wconf 96'>straight</span>
+      <span class='ocrx_word' id='word_1_340' title='bbox 743 2809 803 2837; x_wconf 96'>line</span>
+      <span class='ocrx_word' id='word_1_341' title='bbox 816 2818 850 2837; x_wconf 96'>or</span>
+      <span class='ocrx_word' id='word_1_342' title='bbox 861 2814 950 2837; x_wconf 96'>turns.</span>
+     </span>
+    </p>
+
+    <p class='ocr_par' id='par_1_9' lang='eng' title="bbox 187 2857 1236 2990">
+     <span class='ocr_line' id='line_1_46' title="bbox 187 2857 1236 2894; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_343' title='bbox 187 2857 237 2885; x_wconf 95'>All</span>
+      <span class='ocrx_word' id='word_1_344' title='bbox 262 2857 345 2885; x_wconf 95'>these</span>
+      <span class='ocrx_word' id='word_1_345' title='bbox 370 2857 549 2885; x_wconf 93'>envisioned</span>
+      <span class='ocrx_word' id='word_1_346' title='bbox 574 2857 786 2885; x_wconf 92'>microrobotic</span>
+      <span class='ocrx_word' id='word_1_347' title='bbox 812 2857 1009 2894; x_wconf 96'>applications</span>
+      <span class='ocrx_word' id='word_1_348' title='bbox 1034 2857 1098 2894; x_wconf 96'>rely</span>
+      <span class='ocrx_word' id='word_1_349' title='bbox 1123 2866 1163 2885; x_wconf 94'>on</span>
+      <span class='ocrx_word' id='word_1_350' title='bbox 1188 2857 1236 2885; x_wconf 94'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_47' title="bbox 187 2905 1234 2942; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_351' title='bbox 187 2905 348 2933; x_wconf 96'>combined</span>
+      <span class='ocrx_word' id='word_1_352' title='bbox 363 2905 477 2933; x_wconf 96'>actions</span>
+      <span class='ocrx_word' id='word_1_353' title='bbox 491 2905 527 2933; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_354' title='bbox 538 2905 619 2942; x_wconf 96'>large</span>
+      <span class='ocrx_word' id='word_1_355' title='bbox 633 2905 758 2933; x_wconf 93'>number</span>
+      <span class='ocrx_word' id='word_1_356' title='bbox 772 2905 979 2933; x_wconf 92'>microrobots.</span>
+      <span class='ocrx_word' id='word_1_357' title='bbox 995 2905 1057 2933; x_wconf 96'>The</span>
+      <span class='ocrx_word' id='word_1_358' title='bbox 1071 2905 1143 2942; x_wconf 96'>high</span>
+      <span class='ocrx_word' id='word_1_359' title='bbox 1156 2905 1234 2933; x_wconf 96'>level</span>
+     </span>
+     <span class='ocr_line' id='line_1_48' title="bbox 187 2953 1235 2990; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_360' title='bbox 187 2953 222 2981; x_wconf 93'>of</span>
+      <span class='ocrx_word' id='word_1_361' title='bbox 244 2953 489 2981; x_wconf 91'>underactuation</span>
+      <span class='ocrx_word' id='word_1_362' title='bbox 513 2958 647 2990; x_wconf 96'>presents</span>
+      <span class='ocrx_word' id='word_1_363' title='bbox 673 2953 704 2981; x_wconf 94'>in</span>
+      <span class='ocrx_word' id='word_1_364' title='bbox 729 2953 803 2981; x_wconf 94'>such</span>
+      <span class='ocrx_word' id='word_1_365' title='bbox 828 2958 956 2990; x_wconf 96'>systems</span>
+      <span class='ocrx_word' id='word_1_366' title='bbox 983 2953 1035 2988; x_wconf 96'>(all</span>
+      <span class='ocrx_word' id='word_1_367' title='bbox 1060 2953 1162 2981; x_wconf 96'>robots</span>
+      <span class='ocrx_word' id='word_1_368' title='bbox 1188 2962 1235 2981; x_wconf 96'>are</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_carea' id='block_1_8' title="bbox 182 3014 1067 3078">
+    <p class='ocr_par' id='par_1_10' lang='eng' title="bbox 182 3014 1067 3078">
+     <span class='ocr_line' id='line_1_49' title="bbox 191 3014 1067 3041; baseline 0 -1; x_size 28.32258; x_descenders 5.3225803; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_369' title='bbox 191 3014 310 3040; x_wconf 79'>“Contact:</span>
+      <span class='ocrx_word' id='word_1_370' title='bbox 322 3017 401 3040; x_wconf 92'>Vahid</span>
+      <span class='ocrx_word' id='word_1_371' title='bbox 411 3018 537 3040; x_wconf 92'>Foroutan.</span>
+      <span class='ocrx_word' id='word_1_372' title='bbox 548 3017 606 3040; x_wconf 92'>Tel.:</span>
+      <span class='ocrx_word' id='word_1_373' title='bbox 618 3017 649 3040; x_wconf 96'>+1</span>
+      <span class='ocrx_word' id='word_1_374' title='bbox 663 3017 710 3040; x_wconf 96'>312</span>
+      <span class='ocrx_word' id='word_1_375' title='bbox 721 3017 768 3041; x_wconf 96'>509</span>
+      <span class='ocrx_word' id='word_1_376' title='bbox 778 3017 850 3040; x_wconf 96'>0620.</span>
+      <span class='ocrx_word' id='word_1_377' title='bbox 861 3017 952 3040; x_wconf 96'>E-mail</span>
+      <span class='ocrx_word' id='word_1_378' title='bbox 962 3017 1067 3040; x_wconf 95'>address:</span>
+     </span>
+     <span class='ocr_line' id='line_1_50' title="bbox 182 3055 413 3078; baseline 0 0; x_size 28.32258; x_descenders 5.3225803; x_ascenders 8">
+      <span class='ocrx_word' id='word_1_379' title='bbox 182 3055 284 3078; x_wconf 91'>vforou2</span>
+      <span class='ocrx_word' id='word_1_380' title='bbox 290 3055 413 3078; x_wconf 92'>@uic.edu</span>
+     </span>
+    </p>
+   </div>
+   <div class='ocr_separator' id='block_1_9' title="bbox 181 3000 1232 3002"></div>
+   <div class='ocr_carea' id='block_1_10' title="bbox 1312 1022 2366 2927">
+    <p class='ocr_par' id='par_1_11' lang='eng' title="bbox 1313 1022 2362 1155">
+     <span class='ocr_line' id='line_1_51' title="bbox 1313 1022 2362 1059; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_381' title='bbox 1313 1022 1480 1050; x_wconf 96'>controlled</span>
+      <span class='ocrx_word' id='word_1_382' title='bbox 1509 1022 1549 1059; x_wconf 96'>by</span>
+      <span class='ocrx_word' id='word_1_383' title='bbox 1579 1031 1595 1050; x_wconf 95'>a</span>
+      <span class='ocrx_word' id='word_1_384' title='bbox 1624 1022 1721 1059; x_wconf 95'>single</span>
+      <span class='ocrx_word' id='word_1_385' title='bbox 1751 1022 1853 1059; x_wconf 95'>global</span>
+      <span class='ocrx_word' id='word_1_386' title='bbox 1883 1022 1999 1050; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_387' title='bbox 2029 1022 2149 1059; x_wconf 95'>signal),</span>
+      <span class='ocrx_word' id='word_1_388' title='bbox 2180 1022 2283 1050; x_wconf 83'>makes</span>
+      <span class='ocrx_word' id='word_1_389' title='bbox 2314 1022 2362 1050; x_wconf 83'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_52' title="bbox 1314 1070 2361 1107; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_390' title='bbox 1314 1070 1530 1098; x_wconf 96'>simultaneous</span>
+      <span class='ocrx_word' id='word_1_391' title='bbox 1544 1070 1659 1098; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_392' title='bbox 1672 1070 1708 1098; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_393' title='bbox 1719 1070 1834 1098; x_wconf 93'>several</span>
+      <span class='ocrx_word' id='word_1_394' title='bbox 1848 1070 2045 1098; x_wconf 92'>microrobots</span>
+      <span class='ocrx_word' id='word_1_395' title='bbox 2060 1070 2266 1107; x_wconf 96'>significantly</span>
+      <span class='ocrx_word' id='word_1_396' title='bbox 2278 1079 2361 1098; x_wconf 96'>more</span>
+     </span>
+     <span class='ocr_line' id='line_1_53' title="bbox 1313 1118 2075 1155; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_397' title='bbox 1313 1118 1505 1155; x_wconf 96'>challenging</span>
+      <span class='ocrx_word' id='word_1_398' title='bbox 1518 1118 1588 1146; x_wconf 96'>than</span>
+      <span class='ocrx_word' id='word_1_399' title='bbox 1600 1118 1715 1146; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_400' title='bbox 1728 1118 1764 1146; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_401' title='bbox 1774 1118 1870 1155; x_wconf 93'>single</span>
+      <span class='ocrx_word' id='word_1_402' title='bbox 1883 1118 2075 1146; x_wconf 91'>microrobot.</span>
+     </span>
+    </p>
+
+    <p class='ocr_par' id='par_1_12' lang='eng' title="bbox 1312 1166 2366 2113">
+     <span class='ocr_line' id='line_1_54' title="bbox 1388 1166 2362 1203; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_403' title='bbox 1388 1166 1577 1203; x_wconf 96'>Controlling</span>
+      <span class='ocrx_word' id='word_1_404' title='bbox 1589 1175 1605 1194; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_405' title='bbox 1615 1166 1790 1194; x_wconf 96'>distributed</span>
+      <span class='ocrx_word' id='word_1_406' title='bbox 1802 1171 1915 1203; x_wconf 96'>system</span>
+      <span class='ocrx_word' id='word_1_407' title='bbox 1924 1166 1960 1194; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_408' title='bbox 1968 1175 2058 1203; x_wconf 95'>many</span>
+      <span class='ocrx_word' id='word_1_409' title='bbox 2068 1166 2190 1194; x_wconf 96'>devices</span>
+      <span class='ocrx_word' id='word_1_410' title='bbox 2201 1166 2262 1194; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_411' title='bbox 2271 1166 2362 1194; x_wconf 96'>differ</span>
+     </span>
+     <span class='ocr_line' id='line_1_55' title="bbox 1313 1214 2362 1251; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_412' title='bbox 1313 1214 1344 1242; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_413' title='bbox 1358 1214 1503 1242; x_wconf 96'>behavior</span>
+      <span class='ocrx_word' id='word_1_414' title='bbox 1517 1214 1586 1242; x_wconf 96'>falls</span>
+      <span class='ocrx_word' id='word_1_415' title='bbox 1602 1214 1696 1242; x_wconf 96'>under</span>
+      <span class='ocrx_word' id='word_1_416' title='bbox 1710 1214 1758 1242; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_417' title='bbox 1774 1219 1902 1251; x_wconf 96'>concept</span>
+      <span class='ocrx_word' id='word_1_418' title='bbox 1917 1214 1953 1242; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_419' title='bbox 1965 1214 2127 1242; x_wconf 96'>Ensemble</span>
+      <span class='ocrx_word' id='word_1_420' title='bbox 2143 1214 2268 1243; x_wconf 96'>Control</span>
+      <span class='ocrx_word' id='word_1_421' title='bbox 2285 1214 2362 1249; x_wconf 96'>(EC)</span>
+     </span>
+     <span class='ocr_line' id='line_1_56' title="bbox 1316 1261 2363 1298; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_422' title='bbox 1316 1261 1355 1296; x_wconf 92'>[8,</span>
+      <span class='ocrx_word' id='word_1_423' title='bbox 1373 1261 1403 1296; x_wconf 96'>9]</span>
+      <span class='ocrx_word' id='word_1_424' title='bbox 1423 1261 1480 1289; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_425' title='bbox 1496 1261 1607 1290; x_wconf 96'>Global</span>
+      <span class='ocrx_word' id='word_1_426' title='bbox 1624 1261 1749 1290; x_wconf 96'>Control</span>
+      <span class='ocrx_word' id='word_1_427' title='bbox 1767 1261 1915 1290; x_wconf 96'>Selective</span>
+      <span class='ocrx_word' id='word_1_428' title='bbox 1932 1261 2088 1298; x_wconf 93'>Response</span>
+      <span class='ocrx_word' id='word_1_429' title='bbox 2106 1261 2239 1296; x_wconf 92'>(GCSR)</span>
+      <span class='ocrx_word' id='word_1_430' title='bbox 2259 1261 2312 1296; x_wconf 96'>[6].</span>
+      <span class='ocrx_word' id='word_1_431' title='bbox 2330 1261 2363 1289; x_wconf 97'>In</span>
+     </span>
+     <span class='ocr_line' id='line_1_57' title="bbox 1313 1309 2362 1344; baseline 0 -7; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_432' title='bbox 1313 1309 1475 1337; x_wconf 95'>Ensemble</span>
+      <span class='ocrx_word' id='word_1_433' title='bbox 1519 1309 1644 1338; x_wconf 94'>Control</span>
+      <span class='ocrx_word' id='word_1_434' title='bbox 1689 1309 1766 1344; x_wconf 96'>(EC)</span>
+      <span class='ocrx_word' id='word_1_435' title='bbox 1811 1309 1860 1337; x_wconf 95'>the</span>
+      <span class='ocrx_word' id='word_1_436' title='bbox 1903 1309 2005 1337; x_wconf 95'>robots</span>
+      <span class='ocrx_word' id='word_1_437' title='bbox 2051 1318 2100 1337; x_wconf 95'>are</span>
+      <span class='ocrx_word' id='word_1_438' title='bbox 2145 1309 2286 1337; x_wconf 90'>modeled</span>
+      <span class='ocrx_word' id='word_1_439' title='bbox 2331 1318 2362 1337; x_wconf 90'>as</span>
+     </span>
+     <span class='ocr_line' id='line_1_58' title="bbox 1313 1357 2362 1394; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_440' title='bbox 1313 1357 1551 1385; x_wconf 92'>nonholonomic</span>
+      <span class='ocrx_word' id='word_1_441' title='bbox 1573 1357 1727 1394; x_wconf 92'>unicycles</span>
+      <span class='ocrx_word' id='word_1_442' title='bbox 1750 1357 1822 1385; x_wconf 96'>with</span>
+      <span class='ocrx_word' id='word_1_443' title='bbox 1843 1357 2091 1394; x_wconf 95'>inhomogeneity</span>
+      <span class='ocrx_word' id='word_1_444' title='bbox 2112 1357 2142 1385; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_445' title='bbox 2163 1357 2281 1394; x_wconf 96'>turning</span>
+      <span class='ocrx_word' id='word_1_446' title='bbox 2304 1357 2362 1385; x_wconf 96'>and</span>
+     </span>
+     <span class='ocr_line' id='line_1_59' title="bbox 1313 1405 2362 1442; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_447' title='bbox 1313 1405 1407 1433; x_wconf 96'>linear</span>
+      <span class='ocrx_word' id='word_1_448' title='bbox 1418 1405 1557 1442; x_wconf 96'>velocity.</span>
+      <span class='ocrx_word' id='word_1_449' title='bbox 1572 1405 1619 1442; x_wconf 96'>By</span>
+      <span class='ocrx_word' id='word_1_450' title='bbox 1630 1405 1717 1442; x_wconf 96'>using</span>
+      <span class='ocrx_word' id='word_1_451' title='bbox 1731 1410 1803 1433; x_wconf 96'>state</span>
+      <span class='ocrx_word' id='word_1_452' title='bbox 1816 1405 1965 1433; x_wconf 96'>feedback</span>
+      <span class='ocrx_word' id='word_1_453' title='bbox 1975 1405 2091 1433; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_454' title='bbox 2102 1405 2214 1442; x_wconf 96'>policy,</span>
+      <span class='ocrx_word' id='word_1_455' title='bbox 2227 1405 2362 1442; x_wconf 96'>globally</span>
+     </span>
+     <span class='ocr_line' id='line_1_60' title="bbox 1314 1453 2362 1490; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_456' title='bbox 1314 1453 1557 1490; x_wconf 96'>asymptotically</span>
+      <span class='ocrx_word' id='word_1_457' title='bbox 1584 1453 1677 1481; x_wconf 96'>stable</span>
+      <span class='ocrx_word' id='word_1_458' title='bbox 1705 1453 1860 1481; x_wconf 96'>ensemble</span>
+      <span class='ocrx_word' id='word_1_459' title='bbox 1887 1453 1923 1481; x_wconf 93'>of</span>
+      <span class='ocrx_word' id='word_1_460' title='bbox 1947 1453 2100 1490; x_wconf 92'>unicycles</span>
+      <span class='ocrx_word' id='word_1_461' title='bbox 2128 1453 2295 1481; x_wconf 95'>controlled</span>
+      <span class='ocrx_word' id='word_1_462' title='bbox 2321 1453 2362 1490; x_wconf 95'>by</span>
+     </span>
+     <span class='ocr_line' id='line_1_61' title="bbox 1313 1501 2363 1538; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_463' title='bbox 1313 1501 1446 1529; x_wconf 96'>uniform</span>
+      <span class='ocrx_word' id='word_1_464' title='bbox 1455 1501 1570 1529; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_465' title='bbox 1581 1501 1690 1538; x_wconf 96'>inputs,</span>
+      <span class='ocrx_word' id='word_1_466' title='bbox 1701 1501 1726 1529; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_467' title='bbox 1738 1501 1892 1529; x_wconf 96'>achieved.</span>
+      <span class='ocrx_word' id='word_1_468' title='bbox 1904 1501 1928 1529; x_wconf 96'>It</span>
+      <span class='ocrx_word' id='word_1_469' title='bbox 1938 1501 1990 1529; x_wconf 96'>has</span>
+      <span class='ocrx_word' id='word_1_470' title='bbox 2000 1501 2078 1529; x_wconf 96'>been</span>
+      <span class='ocrx_word' id='word_1_471' title='bbox 2089 1501 2194 1529; x_wconf 96'>shown</span>
+      <span class='ocrx_word' id='word_1_472' title='bbox 2204 1501 2235 1529; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_473' title='bbox 2248 1501 2289 1536; x_wconf 96'>[9]</span>
+      <span class='ocrx_word' id='word_1_474' title='bbox 2302 1501 2363 1529; x_wconf 96'>that</span>
+     </span>
+     <span class='ocr_line' id='line_1_62' title="bbox 1313 1549 2362 1586; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_475' title='bbox 1313 1549 1361 1577; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_476' title='bbox 1387 1549 1541 1577; x_wconf 96'>ensemble</span>
+      <span class='ocrx_word' id='word_1_477' title='bbox 1567 1549 1603 1577; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_478' title='bbox 1624 1549 1862 1577; x_wconf 92'>nonholonomic</span>
+      <span class='ocrx_word' id='word_1_479' title='bbox 1888 1549 2041 1586; x_wconf 91'>unicycles</span>
+      <span class='ocrx_word' id='word_1_480' title='bbox 2068 1549 2092 1577; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_481' title='bbox 2119 1549 2362 1586; x_wconf 95'>asymptotically</span>
+     </span>
+     <span class='ocr_line' id='line_1_63' title="bbox 1314 1597 2361 1634; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_482' title='bbox 1314 1597 1408 1625; x_wconf 96'>stable</span>
+      <span class='ocrx_word' id='word_1_483' title='bbox 1428 1597 1469 1634; x_wconf 96'>by</span>
+      <span class='ocrx_word' id='word_1_484' title='bbox 1488 1597 1576 1634; x_wconf 96'>using</span>
+      <span class='ocrx_word' id='word_1_485' title='bbox 1597 1606 1613 1625; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_486' title='bbox 1634 1597 1760 1625; x_wconf 96'>suitable</span>
+      <span class='ocrx_word' id='word_1_487' title='bbox 1781 1597 1948 1634; x_wconf 96'>Lyapunov</span>
+      <span class='ocrx_word' id='word_1_488' title='bbox 1968 1597 2112 1625; x_wconf 96'>function.</span>
+      <span class='ocrx_word' id='word_1_489' title='bbox 2135 1597 2290 1634; x_wconf 96'>Although</span>
+      <span class='ocrx_word' id='word_1_490' title='bbox 2310 1597 2361 1626; x_wconf 96'>EC</span>
+     </span>
+     <span class='ocr_line' id='line_1_64' title="bbox 1312 1645 2361 1682; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_491' title='bbox 1312 1645 1453 1682; x_wconf 96'>provides</span>
+      <span class='ocrx_word' id='word_1_492' title='bbox 1469 1645 1636 1682; x_wconf 96'>promising</span>
+      <span class='ocrx_word' id='word_1_493' title='bbox 1653 1645 1768 1673; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_494' title='bbox 1784 1645 1888 1682; x_wconf 96'>policy</span>
+      <span class='ocrx_word' id='word_1_495' title='bbox 1903 1650 1933 1673; x_wconf 96'>to</span>
+      <span class='ocrx_word' id='word_1_496' title='bbox 1950 1654 2008 1682; x_wconf 96'>any</span>
+      <span class='ocrx_word' id='word_1_497' title='bbox 2023 1645 2149 1673; x_wconf 96'>number</span>
+      <span class='ocrx_word' id='word_1_498' title='bbox 2164 1645 2200 1673; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_499' title='bbox 2212 1645 2314 1673; x_wconf 96'>robots</span>
+      <span class='ocrx_word' id='word_1_500' title='bbox 2331 1645 2361 1673; x_wconf 96'>in</span>
+     </span>
+     <span class='ocr_line' id='line_1_65' title="bbox 1313 1693 2366 1730; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_501' title='bbox 1313 1693 1418 1730; x_wconf 96'>theory</span>
+      <span class='ocrx_word' id='word_1_502' title='bbox 1432 1693 1484 1721; x_wconf 96'>but</span>
+      <span class='ocrx_word' id='word_1_503' title='bbox 1499 1693 1530 1721; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_504' title='bbox 1544 1693 1674 1730; x_wconf 96'>practice</span>
+      <span class='ocrx_word' id='word_1_505' title='bbox 1690 1693 1712 1721; x_wconf 96'>it</span>
+      <span class='ocrx_word' id='word_1_506' title='bbox 1727 1693 1751 1721; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_507' title='bbox 1768 1698 1820 1721; x_wconf 96'>not</span>
+      <span class='ocrx_word' id='word_1_508' title='bbox 1836 1693 2003 1721; x_wconf 96'>successful</span>
+      <span class='ocrx_word' id='word_1_509' title='bbox 2019 1693 2067 1721; x_wconf 96'>for</span>
+      <span class='ocrx_word' id='word_1_510' title='bbox 2082 1702 2164 1721; x_wconf 96'>more</span>
+      <span class='ocrx_word' id='word_1_511' title='bbox 2180 1693 2250 1721; x_wconf 96'>than</span>
+      <span class='ocrx_word' id='word_1_512' title='bbox 2265 1698 2314 1721; x_wconf 96'>ten</span>
+      <span class='ocrx_word' id='word_1_513' title='bbox 2330 1693 2366 1721; x_wconf 96'>of</span>
+     </span>
+     <span class='ocr_line' id='line_1_66' title="bbox 1312 1741 2362 1778; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_514' title='bbox 1312 1741 1415 1769; x_wconf 96'>robots</span>
+      <span class='ocrx_word' id='word_1_515' title='bbox 1427 1741 1484 1769; x_wconf 96'>due</span>
+      <span class='ocrx_word' id='word_1_516' title='bbox 1496 1746 1526 1769; x_wconf 96'>to</span>
+      <span class='ocrx_word' id='word_1_517' title='bbox 1537 1741 1585 1769; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_518' title='bbox 1596 1741 1712 1769; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_519' title='bbox 1723 1750 1803 1769; x_wconf 96'>error</span>
+      <span class='ocrx_word' id='word_1_520' title='bbox 1813 1741 1940 1778; x_wconf 96'>(system</span>
+      <span class='ocrx_word' id='word_1_521' title='bbox 1950 1741 2059 1776; x_wconf 96'>noise),</span>
+      <span class='ocrx_word' id='word_1_522' title='bbox 2072 1741 2171 1769; x_wconf 96'>which</span>
+      <span class='ocrx_word' id='word_1_523' title='bbox 2182 1741 2301 1769; x_wconf 96'>cancels</span>
+      <span class='ocrx_word' id='word_1_524' title='bbox 2314 1741 2362 1769; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_67' title="bbox 1313 1789 2363 1826; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_525' title='bbox 1313 1789 1561 1826; x_wconf 96'>inhomogeneity</span>
+      <span class='ocrx_word' id='word_1_526' title='bbox 1577 1789 1678 1817; x_wconf 96'>effect.</span>
+      <span class='ocrx_word' id='word_1_527' title='bbox 1698 1789 1775 1817; x_wconf 96'>Also</span>
+      <span class='ocrx_word' id='word_1_528' title='bbox 1792 1789 1842 1818; x_wconf 95'>EC</span>
+      <span class='ocrx_word' id='word_1_529' title='bbox 1859 1789 1951 1817; x_wconf 96'>needs</span>
+      <span class='ocrx_word' id='word_1_530' title='bbox 1968 1789 2083 1826; x_wconf 96'>perfect</span>
+      <span class='ocrx_word' id='word_1_531' title='bbox 2100 1794 2173 1817; x_wconf 96'>state</span>
+      <span class='ocrx_word' id='word_1_532' title='bbox 2190 1789 2363 1817; x_wconf 96'>estimation</span>
+     </span>
+     <span class='ocr_line' id='line_1_68' title="bbox 1314 1836 2362 1873; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_533' title='bbox 1314 1836 1371 1864; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_534' title='bbox 1386 1836 1434 1864; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_535' title='bbox 1450 1836 1624 1864; x_wconf 96'>controllers</span>
+      <span class='ocrx_word' id='word_1_536' title='bbox 1639 1836 1777 1873; x_wconf 96'>required</span>
+      <span class='ocrx_word' id='word_1_537' title='bbox 1793 1841 1821 1864; x_wconf 96'>at</span>
+      <span class='ocrx_word' id='word_1_538' title='bbox 1836 1841 1925 1864; x_wconf 96'>worst</span>
+      <span class='ocrx_word' id='word_1_539' title='bbox 1941 1845 1957 1864; x_wconf 95'>a</span>
+      <span class='ocrx_word' id='word_1_540' title='bbox 1972 1836 2078 1864; x_wconf 95'>matrix</span>
+      <span class='ocrx_word' id='word_1_541' title='bbox 2093 1836 2246 1864; x_wconf 96'>inversion</span>
+      <span class='ocrx_word' id='word_1_542' title='bbox 2261 1836 2319 1864; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_543' title='bbox 2334 1841 2362 1864; x_wconf 96'>at</span>
+     </span>
+     <span class='ocr_line' id='line_1_69' title="bbox 1312 1884 2363 1921; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_544' title='bbox 1312 1884 1379 1912; x_wconf 96'>best</span>
+      <span class='ocrx_word' id='word_1_545' title='bbox 1391 1893 1407 1912; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_546' title='bbox 1420 1884 1602 1912; x_wconf 96'>summation</span>
+      <span class='ocrx_word' id='word_1_547' title='bbox 1613 1893 1686 1912; x_wconf 95'>over</span>
+      <span class='ocrx_word' id='word_1_548' title='bbox 1698 1884 1736 1912; x_wconf 96'>all</span>
+      <span class='ocrx_word' id='word_1_549' title='bbox 1748 1884 1836 1912; x_wconf 96'>robot</span>
+      <span class='ocrx_word' id='word_1_550' title='bbox 1848 1889 1936 1912; x_wconf 96'>states</span>
+      <span class='ocrx_word' id='word_1_551' title='bbox 1950 1884 2050 1912; x_wconf 96'>which</span>
+      <span class='ocrx_word' id='word_1_552' title='bbox 2061 1884 2086 1912; x_wconf 95'>is</span>
+      <span class='ocrx_word' id='word_1_553' title='bbox 2099 1889 2151 1912; x_wconf 95'>not</span>
+      <span class='ocrx_word' id='word_1_554' title='bbox 2161 1884 2303 1921; x_wconf 96'>practical</span>
+      <span class='ocrx_word' id='word_1_555' title='bbox 2316 1884 2363 1912; x_wconf 96'>for</span>
+     </span>
+     <span class='ocr_line' id='line_1_70' title="bbox 1313 1932 2362 1969; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_556' title='bbox 1313 1932 1394 1969; x_wconf 96'>large</span>
+      <span class='ocrx_word' id='word_1_557' title='bbox 1405 1932 1532 1960; x_wconf 96'>number</span>
+      <span class='ocrx_word' id='word_1_558' title='bbox 1542 1932 1578 1960; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_559' title='bbox 1584 1932 1695 1960; x_wconf 96'>robots.</span>
+      <span class='ocrx_word' id='word_1_560' title='bbox 1709 1932 1742 1960; x_wconf 96'>In</span>
+      <span class='ocrx_word' id='word_1_561' title='bbox 1756 1932 1809 1967; x_wconf 96'>[9],</span>
+      <span class='ocrx_word' id='word_1_562' title='bbox 1822 1932 1870 1960; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_563' title='bbox 1881 1932 1997 1960; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_564' title='bbox 2008 1932 2111 1969; x_wconf 96'>policy</span>
+      <span class='ocrx_word' id='word_1_565' title='bbox 2121 1932 2146 1960; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_566' title='bbox 2157 1932 2251 1960; x_wconf 96'>based</span>
+      <span class='ocrx_word' id='word_1_567' title='bbox 2262 1941 2302 1960; x_wconf 96'>on</span>
+      <span class='ocrx_word' id='word_1_568' title='bbox 2313 1932 2362 1960; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_71' title="bbox 1312 1980 2360 2017; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_569' title='bbox 1312 1980 1415 2008; x_wconf 96'>robots</span>
+      <span class='ocrx_word' id='word_1_570' title='bbox 1439 1980 1517 2008; x_wconf 96'>local</span>
+      <span class='ocrx_word' id='word_1_571' title='bbox 1541 1980 1714 2008; x_wconf 96'>coordinate</span>
+      <span class='ocrx_word' id='word_1_572' title='bbox 1739 1980 1796 2008; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_573' title='bbox 1820 1980 1868 2008; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_574' title='bbox 1892 1980 2050 2017; x_wconf 96'>trajectory</span>
+      <span class='ocrx_word' id='word_1_575' title='bbox 2072 1980 2108 2008; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_576' title='bbox 2128 1980 2203 2008; x_wconf 96'>each</span>
+      <span class='ocrx_word' id='word_1_577' title='bbox 2225 1980 2313 2008; x_wconf 96'>robot</span>
+      <span class='ocrx_word' id='word_1_578' title='bbox 2336 1980 2360 2008; x_wconf 96'>is</span>
+     </span>
+     <span class='ocr_line' id='line_1_72' title="bbox 1313 2028 2363 2065; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_579' title='bbox 1313 2028 1515 2065; x_wconf 96'>independent</span>
+      <span class='ocrx_word' id='word_1_580' title='bbox 1531 2028 1589 2056; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_581' title='bbox 1605 2028 1772 2065; x_wconf 95'>disregards</span>
+      <span class='ocrx_word' id='word_1_582' title='bbox 1790 2028 1940 2062; x_wconf 96'>collision,</span>
+      <span class='ocrx_word' id='word_1_583' title='bbox 1958 2028 2057 2056; x_wconf 96'>which</span>
+      <span class='ocrx_word' id='word_1_584' title='bbox 2073 2028 2098 2056; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_585' title='bbox 2115 2028 2299 2065; x_wconf 95'>impractical</span>
+      <span class='ocrx_word' id='word_1_586' title='bbox 2316 2028 2363 2056; x_wconf 96'>for</span>
+     </span>
+     <span class='ocr_line' id='line_1_73' title="bbox 1314 2076 2106 2113; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_587' title='bbox 1314 2085 1372 2113; x_wconf 93'>any</span>
+      <span class='ocrx_word' id='word_1_588' title='bbox 1384 2076 1596 2104; x_wconf 92'>microrobotic</span>
+      <span class='ocrx_word' id='word_1_589' title='bbox 1610 2081 1723 2113; x_wconf 96'>system</span>
+      <span class='ocrx_word' id='word_1_590' title='bbox 1735 2076 1792 2104; x_wconf 96'>due</span>
+      <span class='ocrx_word' id='word_1_591' title='bbox 1805 2081 1836 2104; x_wconf 93'>to</span>
+      <span class='ocrx_word' id='word_1_592' title='bbox 1850 2076 1977 2105; x_wconf 93'>Stiction</span>
+      <span class='ocrx_word' id='word_1_593' title='bbox 1989 2076 2106 2104; x_wconf 96'>effects.</span>
+     </span>
+    </p>
+
+    <p class='ocr_par' id='par_1_13' lang='eng' title="bbox 1312 2124 2365 2592">
+     <span class='ocr_line' id='line_1_74' title="bbox 1388 2124 2365 2161; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_594' title='bbox 1388 2124 1548 2158; x_wconf 96'>However,</span>
+      <span class='ocrx_word' id='word_1_595' title='bbox 1562 2124 1592 2152; x_wconf 95'>in</span>
+      <span class='ocrx_word' id='word_1_596' title='bbox 1605 2124 1662 2152; x_wconf 96'>this</span>
+      <span class='ocrx_word' id='word_1_597' title='bbox 1674 2133 1775 2161; x_wconf 96'>paper,</span>
+      <span class='ocrx_word' id='word_1_598' title='bbox 1790 2133 1835 2152; x_wconf 96'>we</span>
+      <span class='ocrx_word' id='word_1_599' title='bbox 1847 2129 1967 2161; x_wconf 96'>present</span>
+      <span class='ocrx_word' id='word_1_600' title='bbox 1979 2124 2027 2152; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_601' title='bbox 2041 2124 2145 2161; x_wconf 96'>theory</span>
+      <span class='ocrx_word' id='word_1_602' title='bbox 2158 2124 2215 2152; x_wconf 96'>and</span>
+      <span class='ocrx_word' id='word_1_603' title='bbox 2227 2124 2320 2161; x_wconf 96'>proof</span>
+      <span class='ocrx_word' id='word_1_604' title='bbox 2329 2124 2365 2152; x_wconf 96'>of</span>
+     </span>
+     <span class='ocr_line' id='line_1_75' title="bbox 1314 2172 2360 2209; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_605' title='bbox 1314 2181 1330 2200; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_606' title='bbox 1350 2172 1440 2200; x_wconf 96'>novel</span>
+      <span class='ocrx_word' id='word_1_607' title='bbox 1461 2172 1576 2200; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_608' title='bbox 1598 2172 1717 2209; x_wconf 96'>voltage</span>
+      <span class='ocrx_word' id='word_1_609' title='bbox 1739 2172 1877 2200; x_wconf 96'>methods</span>
+      <span class='ocrx_word' id='word_1_610' title='bbox 1899 2172 1946 2200; x_wconf 96'>for</span>
+      <span class='ocrx_word' id='word_1_611' title='bbox 1966 2172 2101 2209; x_wconf 96'>multiple</span>
+      <span class='ocrx_word' id='word_1_612' title='bbox 2123 2172 2360 2209; x_wconf 96'>heterogeneous</span>
+     </span>
+     <span class='ocr_line' id='line_1_76' title="bbox 1314 2220 2361 2257; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_613' title='bbox 1314 2220 1600 2257; x_wconf 92'>stress-engineered</span>
+      <span class='ocrx_word' id='word_1_614' title='bbox 1618 2220 1820 2248; x_wconf 91'>Microrobots</span>
+      <span class='ocrx_word' id='word_1_615' title='bbox 1840 2220 2141 2255; x_wconf 91'>(MicroStressBots)</span>
+      <span class='ocrx_word' id='word_1_616' title='bbox 2159 2220 2220 2248; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_617' title='bbox 2236 2220 2361 2257; x_wconf 96'>provide</span>
+     </span>
+     <span class='ocr_line' id='line_1_77' title="bbox 1313 2268 2362 2305; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_618' title='bbox 1313 2268 1418 2305; x_wconf 93'>highly</span>
+      <span class='ocrx_word' id='word_1_619' title='bbox 1431 2268 1671 2302; x_wconf 92'>underactuated,</span>
+      <span class='ocrx_word' id='word_1_620' title='bbox 1686 2268 1936 2305; x_wconf 92'>reconfigurable,</span>
+      <span class='ocrx_word' id='word_1_621' title='bbox 1952 2268 2177 2296; x_wconf 91'>time-efficient</span>
+      <span class='ocrx_word' id='word_1_622' title='bbox 2192 2268 2249 2296; x_wconf 93'>and</span>
+      <span class='ocrx_word' id='word_1_623' title='bbox 2263 2268 2362 2296; x_wconf 92'>multi-</span>
+     </span>
+     <span class='ocr_line' id='line_1_78' title="bbox 1314 2316 2363 2353; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_624' title='bbox 1314 2316 1421 2353; x_wconf 92'>shapes</span>
+      <span class='ocrx_word' id='word_1_625' title='bbox 1442 2316 1693 2353; x_wconf 91'>microassembly</span>
+      <span class='ocrx_word' id='word_1_626' title='bbox 1714 2321 1834 2353; x_wconf 96'>system.</span>
+      <span class='ocrx_word' id='word_1_627' title='bbox 1867 2316 2083 2350; x_wconf 96'>Furthermore,</span>
+      <span class='ocrx_word' id='word_1_628' title='bbox 2104 2316 2161 2344; x_wconf 96'>this</span>
+      <span class='ocrx_word' id='word_1_629' title='bbox 2182 2316 2207 2344; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_630' title='bbox 2228 2316 2277 2344; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_631' title='bbox 2298 2316 2363 2344; x_wconf 96'>first</span>
+     </span>
+     <span class='ocr_line' id='line_1_79' title="bbox 1313 2363 2361 2400; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_632' title='bbox 1313 2363 1472 2400; x_wconf 96'>technique</span>
+      <span class='ocrx_word' id='word_1_633' title='bbox 1485 2363 1601 2400; x_wconf 96'>relying</span>
+      <span class='ocrx_word' id='word_1_634' title='bbox 1615 2372 1655 2391; x_wconf 96'>on</span>
+      <span class='ocrx_word' id='word_1_635' title='bbox 1669 2363 1917 2400; x_wconf 96'>inhomogeneity</span>
+      <span class='ocrx_word' id='word_1_636' title='bbox 1930 2363 1991 2391; x_wconf 96'>that</span>
+      <span class='ocrx_word' id='word_1_637' title='bbox 2004 2363 2052 2391; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_638' title='bbox 2066 2363 2182 2391; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_639' title='bbox 2195 2363 2361 2400; x_wconf 95'>primitives</span>
+     </span>
+     <span class='ocr_line' id='line_1_80' title="bbox 1313 2411 2363 2448; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_640' title='bbox 1313 2420 1369 2439; x_wconf 96'>can</span>
+      <span class='ocrx_word' id='word_1_641' title='bbox 1392 2411 1503 2448; x_wconf 95'>always</span>
+      <span class='ocrx_word' id='word_1_642' title='bbox 1525 2411 1563 2439; x_wconf 95'>be</span>
+      <span class='ocrx_word' id='word_1_643' title='bbox 1586 2411 1731 2439; x_wconf 96'>achieved</span>
+      <span class='ocrx_word' id='word_1_644' title='bbox 1754 2411 1826 2439; x_wconf 96'>with</span>
+      <span class='ocrx_word' id='word_1_645' title='bbox 1849 2420 1865 2439; x_wconf 96'>a</span>
+      <span class='ocrx_word' id='word_1_646' title='bbox 1886 2416 2023 2439; x_wconf 95'>constant</span>
+      <span class='ocrx_word' id='word_1_647' title='bbox 2045 2411 2171 2439; x_wconf 95'>number</span>
+      <span class='ocrx_word' id='word_1_648' title='bbox 2192 2411 2228 2439; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_649' title='bbox 2247 2411 2363 2439; x_wconf 96'>control</span>
+     </span>
+     <span class='ocr_line' id='line_1_81' title="bbox 1312 2459 2361 2496; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_650' title='bbox 1312 2459 1478 2496; x_wconf 94'>primitives</span>
+      <span class='ocrx_word' id='word_1_651' title='bbox 1493 2459 1559 2493; x_wconf 96'>and,</span>
+      <span class='ocrx_word' id='word_1_652' title='bbox 1573 2459 1675 2487; x_wconf 96'>unlike</span>
+      <span class='ocrx_word' id='word_1_653' title='bbox 1698 2459 1746 2487; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_654' title='bbox 1758 2459 1900 2496; x_wconf 96'>previous</span>
+      <span class='ocrx_word' id='word_1_655' title='bbox 1913 2459 2098 2496; x_wconf 96'>techniques,</span>
+      <span class='ocrx_word' id='word_1_656' title='bbox 2112 2459 2152 2487; x_wconf 96'>do</span>
+      <span class='ocrx_word' id='word_1_657' title='bbox 2164 2464 2216 2487; x_wconf 96'>not</span>
+      <span class='ocrx_word' id='word_1_658' title='bbox 2228 2459 2361 2487; x_wconf 96'>increase</span>
+     </span>
+     <span class='ocr_line' id='line_1_82' title="bbox 1313 2507 2361 2544; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_659' title='bbox 1313 2507 1385 2535; x_wconf 96'>with</span>
+      <span class='ocrx_word' id='word_1_660' title='bbox 1406 2507 1467 2535; x_wconf 96'>size</span>
+      <span class='ocrx_word' id='word_1_661' title='bbox 1487 2507 1523 2535; x_wconf 95'>of</span>
+      <span class='ocrx_word' id='word_1_662' title='bbox 1540 2507 1588 2535; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_663' title='bbox 1609 2512 1731 2544; x_wconf 96'>system,</span>
+      <span class='ocrx_word' id='word_1_664' title='bbox 1752 2507 1893 2544; x_wconf 95'>enabling</span>
+      <span class='ocrx_word' id='word_1_665' title='bbox 1913 2507 1962 2535; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_666' title='bbox 1982 2507 2242 2544; x_wconf 96'>implementation</span>
+      <span class='ocrx_word' id='word_1_667' title='bbox 2261 2507 2297 2535; x_wconf 96'>of</span>
+      <span class='ocrx_word' id='word_1_668' title='bbox 2313 2507 2361 2535; x_wconf 96'>the</span>
+     </span>
+     <span class='ocr_line' id='line_1_83' title="bbox 1313 2555 1852 2592; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_669' title='bbox 1313 2555 1429 2583; x_wconf 96'>control</span>
+      <span class='ocrx_word' id='word_1_670' title='bbox 1443 2560 1572 2592; x_wconf 96'>strategy</span>
+      <span class='ocrx_word' id='word_1_671' title='bbox 1583 2555 1741 2592; x_wconf 96'>presented</span>
+      <span class='ocrx_word' id='word_1_672' title='bbox 1754 2555 1785 2583; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_673' title='bbox 1800 2555 1852 2590; x_wconf 96'>[6].</span>
+     </span>
+    </p>
+
+    <p class='ocr_par' id='par_1_14' lang='eng' title="bbox 1313 2603 2365 2927">
+     <span class='ocr_line' id='line_1_84' title="bbox 1388 2603 2360 2640; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_674' title='bbox 1388 2603 1451 2631; x_wconf 96'>The</span>
+      <span class='ocrx_word' id='word_1_675' title='bbox 1463 2612 1556 2640; x_wconf 96'>paper</span>
+      <span class='ocrx_word' id='word_1_676' title='bbox 1567 2603 1592 2631; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_677' title='bbox 1606 2603 1769 2631; x_wconf 96'>structured</span>
+      <span class='ocrx_word' id='word_1_678' title='bbox 1783 2612 1813 2631; x_wconf 96'>as</span>
+      <span class='ocrx_word' id='word_1_679' title='bbox 1827 2603 1959 2631; x_wconf 96'>follows:</span>
+      <span class='ocrx_word' id='word_1_680' title='bbox 1974 2603 2005 2631; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_681' title='bbox 2018 2603 2083 2632; x_wconf 96'>Sec.</span>
+      <span class='ocrx_word' id='word_1_682' title='bbox 2098 2603 2133 2637; x_wconf 96'>II,</span>
+      <span class='ocrx_word' id='word_1_683' title='bbox 2147 2612 2193 2631; x_wconf 96'>we</span>
+      <span class='ocrx_word' id='word_1_684' title='bbox 2206 2603 2360 2631; x_wconf 96'>introduce</span>
+     </span>
+     <span class='ocr_line' id='line_1_85' title="bbox 1313 2651 2362 2688; baseline 0 -9; x_size 35; x_descenders 7; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_685' title='bbox 1313 2651 1361 2679; x_wconf 79'>the</span>
+      <span class='ocrx_word' id='word_1_686' title='bbox 1404 2651 1690 2688; x_wconf 79'>stress-engineered</span>
+      <span class='ocrx_word' id='word_1_687' title='bbox 1732 2651 1920 2679; x_wconf 82'>Microrobot</span>
+      <span class='ocrx_word' id='word_1_688' title='bbox 1962 2651 2256 2686; x_wconf 90'>(MicroStressBot).</span>
+      <span class='ocrx_word' id='word_1_689' title='bbox 2300 2651 2362 2679; x_wconf 94'>The</span>
+     </span>
+     <span class='ocr_line' id='line_1_86' title="bbox 1313 2699 2361 2736; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_690' title='bbox 1313 2699 1433 2736; x_wconf 95'>general</span>
+      <span class='ocrx_word' id='word_1_691' title='bbox 1456 2699 1606 2736; x_wconf 95'>approach</span>
+      <span class='ocrx_word' id='word_1_692' title='bbox 1627 2704 1657 2727; x_wconf 96'>to</span>
+      <span class='ocrx_word' id='word_1_693' title='bbox 1679 2699 1858 2736; x_wconf 96'>controlling</span>
+      <span class='ocrx_word' id='word_1_694' title='bbox 1881 2699 2017 2736; x_wconf 92'>multiple</span>
+      <span class='ocrx_word' id='word_1_695' title='bbox 2039 2699 2314 2728; x_wconf 91'>MicroStressBots</span>
+      <span class='ocrx_word' id='word_1_696' title='bbox 2337 2699 2361 2727; x_wconf 96'>is</span>
+     </span>
+     <span class='ocr_line' id='line_1_87' title="bbox 1313 2747 2363 2784; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_697' title='bbox 1313 2747 1471 2775; x_wconf 96'>discussed</span>
+      <span class='ocrx_word' id='word_1_698' title='bbox 1487 2747 1517 2775; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_699' title='bbox 1534 2747 1599 2776; x_wconf 96'>Sec.</span>
+      <span class='ocrx_word' id='word_1_700' title='bbox 1617 2747 1665 2775; x_wconf 95'>III.</span>
+      <span class='ocrx_word' id='word_1_701' title='bbox 1685 2747 1750 2776; x_wconf 95'>Sec.</span>
+      <span class='ocrx_word' id='word_1_702' title='bbox 1768 2747 1809 2775; x_wconf 94'>IV</span>
+      <span class='ocrx_word' id='word_1_703' title='bbox 1826 2747 1978 2775; x_wconf 96'>describes</span>
+      <span class='ocrx_word' id='word_1_704' title='bbox 1995 2747 2043 2775; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_705' title='bbox 2059 2747 2172 2784; x_wconf 96'>theory,</span>
+      <span class='ocrx_word' id='word_1_706' title='bbox 2189 2747 2287 2784; x_wconf 96'>proof,</span>
+      <span class='ocrx_word' id='word_1_707' title='bbox 2306 2747 2363 2775; x_wconf 96'>and</span>
+     </span>
+     <span class='ocr_line' id='line_1_88' title="bbox 1314 2795 2363 2832; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_708' title='bbox 1314 2795 1483 2832; x_wconf 96'>scalability</span>
+      <span class='ocrx_word' id='word_1_709' title='bbox 1509 2795 1639 2832; x_wconf 96'>analysis</span>
+      <span class='ocrx_word' id='word_1_710' title='bbox 1667 2795 1714 2823; x_wconf 93'>for</span>
+      <span class='ocrx_word' id='word_1_711' title='bbox 1741 2795 1975 2832; x_wconf 92'>String-Cluster</span>
+      <span class='ocrx_word' id='word_1_712' title='bbox 2002 2795 2123 2832; x_wconf 96'>System</span>
+      <span class='ocrx_word' id='word_1_713' title='bbox 2149 2795 2206 2823; x_wconf 92'>and</span>
+      <span class='ocrx_word' id='word_1_714' title='bbox 2233 2795 2363 2824; x_wconf 92'>ESATC</span>
+     </span>
+     <span class='ocr_line' id='line_1_89' title="bbox 1314 2843 2365 2880; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_715' title='bbox 1314 2848 1451 2880; x_wconf 96'>systems.</span>
+      <span class='ocrx_word' id='word_1_716' title='bbox 1476 2843 1668 2880; x_wconf 96'>Concluding</span>
+      <span class='ocrx_word' id='word_1_717' title='bbox 1691 2843 1863 2871; x_wconf 95'>discussion</span>
+      <span class='ocrx_word' id='word_1_718' title='bbox 1885 2843 2042 2880; x_wconf 96'>regarding</span>
+      <span class='ocrx_word' id='word_1_719' title='bbox 2066 2843 2114 2871; x_wconf 96'>the</span>
+      <span class='ocrx_word' id='word_1_720' title='bbox 2139 2843 2307 2880; x_wconf 96'>scalability</span>
+      <span class='ocrx_word' id='word_1_721' title='bbox 2329 2843 2365 2871; x_wconf 96'>of</span>
+     </span>
+     <span class='ocr_line' id='line_1_90' title="bbox 1313 2890 2074 2927; baseline 0 -9; x_size 37; x_descenders 9; x_ascenders 9">
+      <span class='ocrx_word' id='word_1_722' title='bbox 1313 2890 1396 2918; x_wconf 96'>these</span>
+      <span class='ocrx_word' id='word_1_723' title='bbox 1409 2890 1550 2918; x_wconf 96'>different</span>
+      <span class='ocrx_word' id='word_1_724' title='bbox 1563 2895 1691 2927; x_wconf 96'>systems</span>
+      <span class='ocrx_word' id='word_1_725' title='bbox 1705 2890 1729 2918; x_wconf 96'>is</span>
+      <span class='ocrx_word' id='word_1_726' title='bbox 1743 2890 1901 2918; x_wconf 95'>described</span>
+      <span class='ocrx_word' id='word_1_727' title='bbox 1914 2890 1944 2918; x_wconf 96'>in</span>
+      <span class='ocrx_word' id='word_1_728' title='bbox 1958 2890 2023 2919; x_wconf 93'>Sec.</span>
+      <span class='ocrx_word' id='word_1_729' title='bbox 2038 2890 2074 2918; x_wconf 93'>V.</span>
+     </span>
+    </p>
+   </div>
+  </div>
+ </body>
+</html>

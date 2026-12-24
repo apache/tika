@@ -71,6 +71,8 @@ public class TesseractOCRConfig implements Serializable {
     private long minFileSizeToOcr = 0;
     // The format of the ocr'ed output to be returned, txt or hocr.
     private OUTPUT_TYPE outputType = OUTPUT_TYPE.TXT;
+    // See setLayout.
+    private boolean layout = false;
     // Tesseract page segmentation mode.
     private String pageSegMode = "1";
     // See setPageSeparator.
@@ -284,6 +286,24 @@ public class TesseractOCRConfig implements Serializable {
      */
     public void setTimeoutMillis(long timeoutMillis) {
         this.timeoutMillis = timeoutMillis;
+    }
+
+    /**
+     * @see #setLayout(boolean)
+     */
+    public boolean isLayout() {
+        return layout;
+    }
+
+    /**
+     * Whether tesseract also writes the layout of each page (hOCR), from which comes the
+     * confidence in the metadata. It takes tesseract longer on pages with very many words.
+     * Without it the output is from tesseract's text alone, and there is no confidence.
+     * {@link OUTPUT_TYPE#HOCR} asks for the layout whatever is set here.
+     * Default value is false.
+     */
+    public void setLayout(boolean layout) {
+        this.layout = layout;
     }
 
     /**

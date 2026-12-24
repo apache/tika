@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+ <head>
+  <title></title>
+  <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
+  <meta name='ocr-system' content='tesseract 5.4.1-32-g4f43' />
+  <meta name='ocr-capabilities' content='ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_dir ocrp_lang ocrp_wconf ocrp_font ocrp_fsize'/>
+ </head>
+ <body>
+  <div class='ocr_page' id='page_1' title='image "testOCR.jpg"; bbox 0 0 136 66; ppageno 0; scan_res 72 72'>
+   <div class='ocr_carea' id='block_1_1' title="bbox 10 6 117 57">
+    <p class='ocr_par' id='par_1_1' lang='eng' title="bbox 10 6 117 57">
+     <span class='ocr_line' id='line_1_1' title="bbox 10 6 116 24; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_1' title='bbox 10 6 76 24; x_wconf 96; x_fsize 18'>Apache</span>
+      <span class='ocrx_word' id='word_1_2' title='bbox 82 6 116 20; x_wconf 96; x_fsize 18'>Tika</span>
+     </span>
+     <span class='ocr_line' id='line_1_2' title="bbox 11 39 117 57; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_3' title='bbox 11 40 49 53; x_wconf 95; x_fsize 18'>OCR</span>
+      <span class='ocrx_word' id='word_1_4' title='bbox 56 39 117 57; x_wconf 96; x_fsize 18'>Testing</span>
+     </span>
+    </p>
+   </div>
+  </div>
+ </body>
+</html>

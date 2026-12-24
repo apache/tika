@@ -73,6 +73,109 @@ pictures, which is what the preview of an embedded Office object usually is, are
 recognized by any bundled engine. A raster preview is an inline picture like any
 other, so its recognized text lands in the parent next to the embedded object's own.
 
+== Output, layout and confidence (4.4.0+)
+
+By default Tika asks Tesseract for its plain text and writes it as one `<p>` for each
+paragraph (Tesseract separates them with a blank line) and, for an image of more than one
+page, one `<div class="page">` for each page.
+
+Set `layout` to `true` and the same Tesseract call also writes the layout of each page
+(hOCR). Tika reads it for Tesseract's confidence in each word and reports that in the
+metadata:
+
+[source,json]
+----
+{
+  "engines": {
+    "tesseract": {
+      "tesseract-ocr-parser": {
+        "language": "eng",
+        "layout": true
+      }
+    }
+  },
+  "text-recognizers": [
+    { "engine": "tesseract" }
+  ]
+}
+----
+
+In Java, `TesseractOCRConfig.setLayout(true)` on a config placed in the `ParseContext` does the
+same for one parse.
+
+[cols="1,3"]
+|===
+|Key |Value
+
+|`tk:ocr-regions`
+|A JSON array with an entry for each region Tesseract found words in; today a region is a
+page. Each entry has `locators` (the page, and for an inline image whose text went to its
+parent, the image's embedded id path), `words`, `mean_confidence` (0 to 1) and
+`low_confidence_ratio` (the share of words below 0.5).
+
+|`tk:ocr-word-count`
+|The words of all regions of the document.
+
+|`tk:ocr-mean-confidence`
+|The mean confidence over all regions, each weighted by its words.
+
+|`tess:ocr-system`
+|The Tesseract version that wrote the layout.
+|===
+
+[source,json]
+----
+[{"locators":{"paginated":[{"page":3}]},"words":212,"mean_confidence":0.870,"low_confidence_ratio":0.040}]
+----
+
+A page with no words has no entry. For a PDF, the page is the page of the PDF. The numbers
+are Tesseract's own: they are not calibrated against another engine's, and the 0.5 cutoff
+is provisional.
+
+With `layout` on, a paragraph Tesseract labels a heading, caption or pull-out carries that
+as a class (`<p class="heading">`, `<p class="caption">`, `<p class="pullout">`). It is a
+class and not an `<h1>` because the label is unreliable: in a small hand-checked sample from
+our test set, about half of the lines Tesseract called headings were body text, and on a two-column
+test page the section headings inside the columns went unlabelled. An `<h1>` would become a heading in
+markdown output; a class leaves the choice to the consumer.
+
+Neither setting extracts tables. Tesseract does not detect them, and its hOCR has no table
+element, so the text of a table comes out as ordinary lines and paragraphs. Font styles such
+as bold and italic are not reported either.
+
+=== What it costs
+
+Tesseract takes longer to write the layout, and the time grows with the number of words on
+the page. On our test sets the total parse time rose about 5% on a mix of office documents,
+PDFs and images, and 16% to 23% on scanned PDFs. Most files barely moved (the median was 1%
+to 4% slower); a few pages with thousands of words, often pages of misread text, took 20% to
+40% longer and carried most of the difference. `timeoutMillis` bounds the whole call, so a
+page close to the limit without `layout` can pass it with `layout`.
+
+Reading order and the words themselves are the same either way: on those test sets the
+sequence of words was identical with `layout` on and off, apart from pages that timed out. Turn it on for the confidence, for
+example to find pages worth sending to a better engine, and leave it off otherwise.
+
+=== Why one call writes both
+
+We first built the output from the hOCR, with the text only as a fallback for an hOCR file
+that could not be read. That lost words: the text can hold words the hOCR does not. Asking
+Tesseract for both in one call costs little more than asking for the hOCR alone (the same
+on an ordinary page, about 6% more on one page of several thousand words), so with `layout`
+on Tika always asks for both. With Tesseract 5.3.4, a few
+small images came back with an hOCR page that had no words while the text had a short run
+of them. Tika therefore compares the two, and when they differ it writes the
+output from the text and adds `layout-incomplete` to `tk:ocr-warnings`; the confidence then
+covers only the words the hOCR has. An hOCR file that cannot be read at all falls back the
+same way, with `layout-unreadable`. This is how Tesseract behaves today and may change in a
+later version; the fallback keeps the text whole either way.
+
+=== hOCR as the output
+
+`"outputType": "HOCR"` is a different thing: the content is Tesseract's own hOCR markup, with
+its ids, boxes and per-word confidence, for a consumer that reads hOCR. It asks for the
+layout whatever `layout` says, and the metadata keys above are written too.
+
 == Full Configuration
 
 Every option with its default value and an inline comment describing it. Named under
