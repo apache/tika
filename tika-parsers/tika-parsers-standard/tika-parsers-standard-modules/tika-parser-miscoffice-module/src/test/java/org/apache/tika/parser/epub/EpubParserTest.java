@@ -35,6 +35,8 @@ import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import org.apache.tika.TikaTest;
 import org.apache.tika.io.TikaInputStream;
@@ -45,6 +47,14 @@ import org.apache.tika.metadata.Property;
 import org.apache.tika.metadata.TikaCoreProperties;
 
 public class EpubParserTest extends TikaTest {
+
+    private static final String IDPF_OBFUSCATION = "http://www.idpf.org/2008/embedding";
+    private static final String ADOBE_OBFUSCATION = "http://ns.adobe.com/pdf/enc#RC";
+    private static final String AES = "http://www.w3.org/2001/04/xmlenc#aes128-cbc";
+    private static final String FONT = "OEBPS/Fonts/f.ttf";
+    private static final String[][] NOT_ENCRYPTED = {};
+    private static final String[][] ONE_CHAPTER =
+            {{"c", "c.xhtml", "OEBPS/c.xhtml", "ONLYCHAPTER"}};
 
     @Test
     public void testXMLParser() throws Exception {
@@ -228,7 +238,7 @@ public class EpubParserTest extends TikaTest {
                 {"d", "../Shared/up.xhtml", "Shared/up.xhtml", "UPCHAPTER"},
                 {"e", "Text/frag.xhtml#start", "OEBPS/Text/frag.xhtml", "FRAGMENTCHAPTER"}};
         List<Metadata> list;
-        try (TikaInputStream tis = TikaInputStream.get(epub(items, null))) {
+        try (TikaInputStream tis = TikaInputStream.get(epub(items, NOT_ENCRYPTED))) {
             list = getRecursiveMetadata(tis, true);
         }
         String content = list.get(0).get(TikaCoreProperties.TIKA_CONTENT);
@@ -250,8 +260,8 @@ public class EpubParserTest extends TikaTest {
         String[][] items = {{"a", "Text/My%20Chapter.xhtml", "OEBPS/Text/My Chapter.xhtml",
                 "SPACECHAPTER"}};
         List<Metadata> list;
-        try (TikaInputStream tis = TikaInputStream.get(epub(items,
-                "OEBPS/Text/My%20Chapter.xhtml"))) {
+        try (TikaInputStream tis = TikaInputStream.get(epub(items, new String[][]{
+                {"OEBPS/Text/My%20Chapter.xhtml", null}}))) {
             list = getRecursiveMetadata(tis, true);
         }
         assertContains("EncryptedDocumentException",
@@ -259,12 +269,112 @@ public class EpubParserTest extends TikaTest {
         assertNotContained("SPACECHAPTER",
                 String.valueOf(list.get(0).get(TikaCoreProperties.TIKA_CONTENT)));
 
-        try (TikaInputStream tis = TikaInputStream.get(epub(items,
-                "OEBPS/Images/cover%20art.png"))) {
+        try (TikaInputStream tis = TikaInputStream.get(epub(items, new String[][]{
+                {"OEBPS/Images/cover%20art.png", null}}))) {
             list = getRecursiveMetadata(tis, true);
         }
+        assertContains("EncryptedDocumentException",
+                list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION));
         assertContains("SPACECHAPTER", list.get(0).get(TikaCoreProperties.TIKA_CONTENT));
         assertEquals(1, list.size(), "the encrypted cover is not emitted");
+    }
+
+    /**
+     * An obfuscated font has to be listed in encryption.xml, but the book is not encrypted.
+     */
+    @ParameterizedTest
+    @CsvSource({IDPF_OBFUSCATION + ", font/ttf",
+            ADOBE_OBFUSCATION + ", application/vnd.ms-opentype",
+            IDPF_OBFUSCATION + ", application/Font-WOFF"})
+    public void testObfuscatedFontIsNotEncryption(String algorithm, String media)
+            throws Exception {
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(epub(ONE_CHAPTER, new String[][]{
+                {FONT, algorithm}}, media))) {
+            list = getRecursiveMetadata(tis, true);
+        }
+        assertNull(list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION));
+        assertContains("ONLYCHAPTER", list.get(0).get(TikaCoreProperties.TIKA_CONTENT));
+        assertEquals(2, list.size(), "the cover is emitted, the obfuscated font is not");
+        assertEquals("OEBPS/Images/cover art.png",
+                list.get(1).get(TikaCoreProperties.RESOURCE_NAME_KEY));
+    }
+
+    /**
+     * An item that is encrypted is reported without the obfuscated font listed next to it.
+     */
+    @ParameterizedTest
+    @CsvSource({"OEBPS/Images/cover%20art.png, cover art.png, " + AES,
+            "OEBPS/Images/cover%20art.png, cover art.png,",
+            "OEBPS/c.xhtml, c.xhtml, " + AES})
+    public void testEncryptedItemBesideObfuscatedFont(String uri, String name, String algorithm)
+            throws Exception {
+        String[] font = {FONT, IDPF_OBFUSCATION};
+        String[] item = {uri, algorithm};
+        for (String[][] encrypted : new String[][][]{{font, item}, {item, font}}) {
+            List<Metadata> list;
+            try (TikaInputStream tis = TikaInputStream.get(epub(ONE_CHAPTER, encrypted))) {
+                list = getRecursiveMetadata(tis, true);
+            }
+            String exception = list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION);
+            assertContains("EncryptedDocumentException", exception);
+            assertContains(name, exception);
+            assertNotContained("f.ttf", exception);
+        }
+    }
+
+    /**
+     * What the manifest does not declare as a font is not taken for one.
+     */
+    @ParameterizedTest
+    @CsvSource({FONT + ",", FONT + ", application/octet-stream",
+            "OEBPS/Fonts/unlisted.ttf, font/ttf"})
+    public void testObfuscatedItemNotDeclaredAsFont(String uri, String media) throws Exception {
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(epub(ONE_CHAPTER, new String[][]{
+                {uri, IDPF_OBFUSCATION}}, media))) {
+            list = getRecursiveMetadata(tis, true);
+        }
+        String exception = list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION);
+        assertContains("EncryptedDocumentException", exception);
+        assertContains(uri, exception);
+    }
+
+    /**
+     * Only a font may be obfuscated, and only its own method says that it is.
+     */
+    @Test
+    public void testEncryptedInSpiteOfObfuscation() throws Exception {
+        String[][][] books = {{{"OEBPS/c.xhtml", IDPF_OBFUSCATION}},
+                {{"OEBPS/Images/cover%20art.png", IDPF_OBFUSCATION}},
+                {{FONT, AES, IDPF_OBFUSCATION}},
+                {{FONT, null, IDPF_OBFUSCATION}},
+                {{FONT, AES}, {FONT, IDPF_OBFUSCATION}},
+                {{FONT, IDPF_OBFUSCATION}, {FONT, AES}},
+                {{FONT, IDPF_OBFUSCATION}, {FONT, null}}};
+        for (String[][] encrypted : books) {
+            List<Metadata> list;
+            try (TikaInputStream tis = TikaInputStream.get(epub(ONE_CHAPTER, encrypted))) {
+                list = getRecursiveMetadata(tis, true);
+            }
+            String book = Arrays.deepToString(encrypted);
+            String exception = list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION);
+            assertNotNull(exception, book);
+            assertContains("EncryptedDocumentException", exception);
+            assertEquals(!encrypted[0][0].endsWith(".xhtml"),
+                    String.valueOf(list.get(0).get(TikaCoreProperties.TIKA_CONTENT))
+                            .contains("ONLYCHAPTER"), book);
+        }
+    }
+
+    @Test
+    public void testObfuscatedFontWithEncryptedKey() throws Exception {
+        List<Metadata> list;
+        try (TikaInputStream tis = TikaInputStream.get(epub(ONE_CHAPTER, new String[][]{
+                {FONT, IDPF_OBFUSCATION, AES}}))) {
+            list = getRecursiveMetadata(tis, true);
+        }
+        assertNull(list.get(0).get(TikaCoreProperties.CONTAINER_EXCEPTION));
     }
 
     @Test
@@ -282,7 +392,7 @@ public class EpubParserTest extends TikaTest {
                 + "<p>end";
         List<Metadata> list;
         try (TikaInputStream tis = TikaInputStream.get(epub(new String[][]{
-                {"c1", "c1.xhtml", "OEBPS/c1.xhtml", chapter}}, null))) {
+                {"c1", "c1.xhtml", "OEBPS/c1.xhtml", chapter}}, NOT_ENCRYPTED))) {
             list = getRecursiveMetadata(tis, true);
         }
         String xml = list.get(0).get(TikaCoreProperties.TIKA_CONTENT);
@@ -299,11 +409,18 @@ public class EpubParserTest extends TikaTest {
         }
     }
 
+    private static byte[] epub(String[][] items, String[][] encrypted) throws IOException {
+        return epub(items, encrypted, "font/ttf");
+    }
+
     /**
      * An EPUB with its OPF in OEBPS/, one spine item per {id, href, entry name, text}, a
-     * cover image whose href holds an escaped space, and, if given, an encrypted URI.
+     * cover image whose href holds an escaped space, and, if given, an encryption.xml with
+     * one entry per {URI, algorithm or null, algorithm of its key if any}.
+     * If FONT is among them, it is in the manifest with the media type, or with none if null.
      */
-    private static byte[] epub(String[][] items, String encryptedUri) throws IOException {
+    private static byte[] epub(String[][] items, String[][] encrypted, String fontMedia)
+            throws IOException {
         StringBuilder manifest = new StringBuilder();
         StringBuilder spine = new StringBuilder();
         for (String[] item : items) {
@@ -313,6 +430,26 @@ public class EpubParserTest extends TikaTest {
         }
         manifest.append("<item id=\"cover\" href=\"Images/cover%20art.png\" "
                 + "media-type=\"image/png\" properties=\"cover-image\"/>");
+        StringBuilder encryption = new StringBuilder();
+        for (String[] e : encrypted) {
+            encryption.append("<enc:EncryptedData>");
+            if (e[1] != null) {
+                encryption.append("<enc:EncryptionMethod Algorithm=\"").append(e[1]).append("\"/>");
+            }
+            if (e.length > 2) {
+                encryption.append("<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">"
+                        + "<enc:EncryptedKey><enc:EncryptionMethod Algorithm=\"").append(e[2])
+                        .append("\"/></enc:EncryptedKey></ds:KeyInfo>");
+            }
+            encryption.append("<enc:CipherData><enc:CipherReference URI=\"").append(e[0])
+                    .append("\"/></enc:CipherData></enc:EncryptedData>");
+        }
+        boolean font = Arrays.stream(encrypted).anyMatch(e -> FONT.equals(e[0]));
+        if (font) {
+            manifest.append("<item id=\"font\" href=\"Fonts/f.ttf\"")
+                    .append(fontMedia == null ? "" : " media-type=\"" + fontMedia + "\"")
+                    .append("/>");
+        }
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(bytes)) {
             byte[] mimetype = "application/epub+zip".getBytes(StandardCharsets.US_ASCII);
@@ -328,12 +465,11 @@ public class EpubParserTest extends TikaTest {
                     + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles>"
                     + "<rootfile full-path=\"OEBPS/content.opf\" "
                     + "media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
-            if (encryptedUri != null) {
+            if (encrypted.length > 0) {
                 put(zip, "META-INF/encryption.xml", "<?xml version=\"1.0\"?><encryption "
                         + "xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\" "
-                        + "xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\"><enc:EncryptedData>"
-                        + "<enc:CipherData><enc:CipherReference URI=\"" + encryptedUri + "\"/>"
-                        + "</enc:CipherData></enc:EncryptedData></encryption>");
+                        + "xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\">" + encryption
+                        + "</encryption>");
             }
             put(zip, "OEBPS/content.opf", "<?xml version=\"1.0\"?><package "
                     + "xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" "
@@ -345,6 +481,9 @@ public class EpubParserTest extends TikaTest {
                 put(zip, item[2], "<?xml version=\"1.0\"?><html "
                         + "xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title></head>"
                         + "<body><p>" + item[3] + "</p></body></html>");
+            }
+            if (font) {
+                put(zip, FONT, "FONTBYTES");
             }
             zip.putNextEntry(new ZipEntry("OEBPS/Images/cover art.png"));
             zip.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'});
