@@ -356,8 +356,8 @@ least three +1 Tika PMC votes are cast.
             <!-- UAT server config: JSON carries no license header -->
             <inputExclude>release-tools/uat/uat-inference-config.json</inputExclude>
 
-            <!-- subprojects already checked, added for RAT 0.17, see also RAT-97 -->
-            <inputExclude>tika-*/**</inputExclude>
+            <!-- most subprojects already checked, added for RAT 0.17, see also RAT-97 -->
+            <inputExclude>tika-e2e-tests/**</inputExclude>
           </inputExcludes>
         </configuration>
       </plugin>
