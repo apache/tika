@@ -45,6 +45,7 @@ public class ID3v22Handler implements ID3Tags {
     private String disc;
     private List<ID3Comment> comments = new ArrayList<>();
     private List<ID3Picture> pictures = new ArrayList<>();
+    private List<ID3Comment> userTexts = new ArrayList<>();
 
     public ID3v22Handler(ID3v2Frame frame) throws IOException, SAXException, TikaException {
         RawTagIterator tags = new RawV22TagIterator(frame);
@@ -92,6 +93,21 @@ public class ID3v22Handler implements ID3Tags {
                 case "TPA":
                     disc = getTagString(tag.data, 0, tag.data.length);
                     break;
+                case "TXX": {
+                    ID3Comment userText = ID3v2Frame.getUserText(tag.data, 0, tag.data.length);
+                    if (userText != null) {
+                        userTexts.add(userText);
+                    }
+                    break;
+                }
+                case "UFI": {
+                    ID3Comment recordingId =
+                            ID3v2Frame.getMusicBrainzRecordingId(tag.data, 0, tag.data.length);
+                    if (recordingId != null) {
+                        userTexts.add(recordingId);
+                    }
+                    break;
+                }
                 case "TCO":
                     genre = extractGenre(getTagString(tag.data, 0, tag.data.length));
                     break;
@@ -159,6 +175,11 @@ public class ID3v22Handler implements ID3Tags {
 
     public List<ID3Picture> getPictures() {
         return pictures;
+    }
+
+    @Override
+    public List<ID3Comment> getUserTexts() {
+        return userTexts;
     }
 
     public String getGenre() {

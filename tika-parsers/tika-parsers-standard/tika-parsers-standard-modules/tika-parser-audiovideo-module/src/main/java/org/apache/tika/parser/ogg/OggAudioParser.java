@@ -54,6 +54,7 @@ import org.apache.tika.metadata.XMPDM;
 import org.apache.tika.parser.AbstractParser;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.audio.CoverArt;
+import org.apache.tika.parser.audio.MusicTags;
 import org.apache.tika.parser.audio.NumberAndTotal;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.TikaDates;
@@ -175,6 +176,12 @@ public abstract class OggAudioParser extends AbstractParser {
                 for (String value : field.getValue()) {
                     metadata.add(VORBIS, field.getKey(), value);
                 }
+            }
+        }
+
+        for (Map.Entry<String, List<String>> field : fields.entrySet()) {
+            for (String value : field.getValue()) {
+                MusicTags.add(metadata, field.getKey(), value);
             }
         }
 

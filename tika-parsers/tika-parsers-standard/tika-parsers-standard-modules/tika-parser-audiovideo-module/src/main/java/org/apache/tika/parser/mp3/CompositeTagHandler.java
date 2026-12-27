@@ -104,6 +104,17 @@ public class CompositeTagHandler implements ID3Tags {
         return Collections.emptyList();
     }
 
+    @Override
+    public List<ID3Comment> getUserTexts() {
+        for (ID3Tags tag : tags) {
+            List<ID3Comment> userTexts = tag.getUserTexts();
+            if (!userTexts.isEmpty()) {
+                return userTexts;
+            }
+        }
+        return Collections.emptyList();
+    }
+
     public String getGenre() {
         for (ID3Tags tag : tags) {
             if (tag.getGenre() != null) {

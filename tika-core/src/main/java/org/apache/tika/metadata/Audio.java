@@ -134,4 +134,67 @@ public interface Audio {
 
     /** Stock "quality": encoding/conversion quality, 1..100. */
     Property SPI_QUALITY = Property.internalInteger("audio:spi-quality");
+
+    // Music tags, TIKA-5149. The names are those of MusicBrainz Picard, which has one name
+    // per tag for all tag formats.
+
+    /** MusicBrainz id of the recording. Files call it the track id (Vorbis MUSICBRAINZ_TRACKID): MusicBrainz renamed its tracks to recordings, the tag names stayed. */
+    Property MUSICBRAINZ_RECORDING_ID = Property.internalText("audio:musicbrainz-recording-id");
+
+    /** MusicBrainz id of the track on its release (Vorbis MUSICBRAINZ_RELEASETRACKID). */
+    Property MUSICBRAINZ_TRACK_ID = Property.internalText("audio:musicbrainz-track-id");
+
+    /** MusicBrainz id of the release. */
+    Property MUSICBRAINZ_ALBUM_ID = Property.internalText("audio:musicbrainz-album-id");
+
+    /** MusicBrainz id of the release group. */
+    Property MUSICBRAINZ_RELEASE_GROUP_ID = Property.internalText("audio:musicbrainz-release-group-id");
+
+    /** MusicBrainz ids of the track artists. */
+    Property MUSICBRAINZ_ARTIST_ID = Property.internalTextBag("audio:musicbrainz-artist-id");
+
+    /** MusicBrainz ids of the release artists. */
+    Property MUSICBRAINZ_ALBUM_ARTIST_ID = Property.internalTextBag("audio:musicbrainz-album-artist-id");
+
+    /** MusicBrainz ids of the works. */
+    Property MUSICBRAINZ_WORK_ID = Property.internalTextBag("audio:musicbrainz-work-id");
+
+    /** MusicBrainz ids of the composers. */
+    Property MUSICBRAINZ_COMPOSER_ID = Property.internalTextBag("audio:musicbrainz-composer-id");
+
+    /** MusicBrainz disc id, computed from the table of contents of the CD. */
+    Property MUSICBRAINZ_DISC_ID = Property.internalText("audio:musicbrainz-disc-id");
+
+    /** MusicBrainz id of the earliest release in the release group. */
+    Property MUSICBRAINZ_ORIGINAL_ALBUM_ID = Property.internalText("audio:musicbrainz-original-album-id");
+
+    /** MusicBrainz ids of the artists of the earliest release. */
+    Property MUSICBRAINZ_ORIGINAL_ARTIST_ID = Property.internalTextBag("audio:musicbrainz-original-artist-id");
+
+    /** ReplayGain track gain in dB. */
+    Property REPLAYGAIN_TRACK_GAIN = Property.internalReal("audio:replaygain-track-gain");
+
+    /** ReplayGain track peak, where 1.0 is full scale. */
+    Property REPLAYGAIN_TRACK_PEAK = Property.internalReal("audio:replaygain-track-peak");
+
+    /** ReplayGain track loudness range in dB. */
+    Property REPLAYGAIN_TRACK_RANGE = Property.internalReal("audio:replaygain-track-range");
+
+    /** ReplayGain album gain in dB. */
+    Property REPLAYGAIN_ALBUM_GAIN = Property.internalReal("audio:replaygain-album-gain");
+
+    /** ReplayGain album peak, where 1.0 is full scale. */
+    Property REPLAYGAIN_ALBUM_PEAK = Property.internalReal("audio:replaygain-album-peak");
+
+    /** ReplayGain album loudness range in dB. */
+    Property REPLAYGAIN_ALBUM_RANGE = Property.internalReal("audio:replaygain-album-range");
+
+    /** The loudness the ReplayGain values aim at, as written in the file (e.g. "89.0 dB"). */
+    Property REPLAYGAIN_REFERENCE_LOUDNESS = Property.internalText("audio:replaygain-reference-loudness");
+
+    /** AcoustID id of the recording. */
+    Property ACOUSTID_ID = Property.internalText("audio:acoustid-id");
+
+    /** Chromaprint fingerprint of the audio, as used by AcoustID. */
+    Property ACOUSTID_FINGERPRINT = Property.internalText("audio:acoustid-fingerprint");
 }
