@@ -138,7 +138,7 @@ public interface Audio {
     // Music tags, TIKA-5149. The names are those of MusicBrainz Picard, which has one name
     // per tag for all tag formats.
 
-    /** MusicBrainz id of the recording. Files call it the track id (Vorbis MUSICBRAINZ_TRACKID): MusicBrainz renamed its tracks to recordings, the tag names stayed. */
+    /** MusicBrainz id of the recording, which files call the track id (Vorbis MUSICBRAINZ_TRACKID). */
     Property MUSICBRAINZ_RECORDING_ID = Property.internalText("audio:musicbrainz-recording-id");
 
     /** MusicBrainz id of the track on its release (Vorbis MUSICBRAINZ_RELEASETRACKID). */

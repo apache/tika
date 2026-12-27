@@ -353,13 +353,10 @@ public class ID3v2Frame implements MP3Frame {
 
         // Find where the description ends
         try {
-            for (int i = descStart; i < end; i++) {
-                // a double byte terminator needs both bytes present
+            // a double byte terminator needs both bytes present, and sits on a
+            // two byte boundary relative to the description start
+            for (int i = descStart; i < end; i += encoding.doubleByte ? 2 : 1) {
                 if (encoding.doubleByte && i + 1 < end && data[i] == 0 && data[i + 1] == 0) {
-                    // Handle LE vs BE on low byte text
-                    if (i + 2 < end && data[i + 2] == 0) {
-                        i++;
-                    }
                     textStart = i + 2;
                     description = decodeText(data, descStart, i - descStart, encoding);
                     break;

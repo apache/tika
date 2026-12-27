@@ -587,21 +587,81 @@ public class Mp3ParserTest extends TikaTest {
                 + "55555555-5555-5555-5555-555555555555").getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream tag = new ByteArrayOutputStream();
         tag.write(new byte[]{'I', 'D', '3', 4, 0, 0});
-        tag.write(new byte[]{0, 0, 0, (byte) (body.length + 10)});
+        byte[] ufid = latin1("http://musicbrainz.org\u0000"
+                + "11111111-1111-1111-1111-111111111111");
+        tag.write(synchsafe(body.length + ufid.length + 20));
         tag.write("TXXX".getBytes(StandardCharsets.ISO_8859_1));
         tag.write(new byte[]{0, 0, 0, (byte) body.length, 0, 0});
         tag.write(body);
 
-        ID3v2Frame frame = (ID3v2Frame) ID3v2Frame.createFrameIfPresent(
-                TikaInputStream.get(tag.toByteArray()));
+        tag.write("UFID".getBytes(StandardCharsets.ISO_8859_1));
+        tag.write(new byte[]{0, 0, 0, (byte) ufid.length, 0, 0});
+        tag.write(ufid);
+
         Metadata metadata = new Metadata();
-        for (ID3Tags.ID3Comment userText : new ID3v24Handler(frame).getUserTexts()) {
-            MusicTags.add(metadata, userText.getDescription(), userText.getText());
+        try (TikaInputStream tis = TikaInputStream.get(tag.toByteArray())) {
+            ID3v2Frame frame = (ID3v2Frame) ID3v2Frame.createFrameIfPresent(tis);
+            for (ID3Tags.ID3Comment userText : new ID3v24Handler(frame).getUserTexts()) {
+                MusicTags.add(metadata, userText.getDescription(), userText.getText());
+            }
         }
 
         assertArrayEquals(new String[]{"44444444-4444-4444-4444-444444444444",
                 "55555555-5555-5555-5555-555555555555"},
                 metadata.getValues(Audio.MUSICBRAINZ_ARTIST_ID));
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+    }
+
+    @Test
+    public void testId3v22UserTextAndFileId() throws Exception {
+        byte[] txx = latin1("\u0000MusicBrainz Album Id\u0000"
+                + "33333333-3333-3333-3333-333333333333");
+        byte[] ufi = latin1("http://musicbrainz.org\u0000"
+                + "11111111-1111-1111-1111-111111111111");
+        ByteArrayOutputStream tag = new ByteArrayOutputStream();
+        tag.write(new byte[]{'I', 'D', '3', 2, 0, 0});
+        tag.write(synchsafe(txx.length + ufi.length + 12));
+        tag.write(latin1("TXX"));
+        tag.write(new byte[]{0, 0, (byte) txx.length});
+        tag.write(txx);
+        tag.write(latin1("UFI"));
+        tag.write(new byte[]{0, 0, (byte) ufi.length});
+        tag.write(ufi);
+
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(tag.toByteArray())) {
+            ID3v2Frame frame = (ID3v2Frame) ID3v2Frame.createFrameIfPresent(tis);
+            for (ID3Tags.ID3Comment userText : new ID3v22Handler(frame).getUserTexts()) {
+                MusicTags.add(metadata, userText.getDescription(), userText.getText());
+            }
+        }
+
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+    }
+
+    @Test
+    public void testUserTextInBigEndianUtf16() throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(2);
+        body.write("MusicBrainz Album Id".getBytes(StandardCharsets.UTF_16BE));
+        body.write(new byte[]{0, 0});
+        body.write("33333333-3333-3333-3333-333333333333".getBytes(StandardCharsets.UTF_16BE));
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(
+                mp3WithFrame("TXXX", body.toByteArray()))) {
+            new Mp3Parser().parse(tis, new BodyContentHandler(-1), metadata, new ParseContext());
+        }
+
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+    }
+
+    private static byte[] synchsafe(int size) {
+        return new byte[]{0, 0, (byte) (size >> 7 & 0x7f), (byte) (size & 0x7f)};
     }
 
     private static byte[] latin1(String text) {

@@ -16,9 +16,9 @@
  */
 package org.apache.tika.parser.audio;
 
+import java.math.BigDecimal;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,13 +56,8 @@ public final class MusicTags {
             Map.entry("acoustidid", Audio.ACOUSTID_ID),
             Map.entry("acoustidfingerprint", Audio.ACOUSTID_FINGERPRINT));
 
-    private static final Set<Property> NUMBERS = Set.of(
-            Audio.REPLAYGAIN_TRACK_GAIN, Audio.REPLAYGAIN_TRACK_PEAK,
-            Audio.REPLAYGAIN_TRACK_RANGE, Audio.REPLAYGAIN_ALBUM_GAIN,
-            Audio.REPLAYGAIN_ALBUM_PEAK, Audio.REPLAYGAIN_ALBUM_RANGE);
-
-    private static final Pattern NUMBER =
-            Pattern.compile("([+-]?\\d+(?:\\.\\d+)?)\\s*(?:dB|LU)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern NUMBER_WITH_UNIT = Pattern.compile(
+            "([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+))\\s*(?:dB|LU)?", Pattern.CASE_INSENSITIVE);
 
     private MusicTags() {
     }
@@ -92,10 +87,10 @@ public final class MusicTags {
             if (multiple) {
                 metadata.add(property, part);
             } else if (metadata.get(property) == null) {
-                if (NUMBERS.contains(property)) {
-                    Matcher number = NUMBER.matcher(part);
+                if (property.getValueType() == Property.ValueType.REAL) {
+                    Matcher number = NUMBER_WITH_UNIT.matcher(part);
                     if (number.matches()) {
-                        metadata.set(property, Double.parseDouble(number.group(1)));
+                        metadata.set(property, new BigDecimal(number.group(1)).toPlainString());
                     }
                 } else {
                     metadata.set(property, part);

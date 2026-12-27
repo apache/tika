@@ -273,7 +273,8 @@ public class TikaUserDataBox {
             } else if ("name".equals(atomType)) {
                 name = new String(payload, 4, payload.length - 4, StandardCharsets.UTF_8);
             } else if ("data".equals(atomType) && payload.length > 8
-                    && payload[1] == 0 && payload[2] == 0 && payload[3] <= 1) {
+                    && payload[0] == 0 && payload[1] == 0 && payload[2] == 0
+                    && (payload[3] == 0 || payload[3] == 1)) {
                 //value type 1 is UTF-8, older taggers leave it at 0
                 values.add(new String(payload, 8, payload.length - 8, StandardCharsets.UTF_8));
             }

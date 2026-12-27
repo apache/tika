@@ -94,6 +94,35 @@ public class TikaUserDataBoxTest {
         assertEquals("Test Title", metadata.get(TikaCoreProperties.TITLE));
     }
 
+    @Test
+    public void testMalformedFreeformItemsAreSkipped() throws Exception {
+        byte[] name = box("name", new byte[4], "MusicBrainz Album Id".getBytes(
+                StandardCharsets.UTF_8));
+        byte[] mean = box("mean", new byte[4], "com.apple.iTunes".getBytes(
+                StandardCharsets.UTF_8));
+        byte[] beyondTheItem = data("33333333-3333-3333-3333-333333333333");
+        ByteBuffer.wrap(beyondTheItem).putInt(4096);
+        byte[] belowTheHeader = data("33333333-3333-3333-3333-333333333333");
+        ByteBuffer.wrap(belowTheHeader).putInt(4);
+        byte[] binary = box("data", new byte[]{0, 0, 0, (byte) 0x80, 0, 0, 0, 0},
+                new byte[]{1, 2, 3});
+        byte[] ilst = box("ilst",
+                box("----", mean, name, beyondTheItem),
+                box("----", mean, name, belowTheHeader),
+                box("----", mean, name, binary),
+                box("\u00A9nam", data("Test Title")));
+        byte[] hdlr = box("hdlr", new byte[8], "mdir".getBytes(StandardCharsets.ISO_8859_1));
+        byte[] meta = box("meta", new byte[4], hdlr, ilst);
+
+        Metadata metadata = new Metadata();
+        XHTMLContentHandler xhtml = new XHTMLContentHandler(new DefaultHandler(), metadata);
+        xhtml.startDocument();
+        new TikaUserDataBox("udta", meta, metadata, xhtml, new ParseContext());
+
+        assertNull(metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+        assertEquals("Test Title", metadata.get(TikaCoreProperties.TITLE));
+    }
+
     private static byte[] freeform(String mean, String name, String... values) {
         byte[][] atoms = new byte[values.length + 2][];
         atoms[0] = box("mean", new byte[4], mean.getBytes(StandardCharsets.UTF_8));

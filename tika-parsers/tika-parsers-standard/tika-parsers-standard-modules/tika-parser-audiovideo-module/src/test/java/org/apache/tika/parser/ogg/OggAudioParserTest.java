@@ -143,6 +143,17 @@ public class OggAudioParserTest {
     }
 
     @Test
+    public void testReplayGainNumbersKeepTheirDigits() throws Exception {
+        Metadata metadata = extractComments("REPLAYGAIN_TRACK_GAIN", "-.5 dB",
+                "REPLAYGAIN_TRACK_PEAK", "0.000123",
+                "REPLAYGAIN_ALBUM_PEAK", "1.000000");
+
+        assertEquals("-0.5", metadata.get(Audio.REPLAYGAIN_TRACK_GAIN));
+        assertEquals("0.000123", metadata.get(Audio.REPLAYGAIN_TRACK_PEAK));
+        assertEquals("1.000000", metadata.get(Audio.REPLAYGAIN_ALBUM_PEAK));
+    }
+
+    @Test
     public void testGainThatIsNotANumberIsLeftOut() throws Exception {
         Metadata metadata = extractComments("REPLAYGAIN_TRACK_GAIN", "loud");
 
