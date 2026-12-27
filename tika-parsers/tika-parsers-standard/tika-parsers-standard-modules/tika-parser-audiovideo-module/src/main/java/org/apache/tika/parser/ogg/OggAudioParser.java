@@ -140,6 +140,8 @@ public abstract class OggAudioParser extends AbstractParser {
         metadata.set(TikaCoreProperties.CREATOR, artist);
         metadata.set(XMPDM.ARTIST, artist);
         metadata.set(XMPDM.ALBUM, album);
+        metadata.set(XMPDM.ALBUM_ARTIST, first(fields, "albumartist"));
+        metadata.set(XMPDM.COMPOSER, first(fields, "composer"));
         metadata.set(XMPDM.GENRE, first(fields, VorbisComments.KEY_GENRE));
         String releaseDate = TikaDates.toMetadataStringKeepPartial(first(fields, VorbisComments.KEY_DATE));
         if (releaseDate != null) {
