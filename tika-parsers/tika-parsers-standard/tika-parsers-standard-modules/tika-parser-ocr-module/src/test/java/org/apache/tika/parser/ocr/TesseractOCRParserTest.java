@@ -17,6 +17,7 @@
 package org.apache.tika.parser.ocr;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -141,6 +142,32 @@ public class TesseractOCRParserTest extends TikaTest {
     }
 
     @Test
+    public void testDefaultOutput() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        XMLResult r = getXML("testOCR.jpg", getMetadata(MediaType.image("jpeg")));
+        assertContains("<div class=\"ocr\"><p>Apache Tika", r.xml);
+        assertNull(r.metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
+        assertNull(r.metadata.get(TikaCoreProperties.OCR_REGIONS));
+    }
+
+    @Test
+    public void testLayoutOutput() throws Exception {
+        assumeTrue(canRun(), "can run OCR");
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setLayout(true);
+        ParseContext context = new ParseContext();
+        context.set(TesseractOCRConfig.class, config);
+        XMLResult r = getXML("testOCR.jpg", getMetadata(MediaType.image("jpeg")), context);
+        assertContains("<div class=\"ocr\"><p>Apache Tika", r.xml);
+        assertEquals("4", r.metadata.get(TikaCoreProperties.OCR_WORD_COUNT));
+        assertNotNull(r.metadata.get(TikaCoreProperties.OCR_MEAN_CONFIDENCE));
+        assertNotNull(r.metadata.get(TesseractOCRParser.OCR_SYSTEM));
+        // the DTD tesseract's hOCR names is not a reference the image makes
+        assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE_COUNT));
+        assertEquals(null, r.metadata.get(TikaCoreProperties.XML_EXTERNAL_REFERENCE));
+    }
+
+    @Test
     public void testHOCRRecordsNoExternalReference() throws Exception {
         assumeTrue(canRun(), "can run OCR");
         TesseractOCRConfig config = new TesseractOCRConfig();
@@ -177,11 +204,12 @@ public class TesseractOCRParserTest extends TikaTest {
     @Test
     public void testOutputTypeIsLastArgument() throws Exception {
         TesseractOCRConfig config = new TesseractOCRConfig();
+        config.setLayout(true);
         config.addOtherTesseractConfig("tessedit_page_number", "1");
         for (boolean nameOnStdin : new boolean[]{true, false}) {
             List<String> cmd = new TesseractOCRParser().command("input", nameOnStdin,
                     new File("out"), config);
-            assertEquals("txt", cmd.get(cmd.size() - 1));
+            assertEquals(List.of("txt", "hocr"), cmd.subList(cmd.size() - 2, cmd.size()));
             assertEquals(nameOnStdin, cmd.contains("stream_filelist=1"));
             if (nameOnStdin) {
                 assertTrue(cmd.indexOf("tessedit_page_number=-1") >
@@ -191,6 +219,22 @@ public class TesseractOCRParserTest extends TikaTest {
         config.setPageSegMode("0");
         List<String> cmd = new TesseractOCRParser().command("input", true, new File("out"), config);
         assertEquals("tessedit_page_number=-1", cmd.get(cmd.size() - 1));
+    }
+
+    @Test
+    public void testLayoutIsAskedFor() throws Exception {
+        TesseractOCRConfig config = new TesseractOCRConfig();
+        List<String> cmd = new TesseractOCRParser().command("input", true, new File("out"), config);
+        assertEquals("txt", cmd.get(cmd.size() - 1));
+        assertFalse(cmd.contains("hocr"));
+        config.setLayout(true);
+        cmd = new TesseractOCRParser().command("input", true, new File("out"), config);
+        assertEquals(List.of("txt", "hocr"), cmd.subList(cmd.size() - 2, cmd.size()));
+        // hOCR output is the layout
+        config.setLayout(false);
+        config.setOutputType(TesseractOCRConfig.OUTPUT_TYPE.HOCR);
+        cmd = new TesseractOCRParser().command("input", true, new File("out"), config);
+        assertEquals(List.of("txt", "hocr"), cmd.subList(cmd.size() - 2, cmd.size()));
     }
 
     @Test

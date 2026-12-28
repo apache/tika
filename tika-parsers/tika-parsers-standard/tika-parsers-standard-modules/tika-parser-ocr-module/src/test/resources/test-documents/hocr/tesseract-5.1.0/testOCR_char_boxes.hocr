@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">
+ <head>
+  <title></title>
+  <meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>
+  <meta name='ocr-system' content='tesseract 5.1.0' />
+  <meta name='ocr-capabilities' content='ocr_page ocr_carea ocr_par ocr_line ocrx_word ocrp_wconf'/>
+ </head>
+ <body>
+  <div class='ocr_page' id='page_1' title='image "testOCR.jpg"; bbox 0 0 136 66; ppageno 0; scan_res 72 72'>
+   <div class='ocr_carea' id='block_1_1' title="bbox 10 6 117 57">
+    <p class='ocr_par' id='par_1_1' lang='eng' title="bbox 10 6 117 57">
+     <span class='ocr_line' id='line_1_1' title="bbox 10 6 116 24; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_1' title='bbox 10 6 76 24; x_wconf 90'>
+       <span class='ocrx_cinfo' title='x_bboxes 10 7 22 20; x_conf 98.656677'>A</span>
+       <span class='ocrx_cinfo' title='x_bboxes 24 10 33 24; x_conf 99.031464'>p</span>
+       <span class='ocrx_cinfo' title='x_bboxes 34 10 42 20; x_conf 99.001205'>a</span>
+       <span class='ocrx_cinfo' title='x_bboxes 45 10 53 20; x_conf 99.042137'>c</span>
+       <span class='ocrx_cinfo' title='x_bboxes 56 6 64 20; x_conf 99.038994'>h</span>
+       <span class='ocrx_cinfo' title='x_bboxes 66 10 76 20; x_conf 98.760513'>e</span>
+      </span>
+      <span class='ocrx_word' id='word_1_2' title='bbox 82 6 116 20; x_wconf 92'>
+       <span class='ocrx_cinfo' title='x_bboxes 82 6 96 20; x_conf 98.968224'>T</span>
+       <span class='ocrx_cinfo' title='x_bboxes 90 6 100 20; x_conf 98.996094'>i</span>
+       <span class='ocrx_cinfo' title='x_bboxes 99 6 108 20; x_conf 99.027878'>k</span>
+       <span class='ocrx_cinfo' title='x_bboxes 99 6 116 20; x_conf 99.036125'>a</span>
+      </span>
+     </span>
+     <span class='ocr_line' id='line_1_2' title="bbox 11 39 117 57; baseline 0 -4; x_size 18; x_descenders 4; x_ascenders 4">
+      <span class='ocrx_word' id='word_1_3' title='bbox 11 40 49 53; x_wconf 86'>
+       <span class='ocrx_cinfo' title='x_bboxes 11 40 23 53; x_conf 98.066864'>O</span>
+       <span class='ocrx_cinfo' title='x_bboxes 19 40 31 53; x_conf 99.032127'>C</span>
+       <span class='ocrx_cinfo' title='x_bboxes 25 40 49 53; x_conf 99.003616'>R</span>
+      </span>
+      <span class='ocrx_word' id='word_1_4' title='bbox 56 39 117 57; x_wconf 90'>
+       <span class='ocrx_cinfo' title='x_bboxes 56 39 62 57; x_conf 99.024529'>T</span>
+       <span class='ocrx_cinfo' title='x_bboxes 56 40 68 53; x_conf 99.041306'>e</span>
+       <span class='ocrx_cinfo' title='x_bboxes 65 43 75 53; x_conf 99.041092'>s</span>
+       <span class='ocrx_cinfo' title='x_bboxes 76 40 91 53; x_conf 99.018181'>t</span>
+       <span class='ocrx_cinfo' title='x_bboxes 93 39 95 53; x_conf 98.663155'>i</span>
+       <span class='ocrx_cinfo' title='x_bboxes 98 43 106 53; x_conf 99.038536'>n</span>
+       <span class='ocrx_cinfo' title='x_bboxes 108 43 117 57; x_conf 99.03965'>g</span>
+      </span>
+     </span>
+    </p>
+   </div>
+  </div>
+ </body>
+</html>
