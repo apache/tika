@@ -72,6 +72,18 @@ public class OggAudioParserTest {
     }
 
     @Test
+    public void testAlbumArtistAndComposerAreMapped() throws Exception {
+        Metadata metadata = extractComments("ALBUMARTIST", "Test Album Artist",
+                "COMPOSER", "Test Composer", "COMPOSER", "Second Composer");
+
+        assertEquals("Test Album Artist", metadata.get(XMPDM.ALBUM_ARTIST));
+        assertEquals("Test Album Artist", metadata.get("vorbis:albumartist"));
+        assertEquals("Test Composer", metadata.get(XMPDM.COMPOSER));
+        assertArrayEquals(new String[]{"Test Composer", "Second Composer"},
+                metadata.getValues("vorbis:composer"));
+    }
+
+    @Test
     public void testTrackAndDiscTotals() throws Exception {
         Metadata metadata = extractComments("tracknumber", "3/12",
                 "discnumber", "1", "disctotal", "2");

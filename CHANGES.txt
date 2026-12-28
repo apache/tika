@@ -44,6 +44,9 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * FLAC, Ogg Vorbis, Opus and Speex: the ALBUMARTIST and COMPOSER comments are also in
+     xmpDM:albumArtist and xmpDM:composer, as for MP3 and MP4 (TIKA-5148).
+
    * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
      currently supported"); a date cell is in its cell's date format. .pptx comments
      written by PowerPoint 365 (modernComment parts) are extracted with their authors;
