@@ -44,6 +44,10 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * EPUB: a book whose only entries in META-INF/encryption.xml are obfuscated fonts (the
+     EPUB specification's method or Adobe's) no longer ends in an
+     EncryptedDocumentException. The fonts are still not extracted (TIKA-5127).
+
    * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
      currently supported"); a date cell is in its cell's date format. .pptx comments
      written by PowerPoint 365 (modernComment parts) are extracted with their authors;

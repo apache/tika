@@ -202,7 +202,14 @@ public class EpubParser implements Parser {
                     "OPF declared no spine items in (possibly truncated) container");
         }
         extractMetadata(zipFile, metadata, context);
-        Set<String> encryptedItems = checkForDRM(zipFile);
+        Map<String, Boolean> encryptionEntries = checkForDRM(zipFile);
+        Set<String> encryptedItems = new HashSet<>(encryptionEntries.keySet());
+        for (HRefMediaPair pair : contentOrderScraper.locationMap.values()) {
+            String path = ZipEntryPaths.resolve(rootOPF, pair.href);
+            if (isFont(pair.media) && Boolean.TRUE.equals(encryptionEntries.get(path))) {
+                encryptedItems.remove(path);
+            }
+        }
         Set<String> processed = new HashSet<>();
         Set<String> bodyImages = new HashSet<>();
         Set<SAXException> saxExceptions = new HashSet<>();
@@ -276,7 +283,7 @@ public class EpubParser implements Parser {
             if (!processed.contains(id)) {
                 HRefMediaPair hRefMediaPair = contentOrderScraper.locationMap.get(id);
                 String fullPath = ZipEntryPaths.resolve(rootOPF, hRefMediaPair.href);
-                if (fullPath == null || encryptedItems.contains(fullPath)) {
+                if (fullPath == null || encryptionEntries.containsKey(fullPath)) {
                     continue;
                 }
                 if (shouldHandleEmbedded(hRefMediaPair.media)) {
@@ -372,11 +379,14 @@ public class EpubParser implements Parser {
                 + (failed > 0 ? " (" + failed + " failed)" : ""));
     }
 
-    private Set<String> checkForDRM(ZipFile zipFile) throws IOException, TikaException,
+    /**
+     * @return the items in encryption.xml, and for each whether it is only obfuscated
+     */
+    private Map<String, Boolean> checkForDRM(ZipFile zipFile) throws IOException, TikaException,
             SAXException {
         ZipArchiveEntry zae = zipFile.getEntry(META_INF_ENCRYPTION);
         if (zae == null) {
-            return Collections.EMPTY_SET;
+            return Collections.emptyMap();
         }
         try (InputStream is = zipFile.getInputStream(zae)) {
             return EncryptionHandler.parse(is, new ParseContext());
@@ -402,6 +412,14 @@ public class EpubParser implements Parser {
             sb.append(u);
         }
         throw new EncryptedDocumentException(sb.toString());
+    }
+
+    private static boolean isFont(String media) {
+        if (media == null) {
+            return false;
+        }
+        String lc = media.toLowerCase(Locale.ROOT);
+        return lc.contains("font") || lc.contains("opentype");
     }
 
     private boolean shouldHandleEmbedded(String media) {
@@ -650,26 +668,47 @@ public class EpubParser implements Parser {
 
 
     private static class EncryptionHandler extends DefaultHandler {
-        private static Set<String> parse(InputStream is, ParseContext parseContext)
+        /**
+         * Font obfuscation, by the EPUB specification and by Adobe. A font that uses it must
+         * be listed in encryption.xml, but it does not make the book encrypted.
+         */
+        private static final Set<String> FONT_OBFUSCATION =
+                Set.of("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC");
+
+        private static Map<String, Boolean> parse(InputStream is, ParseContext parseContext)
                 throws TikaException, IOException, SAXException {
             EncryptionHandler handler = new EncryptionHandler();
             XMLReaderUtils.parseSAX(is, handler, parseContext);
-            return handler.getEncryptedItems();
+            return handler.items;
         }
 
-        Set<String> encryptedItems = new HashSet<>();
+        private final Map<String, Boolean> items = new HashMap<>();
+        private String algorithm = null;
+        private String previousElement = null;
+
         @Override
         public void startElement(String uri, String localName, String qName, Attributes attributes) {
-            if ("CipherReference".equals(localName)) {
+            // the method of an EncryptedData is its first child; an EncryptedKey has its own
+            if ("EncryptionMethod".equals(localName) && "EncryptedData".equals(previousElement)) {
+                algorithm = XMLReaderUtils.getAttrValue("Algorithm", attributes);
+            } else if ("CipherReference".equals(localName)) {
                 String encryptedUri = XMLReaderUtils.getAttrValue("URI", attributes);
                 if (encryptedUri != null) {
                     String path = ZipEntryPaths.resolve("", encryptedUri);
-                    encryptedItems.add(path != null ? path : encryptedUri);
+                    boolean obfuscated =
+                            algorithm != null && FONT_OBFUSCATION.contains(algorithm);
+                    items.merge(path != null ? path : encryptedUri, obfuscated,
+                            Boolean::logicalAnd);
                 }
             }
+            previousElement = localName;
         }
-        public Set<String> getEncryptedItems() {
-            return encryptedItems;
+
+        @Override
+        public void endElement(String uri, String localName, String qName) {
+            if ("EncryptedData".equals(localName)) {
+                algorithm = null;
+            }
         }
     }
 
