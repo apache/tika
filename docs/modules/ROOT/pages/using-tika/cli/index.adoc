@@ -28,7 +28,8 @@ the two disagree, `--help` wins — please file a ticket.
 
 It runs in three modes:
 
-* *Standard* — parse a single file, URL, or stdin and write the result to stdout.
+* *Standard* — parse one or more files or URLs, or stdin, and write the results to stdout, one
+  after the other.
 * *GUI* — `--gui` launches a desktop window for drag-and-drop parsing.
 * *Tika Pipes* — process many documents from a directory (or S3, GCS, Azure, JDBC, ...) through
   the asynchronous Pipes pipeline. Activated by the flags listed under

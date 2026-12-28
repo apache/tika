@@ -148,6 +148,12 @@ Release 4.4.0 - ???
      
   SERVER, PIPES AND OPERATIONS
 
+   * tika-app given several inputs with -J, --json or --fork no longer drops the output of
+     all but the first, which it did with exit status 0. With -J or --json the output is one
+     JSON document per input, with no separator. Without --fork, the inputs no longer share
+     one --maxEmbeddedCount and one total time limit, and the metadata of an input no longer
+     lists parsers, warnings and embedded exceptions of the ones before it (TIKA-5124).
+
    * tika-server: a client that closes the connection while its response is being written,
      or stops reading it until idleTimeoutMillis closes the connection, is one INFO line
      from the TransferLimitLog logger. It was an ERROR, two WARNs and their stack traces.
