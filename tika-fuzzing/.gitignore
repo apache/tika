@@ -5,3 +5,5 @@ src/test/resources/**/crash-*
 src/test/resources/**/timeout-*
 src/test/resources/**/oom-*
 src/test/resources/**/slow-unit-*
+# JVM crash logs from -XX:+CrashOnOutOfMemoryError
+hs_err_pid*.log
