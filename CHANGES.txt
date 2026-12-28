@@ -72,6 +72,12 @@ Release 4.4.0 - ???
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 
+   * EPUB: a date that an EPUB 2 book marks as its modification date
+     (opf:event="modification") is in dcterms:modified, not in dcterms:created; it is left
+     out if it has no day (2026, 2026-12) or can't be parsed. dcterms:created has the book's
+     creation date if there is one, else its publication date, else the last other date; it
+     was the last date of any kind (TIKA-5128).
+
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
