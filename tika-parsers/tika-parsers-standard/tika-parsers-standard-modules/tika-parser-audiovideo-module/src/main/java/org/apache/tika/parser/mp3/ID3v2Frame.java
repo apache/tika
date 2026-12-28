@@ -295,8 +295,39 @@ public class ID3v2Frame implements MP3Frame {
      * malformed to hold a comment.
      */
     protected static ID3Comment getComment(byte[] data, int offset, int length) {
-        // encoding flag + 3-byte language
-        if (length < 4) {
+        return getDescribedText(data, offset, length, 3);
+    }
+
+    /**
+     * Parses a user defined text frame (TXXX), or null if the frame is too short or
+     * malformed. The text keeps the nulls that separate multiple values in ID3v2.4.
+     */
+    protected static ID3Comment getUserText(byte[] data, int offset, int length) {
+        return getDescribedText(data, offset, length, 0);
+    }
+
+    /**
+     * Parses a unique file identifier frame (UFID). Only the MusicBrainz one is
+     * returned, under the name Vorbis comments use for it; null for any other owner.
+     */
+    protected static ID3Comment getMusicBrainzRecordingId(byte[] data, int offset, int length) {
+        int end = offset + length;
+        for (int i = offset; i < end; i++) {
+            if (data[i] == 0) {
+                if (!"http://musicbrainz.org".equals(getString(data, offset, i - offset))) {
+                    return null;
+                }
+                return new ID3Comment(null, "MUSICBRAINZ_TRACKID",
+                        getString(data, i + 1, end - i - 1));
+            }
+        }
+        return null;
+    }
+
+    private static ID3Comment getDescribedText(byte[] data, int offset, int length,
+                                               int languageLength) {
+        // encoding flag + language
+        if (length < 1 + languageLength) {
             return null;
         }
 
@@ -311,25 +342,21 @@ public class ID3v2Frame implements MP3Frame {
 
         TextEncoding encoding = encodings[encodingFlag];
 
-        // First is a 3 byte language
-        String lang = getString(data, offset + 1, 3);
+        String lang = languageLength == 0 ? null : getString(data, offset + 1, languageLength);
 
         // After that we have [Desc]\0(\0)[Text]
         int end = offset + length;
-        int descStart = offset + 4;
+        int descStart = offset + 1 + languageLength;
         int textStart = -1;
         String description = null;
         String text = null;
 
         // Find where the description ends
         try {
-            for (int i = descStart; i < end; i++) {
-                // a double byte terminator needs both bytes present
+            // a double byte terminator needs both bytes present, and sits on a
+            // two byte boundary relative to the description start
+            for (int i = descStart; i < end; i += encoding.doubleByte ? 2 : 1) {
                 if (encoding.doubleByte && i + 1 < end && data[i] == 0 && data[i + 1] == 0) {
-                    // Handle LE vs BE on low byte text
-                    if (i + 2 < end && data[i + 2] == 0) {
-                        i++;
-                    }
                     textStart = i + 2;
                     description = decodeText(data, descStart, i - descStart, encoding);
                     break;

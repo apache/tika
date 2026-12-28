@@ -16,6 +16,7 @@
  */
 package org.apache.tika.parser.mp3;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -34,6 +35,7 @@ import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.XMPDM;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.audio.MusicTags;
 import org.apache.tika.sax.BodyContentHandler;
 
 /**
@@ -538,6 +540,141 @@ public class Mp3ParserTest extends TikaTest {
             // audio behind the broken tag is still read
             assertEquals("44100", metadata.get(XMPDM.AUDIO_SAMPLE_RATE), name);
         }
+    }
+
+    @Test
+    public void testMusicBrainzReplayGainAndAcoustId() throws Exception {
+        byte[] mp3 = mp3WithFrames(
+                id3Frame("UFID", latin1("http://musicbrainz.org\u0000"
+                        + "11111111-1111-1111-1111-111111111111")),
+                id3Frame("UFID", latin1("http://www.cddb.com/id3/taginfo1.html\u0000other")),
+                id3Frame("TXXX", latin1("\u0000MusicBrainz Release Track Id\u0000"
+                        + "22222222-2222-2222-2222-222222222222")),
+                id3Frame("TXXX", utf16("MusicBrainz Album Id",
+                        "33333333-3333-3333-3333-333333333333")),
+                //ID3v2.3 has no multiple values, taggers join the ids with a slash
+                id3Frame("TXXX", latin1("\u0000MusicBrainz Artist Id\u0000"
+                        + "44444444-4444-4444-4444-444444444444/"
+                        + "55555555-5555-5555-5555-555555555555")),
+                id3Frame("TXXX", latin1("\u0000replaygain_track_gain\u0000-7.25 dB")),
+                id3Frame("TXXX", latin1("\u0000REPLAYGAIN_TRACK_PEAK\u00000.988553")),
+                id3Frame("TXXX", latin1("\u0000Acoustid Id\u0000"
+                        + "66666666-6666-6666-6666-666666666666")),
+                id3Frame("TXXX", latin1("\u0000Some Other Tag\u0000value")));
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(mp3)) {
+            new Mp3Parser().parse(tis, new BodyContentHandler(-1), metadata, new ParseContext());
+        }
+
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+        assertEquals("22222222-2222-2222-2222-222222222222",
+                metadata.get(Audio.MUSICBRAINZ_TRACK_ID));
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+        assertArrayEquals(new String[]{"44444444-4444-4444-4444-444444444444",
+                "55555555-5555-5555-5555-555555555555"},
+                metadata.getValues(Audio.MUSICBRAINZ_ARTIST_ID));
+        assertEquals("-7.25", metadata.get(Audio.REPLAYGAIN_TRACK_GAIN));
+        assertEquals("0.988553", metadata.get(Audio.REPLAYGAIN_TRACK_PEAK));
+        assertEquals("66666666-6666-6666-6666-666666666666", metadata.get(Audio.ACOUSTID_ID));
+    }
+
+    @Test
+    public void testId3v24UserTextWithMultipleValues() throws Exception {
+        byte[] body = ("\u0003MusicBrainz Artist Id\u0000"
+                + "44444444-4444-4444-4444-444444444444\u0000"
+                + "55555555-5555-5555-5555-555555555555").getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream tag = new ByteArrayOutputStream();
+        tag.write(new byte[]{'I', 'D', '3', 4, 0, 0});
+        byte[] ufid = latin1("http://musicbrainz.org\u0000"
+                + "11111111-1111-1111-1111-111111111111");
+        tag.write(synchsafe(body.length + ufid.length + 20));
+        tag.write("TXXX".getBytes(StandardCharsets.ISO_8859_1));
+        tag.write(new byte[]{0, 0, 0, (byte) body.length, 0, 0});
+        tag.write(body);
+
+        tag.write("UFID".getBytes(StandardCharsets.ISO_8859_1));
+        tag.write(new byte[]{0, 0, 0, (byte) ufid.length, 0, 0});
+        tag.write(ufid);
+
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(tag.toByteArray())) {
+            ID3v2Frame frame = (ID3v2Frame) ID3v2Frame.createFrameIfPresent(tis);
+            for (ID3Tags.ID3Comment userText : new ID3v24Handler(frame).getUserTexts()) {
+                MusicTags.add(metadata, userText.getDescription(), userText.getText());
+            }
+        }
+
+        assertArrayEquals(new String[]{"44444444-4444-4444-4444-444444444444",
+                "55555555-5555-5555-5555-555555555555"},
+                metadata.getValues(Audio.MUSICBRAINZ_ARTIST_ID));
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+    }
+
+    @Test
+    public void testId3v22UserTextAndFileId() throws Exception {
+        byte[] txx = latin1("\u0000MusicBrainz Album Id\u0000"
+                + "33333333-3333-3333-3333-333333333333");
+        byte[] ufi = latin1("http://musicbrainz.org\u0000"
+                + "11111111-1111-1111-1111-111111111111");
+        ByteArrayOutputStream tag = new ByteArrayOutputStream();
+        tag.write(new byte[]{'I', 'D', '3', 2, 0, 0});
+        tag.write(synchsafe(txx.length + ufi.length + 12));
+        tag.write(latin1("TXX"));
+        tag.write(new byte[]{0, 0, (byte) txx.length});
+        tag.write(txx);
+        tag.write(latin1("UFI"));
+        tag.write(new byte[]{0, 0, (byte) ufi.length});
+        tag.write(ufi);
+
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(tag.toByteArray())) {
+            ID3v2Frame frame = (ID3v2Frame) ID3v2Frame.createFrameIfPresent(tis);
+            for (ID3Tags.ID3Comment userText : new ID3v22Handler(frame).getUserTexts()) {
+                MusicTags.add(metadata, userText.getDescription(), userText.getText());
+            }
+        }
+
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+    }
+
+    @Test
+    public void testUserTextInBigEndianUtf16() throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(2);
+        body.write("MusicBrainz Album Id".getBytes(StandardCharsets.UTF_16BE));
+        body.write(new byte[]{0, 0});
+        body.write("33333333-3333-3333-3333-333333333333".getBytes(StandardCharsets.UTF_16BE));
+        Metadata metadata = new Metadata();
+        try (TikaInputStream tis = TikaInputStream.get(
+                mp3WithFrame("TXXX", body.toByteArray()))) {
+            new Mp3Parser().parse(tis, new BodyContentHandler(-1), metadata, new ParseContext());
+        }
+
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+    }
+
+    private static byte[] synchsafe(int size) {
+        return new byte[]{0, 0, (byte) (size >> 7 & 0x7f), (byte) (size & 0x7f)};
+    }
+
+    private static byte[] latin1(String text) {
+        return text.getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private static byte[] utf16(String description, String text) throws Exception {
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(1);
+        body.write(description.getBytes(StandardCharsets.UTF_16));
+        body.write(new byte[]{0, 0});
+        body.write(text.getBytes(StandardCharsets.UTF_16));
+        return body.toByteArray();
     }
 
     // wraps the audio of testMP3noid3.mp3 in an ID3v2.3 tag holding the single given frame

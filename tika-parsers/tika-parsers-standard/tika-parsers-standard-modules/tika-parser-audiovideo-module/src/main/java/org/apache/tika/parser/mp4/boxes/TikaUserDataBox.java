@@ -18,6 +18,8 @@ package org.apache.tika.parser.mp4.boxes;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.drew.lang.SequentialByteArrayReader;
@@ -38,6 +40,7 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.metadata.XMP;
 import org.apache.tika.metadata.XMPDM;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.audio.MusicTags;
 import org.apache.tika.sax.XHTMLContentHandler;
 import org.apache.tika.utils.TikaDates;
 
@@ -48,6 +51,7 @@ public class TikaUserDataBox {
     private static final String ILST = "ilst";
     private static final String MDTA = "mdta";
     private static final String HDLR = "hdlr";
+    private static final String FREEFORM = "----";
     private static final String MDIR = "mdir";//apple metadata itunes reader
 
     @Nullable
@@ -172,7 +176,9 @@ public class TikaUserDataBox {
             long fieldLen = reader.getUInt32();
             String typeName = reader.getString(4, StandardCharsets.ISO_8859_1);//data
             long recordEnd = recordStart + recordLen;
-            if ("data".equals(typeName)) {
+            if (FREEFORM.equals(fieldName)) {
+                processFreeform(reader, recordEnd, fieldLen, typeName);
+            } else if ("data".equals(typeName)) {
                 //1 byte version and 3 bytes flags; for the "well-known" types the
                 //flags hold the value type
                 long valueType = reader.getUInt32() & 0xFFFFFF;
@@ -244,6 +250,46 @@ public class TikaUserDataBox {
         }
     }
 
+
+    /**
+     * Reads a freeform item: a 'mean' atom with the namespace, a 'name' atom with the
+     * name of the tag and one 'data' atom per value. The header of the first atom
+     * has been read already.
+     */
+    private void processFreeform(SequentialReader reader, long recordEnd, long atomLen,
+                                 String atomType) throws IOException {
+        String mean = null;
+        String name = null;
+        List<String> values = new ArrayList<>();
+        while (true) {
+            long payloadLen = atomLen - 8;
+            if (payloadLen < 4 || reader.getPosition() + payloadLen > recordEnd
+                    || payloadLen > reader.available()) {
+                break;
+            }
+            byte[] payload = reader.getBytes((int) payloadLen);
+            if ("mean".equals(atomType)) {
+                mean = new String(payload, 4, payload.length - 4, StandardCharsets.UTF_8);
+            } else if ("name".equals(atomType)) {
+                name = new String(payload, 4, payload.length - 4, StandardCharsets.UTF_8);
+            } else if ("data".equals(atomType) && payload.length > 8
+                    && payload[0] == 0 && payload[1] == 0 && payload[2] == 0
+                    && (payload[3] == 0 || payload[3] == 1)) {
+                //value type 1 is UTF-8, older taggers leave it at 0
+                values.add(new String(payload, 8, payload.length - 8, StandardCharsets.UTF_8));
+            }
+            if (reader.getPosition() + 8 > recordEnd) {
+                break;
+            }
+            atomLen = reader.getUInt32();
+            atomType = reader.getString(4, StandardCharsets.ISO_8859_1);
+        }
+        if ("com.apple.iTunes".equalsIgnoreCase(mean)) {
+            for (String value : values) {
+                MusicTags.add(metadata, name, value);
+            }
+        }
+    }
 
     /**
      * Sends one embedded cover image to the embedded document extractor:

@@ -40,6 +40,7 @@ import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
 import org.apache.tika.parser.audio.CoverArt;
+import org.apache.tika.parser.audio.MusicTags;
 import org.apache.tika.parser.audio.NumberAndTotal;
 import org.apache.tika.parser.mp3.ID3Tags.ID3Comment;
 import org.apache.tika.parser.mp3.ID3Tags.ID3Picture;
@@ -247,6 +248,10 @@ public class Mp3Parser implements Parser {
 
                 comments.add(cmt.toString());
                 metadata.add(XMPDM.LOG_COMMENT, cmt.toString());
+            }
+
+            for (ID3Comment userText : tag.getUserTexts()) {
+                MusicTags.add(metadata, userText.getDescription(), userText.getText());
             }
 
             // ID3v1.1 Track addition

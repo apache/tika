@@ -238,6 +238,15 @@ public interface ID3Tags {
         return Collections.emptyList();
     }
 
+    /**
+     * The user defined text frames (TXXX) as description and text, plus the
+     * MusicBrainz recording id from the UFID frame under its Vorbis name.
+     * Only ID3v2 tags have them.
+     */
+    default List<ID3Comment> getUserTexts() {
+        return Collections.emptyList();
+    }
+
     String getGenre();
 
     String getYear();

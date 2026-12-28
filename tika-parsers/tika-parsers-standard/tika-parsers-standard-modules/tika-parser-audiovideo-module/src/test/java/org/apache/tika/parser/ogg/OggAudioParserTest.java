@@ -106,6 +106,61 @@ public class OggAudioParserTest {
         assertEquals("14", metadata.get(Audio.TRACK_COUNT));
     }
 
+    @Test
+    public void testMusicBrainzReplayGainAndAcoustId() throws Exception {
+        Metadata metadata = extractComments(
+                "MUSICBRAINZ_TRACKID", "11111111-1111-1111-1111-111111111111",
+                "MUSICBRAINZ_RELEASETRACKID", "22222222-2222-2222-2222-222222222222",
+                "MUSICBRAINZ_ALBUMID", "33333333-3333-3333-3333-333333333333",
+                "MUSICBRAINZ_ARTISTID", "44444444-4444-4444-4444-444444444444",
+                "MUSICBRAINZ_ARTISTID", "55555555-5555-5555-5555-555555555555",
+                "replaygain_track_gain", "-7.25 dB",
+                "REPLAYGAIN_TRACK_PEAK", "0.988553",
+                "REPLAYGAIN_ALBUM_GAIN", "+1.5 dB",
+                "REPLAYGAIN_REFERENCE_LOUDNESS", "89.0 dB",
+                "ACOUSTID_ID", "66666666-6666-6666-6666-666666666666",
+                "ACOUSTID_FINGERPRINT", "AQADtEmiRJkS");
+
+        //the comment named track id holds the recording id, the track id
+        //is in the release track id comment
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get(Audio.MUSICBRAINZ_RECORDING_ID));
+        assertEquals("22222222-2222-2222-2222-222222222222",
+                metadata.get(Audio.MUSICBRAINZ_TRACK_ID));
+        assertEquals("33333333-3333-3333-3333-333333333333",
+                metadata.get(Audio.MUSICBRAINZ_ALBUM_ID));
+        assertArrayEquals(new String[]{"44444444-4444-4444-4444-444444444444",
+                "55555555-5555-5555-5555-555555555555"},
+                metadata.getValues(Audio.MUSICBRAINZ_ARTIST_ID));
+        assertEquals("-7.25", metadata.get(Audio.REPLAYGAIN_TRACK_GAIN));
+        assertEquals("0.988553", metadata.get(Audio.REPLAYGAIN_TRACK_PEAK));
+        assertEquals("1.5", metadata.get(Audio.REPLAYGAIN_ALBUM_GAIN));
+        assertEquals("89.0 dB", metadata.get(Audio.REPLAYGAIN_REFERENCE_LOUDNESS));
+        assertEquals("66666666-6666-6666-6666-666666666666", metadata.get(Audio.ACOUSTID_ID));
+        assertEquals("AQADtEmiRJkS", metadata.get(Audio.ACOUSTID_FINGERPRINT));
+        assertEquals("11111111-1111-1111-1111-111111111111",
+                metadata.get("vorbis:musicbrainz_trackid"));
+    }
+
+    @Test
+    public void testReplayGainNumbersKeepTheirDigits() throws Exception {
+        Metadata metadata = extractComments("REPLAYGAIN_TRACK_GAIN", "-.5 dB",
+                "REPLAYGAIN_TRACK_PEAK", "0.000123",
+                "REPLAYGAIN_ALBUM_PEAK", "1.000000");
+
+        assertEquals("-0.5", metadata.get(Audio.REPLAYGAIN_TRACK_GAIN));
+        assertEquals("0.000123", metadata.get(Audio.REPLAYGAIN_TRACK_PEAK));
+        assertEquals("1.000000", metadata.get(Audio.REPLAYGAIN_ALBUM_PEAK));
+    }
+
+    @Test
+    public void testGainThatIsNotANumberIsLeftOut() throws Exception {
+        Metadata metadata = extractComments("REPLAYGAIN_TRACK_GAIN", "loud");
+
+        assertNull(metadata.get(Audio.REPLAYGAIN_TRACK_GAIN));
+        assertEquals("loud", metadata.get("vorbis:replaygain_track_gain"));
+    }
+
     /**
      * A metadata_block_picture comment becomes an embedded document with
      * the declared mime type, description and picture type, while the raw

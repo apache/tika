@@ -44,6 +44,12 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * MP3, MP4 audio, FLAC, Ogg Vorbis, Opus and Speex: the MusicBrainz ids, the ReplayGain
+     values and the AcoustID id and fingerprint are in audio:musicbrainz-*,
+     audio:replaygain-* and audio:acoustid-*, under the same key for every format. For
+     MP3 they are read from the TXXX and UFID frames, for MP4 from the freeform (----)
+     items. The gains, peaks and ranges are numbers (TIKA-5149).
+
    * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
      currently supported"); a date cell is in its cell's date format. .pptx comments
      written by PowerPoint 365 (modernComment parts) are extracted with their authors;
