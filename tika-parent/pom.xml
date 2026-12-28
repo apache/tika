@@ -453,7 +453,7 @@
     <rome.version>2.1.0</rome.version>
     <slf4j.version>2.0.20</slf4j.version>
     <sis.version>1.7</sis.version>
-    <snappy.version>1.1.10.12</snappy.version>
+    <snappy.version>1.1.10.13</snappy.version>
     <!-- SolrJ 10 splits the Jetty client/ZK code into solr-solrj-jetty / solr-solrj-zookeeper -->
     <solrj.version>10.1.0</solrj.version>
     <spring.version>7.1.1</spring.version>
