@@ -530,6 +530,7 @@ public class EpubParser implements Parser {
         private static final String PACKAGE_MEDIA_TYPE = "application/oebps-package+xml";
 
         String root = null;
+        String firstOpfRoot = null;
         String firstRoot = null;
 
         @Override
@@ -545,6 +546,10 @@ public class EpubParser implements Parser {
             if (firstRoot == null) {
                 firstRoot = fullPath;
             }
+            if (firstOpfRoot == null
+                    && fullPath.trim().toLowerCase(Locale.ROOT).endsWith(".opf")) {
+                firstOpfRoot = fullPath;
+            }
             String mediaType = XMLReaderUtils.getAttrValue("media-type", atts);
             if (root == null && mediaType != null
                     && PACKAGE_MEDIA_TYPE.equalsIgnoreCase(mediaType.trim())) {
@@ -553,7 +558,11 @@ public class EpubParser implements Parser {
         }
 
         String getRoot() {
-            return root != null ? root : firstRoot;
+            if (root != null) {
+                return root;
+            }
+            //no rootfile has exactly the package media-type: a .opf file is the best guess
+            return firstOpfRoot != null ? firstOpfRoot : firstRoot;
         }
     }
 

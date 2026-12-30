@@ -351,6 +351,23 @@ public class EpubParserTest extends TikaTest {
     }
 
     @Test
+    public void testRootfileFallbackPrefersOpfWhenMediaTypeAbsent() throws Exception {
+        assertFirstPackageDocumentIsParsed(
+                "<rootfile full-path=\"PDF/book.pdf\" media-type=\"application/pdf\"/>"
+                        + "<rootfile full-path=\"OEBPS/content.opf\"/>",
+                new String[][]{{"PDF/book.pdf", "%PDF-1.4\n%%EOF"}});
+    }
+
+    @Test
+    public void testRootfileFallbackPrefersOpfWhenMediaTypeHasParameter() throws Exception {
+        assertFirstPackageDocumentIsParsed(
+                "<rootfile full-path=\"PDF/book.pdf\" media-type=\"application/pdf\"/>"
+                        + "<rootfile full-path=\"OEBPS/content.opf\" "
+                        + "media-type=\"application/oebps-package+xml; charset=utf-8\"/>",
+                new String[][]{{"PDF/book.pdf", "%PDF-1.4\n%%EOF"}});
+    }
+
+    @Test
     public void testRootfileSkipsBlankFullPathAndMatchesMediaTypeCaseInsensitively()
             throws Exception {
         assertFirstPackageDocumentIsParsed(
