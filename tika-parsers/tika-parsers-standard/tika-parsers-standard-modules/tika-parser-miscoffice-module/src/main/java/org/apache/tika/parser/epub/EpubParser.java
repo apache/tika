@@ -507,7 +507,7 @@ public class EpubParser implements Parser {
             try (InputStream is = zipFile.getInputStream(container)) {
                 XMLReaderUtils.parseSAX(is, rootFinder, context);
             }
-            return rootFinder.root;
+            return rootFinder.getRoot();
         } else {
             Enumeration<ZipArchiveEntry> entryEnum = zipFile.getEntries();
             while (entryEnum.hasMoreElements()) {
@@ -521,15 +521,48 @@ public class EpubParser implements Parser {
         }
     }
 
+    /**
+     * Finds the package document in META-INF/container.xml: the first {@code <rootfile>} whose
+     * media-type is application/oebps-package+xml (OCF 2.0.1, section 3.5.1), or the first
+     * {@code <rootfile>} if none declares that media-type.
+     */
     private static class RootFinder extends DefaultHandler {
+        private static final String PACKAGE_MEDIA_TYPE = "application/oebps-package+xml";
+
         String root = null;
+        String firstOpfRoot = null;
+        String firstRoot = null;
 
         @Override
         public void startElement(String uri, String localName, String name, Attributes atts)
                 throws SAXException {
-            if ("rootfile".equalsIgnoreCase(localName)) {
-                root = XMLReaderUtils.getAttrValue("full-path", atts);
+            if (!"rootfile".equalsIgnoreCase(localName)) {
+                return;
             }
+            String fullPath = XMLReaderUtils.getAttrValue("full-path", atts);
+            if (StringUtils.isBlank(fullPath)) {
+                return;
+            }
+            if (firstRoot == null) {
+                firstRoot = fullPath;
+            }
+            if (firstOpfRoot == null
+                    && fullPath.trim().toLowerCase(Locale.ROOT).endsWith(".opf")) {
+                firstOpfRoot = fullPath;
+            }
+            String mediaType = XMLReaderUtils.getAttrValue("media-type", atts);
+            if (root == null && mediaType != null
+                    && PACKAGE_MEDIA_TYPE.equalsIgnoreCase(mediaType.trim())) {
+                root = fullPath;
+            }
+        }
+
+        String getRoot() {
+            if (root != null) {
+                return root;
+            }
+            //no rootfile has exactly the package media-type: a .opf file is the best guess
+            return firstOpfRoot != null ? firstOpfRoot : firstRoot;
         }
     }
 
