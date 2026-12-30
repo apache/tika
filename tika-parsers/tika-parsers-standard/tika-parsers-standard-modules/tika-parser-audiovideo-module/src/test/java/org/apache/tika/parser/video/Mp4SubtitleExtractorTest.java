@@ -32,7 +32,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
-import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +43,10 @@ import java.util.Random;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
+import com.drew.imaging.isobmff.IsoInput;
+import com.drew.lang.ByteArrayReader;
+import com.drew.lang.RandomAccessReader;
+import com.drew.lang.SequentialByteArrayReader;
 import org.apache.commons.io.function.IOSupplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -371,7 +374,7 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
     public void testOversizedVideoRunDoesNotEndSubtitles() throws Exception {
         // a valid video trun over the 16 MB table limit, then a subtitle traf based at the moof
         byte[] four = Builder.sample("frag four".getBytes(StandardCharsets.UTF_8));
-        byte[] big = box("trun", u32(0), u32(0), new byte[Mp4SubtitleExtractor.MAX_TABLE_BYTES]);
+        byte[] big = box("trun", u32(0), u32(0), new byte[16 * 1024 * 1024]);
         byte[] moof = bigThenMine(big, 0, four.length);
         moof = bigThenMine(big, moof.length + 8, four.length);
         List<Emitted> docs = extract(cat(fragmented(5, 1), moof, box("mdat", four)),
@@ -400,15 +403,13 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         // a sample may declare 64 KB; only the 2-byte length and the text it names are read
         byte[] data = cat(Builder.sample(new byte[0]), new byte[0xFFFF],
                 Builder.sample("hi".getBytes(StandardCharsets.UTF_8)), new byte[0xFFFF]);
-        try (TikaInputStream tis = TikaInputStream.get(data);
-                CountingChannel ch = new CountingChannel(tis.getSeekableByteChannel())) {
-            SubtitleTracks budget = new SubtitleTracks(new Metadata(), new ParseContext());
-            assertEquals("", Mp4SubtitleExtractor.sampleText(ch, 0, 0xFFFF + 2, budget, false));
-            assertEquals(2, ch.read);
-            assertEquals("hi",
-                    Mp4SubtitleExtractor.sampleText(ch, 0xFFFF + 2, 0xFFFF + 2, budget, false));
-            assertEquals(2 + 4, ch.read);
-        }
+        SubtitleTracks budget = new SubtitleTracks(new Metadata(), new ParseContext());
+        SequentialByteArrayReader first = new SequentialByteArrayReader(data);
+        assertEquals("", Mp4SubtitleExtractor.sampleText(first, 0xFFFF + 2, budget, false));
+        assertEquals(2, first.getPosition());
+        SequentialByteArrayReader second = new SequentialByteArrayReader(data, 0xFFFF + 2);
+        assertEquals("hi", Mp4SubtitleExtractor.sampleText(second, 0xFFFF + 2, budget, false));
+        assertEquals(0xFFFF + 2 + 4, second.getPosition());
     }
 
     @Test
@@ -430,65 +431,8 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
     }
 
     private static String sampleText(byte[] sample, boolean macText) throws IOException {
-        try (TikaInputStream tis = TikaInputStream.get(sample);
-                SeekableByteChannel ch = tis.getSeekableByteChannel()) {
-            return Mp4SubtitleExtractor.sampleText(ch, 0, sample.length,
-                    new SubtitleTracks(new Metadata(), new ParseContext()), macText);
-        }
-    }
-
-    private static final class CountingChannel implements SeekableByteChannel {
-        private final SeekableByteChannel delegate;
-        long read;
-        long furthest;
-
-        CountingChannel(SeekableByteChannel delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public int read(ByteBuffer dst) throws IOException {
-            int n = delegate.read(dst);
-            read += Math.max(n, 0);
-            furthest = Math.max(furthest, delegate.position());
-            return n;
-        }
-
-        @Override
-        public int write(ByteBuffer src) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public long position() throws IOException {
-            return delegate.position();
-        }
-
-        @Override
-        public SeekableByteChannel position(long p) throws IOException {
-            delegate.position(p);
-            return this;
-        }
-
-        @Override
-        public long size() throws IOException {
-            return delegate.size();
-        }
-
-        @Override
-        public SeekableByteChannel truncate(long size) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean isOpen() {
-            return delegate.isOpen();
-        }
-
-        @Override
-        public void close() throws IOException {
-            delegate.close();
-        }
+        return Mp4SubtitleExtractor.sampleText(new SequentialByteArrayReader(sample), sample.length,
+                new SubtitleTracks(new Metadata(), new ParseContext()), macText);
     }
 
     @ParameterizedTest
@@ -849,8 +793,8 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         Metadata container = new Metadata();
         assertEquals(0, extract(cat(ftyp, mdat, box("moov", box("mvhd", new byte[100]), t2)),
                 container).size());
-        assertTrue(String.valueOf(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
-                .contains("subtitle samples"), container.toString());
+        assertTrue(Arrays.stream(container.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
+                .anyMatch(w -> w.contains("subtitle samples")), container.toString());
     }
 
     private int tracksFromReopenable(byte[] mp4, CacheMemoryBudget budget)
@@ -880,6 +824,44 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
     public void testNulOnlyLineDoesNotEndTheCue() {
         assertEquals("a\nb", SubtitleTrack.cueText("a\n\u0000\nb"));
         assertEquals("a\nb", SubtitleTrack.cueText("a\n \u0000 \nb"));
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        outer:
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    continue outer;
+                }
+            }
+            return i;
+        }
+        throw new AssertionError("not found");
+    }
+
+    private static byte[] box(String type, byte[]... parts) {
+        byte[] body = cat(parts);
+        return cat(u32(8 + body.length), ascii(type), body);
+    }
+
+    private static byte[] cat(byte[]... parts) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        for (byte[] p : parts) {
+            out.writeBytes(p);
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] ascii(String s) {
+        return s.getBytes(StandardCharsets.US_ASCII);
+    }
+
+    private static byte[] u32(long v) {
+        return ByteBuffer.allocate(4).putInt((int) v).array();
+    }
+
+    private static byte[] u64(long v) {
+        return ByteBuffer.allocate(8).putLong(v).array();
     }
 
     // display-order 608 pairs of a pop-on "HELLO", one per frame (controls doubled)
@@ -1242,8 +1224,9 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         Metadata container = new Metadata();
         assertTimeoutPreemptively(Duration.ofSeconds(30),
                 () -> extract(mp4, container, new Capture(), scan));
+        // the samples are charged as walked, or capped by metadata-extractor per track
         assertTrue(String.valueOf(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
-                .contains("caption samples"), container.toString());
+                .contains("samples"), container.toString());
     }
 
     @ParameterizedTest
@@ -1261,83 +1244,110 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         assertTimeoutPreemptively(Duration.ofSeconds(30), () -> extract(mp4, container,
                 new Capture(), VideoCaptionScan.valueOf(formatAndScan.split(" ")[1])));
         assertTrue(String.valueOf(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
-                .contains("caption samples"), container.toString());
+                .contains("samples"), container.toString());
     }
 
     @Test
     public void testCaptionsReadBeforeDamageAreKept() throws Exception {
-        byte[] mp4 = videoMp4("c608", new byte[0], c608Hello(0), null, 1000);
+        // the file fails from the last two frames (the erase) on: the caption read before
+        // stays, shown until the end of the last frame that was read, and the damage is
+        // reported. The samples are padded past the read-ahead, so each is a read of its own.
+        byte[][] samples = c608Hello(0);
+        for (int k = 0; k < samples.length; k++) {
+            samples[k] = cat(samples[k], box("free", new byte[8192]));
+        }
+        byte[] mp4 = videoMp4("c608", new byte[0], samples, null, 1000);
+        int failFrom = indexOf(mp4, samples[9]);
+        assertTrue(failFrom > 0);
+        // up to the mdat's last byte, which the walk reads to verify the box when it skips it
+        int failTo = lastBox(mp4, "moov") - 1;
         Capture capture = new Capture();
         ParseContext context = new ParseContext();
         context.set(EmbeddedDocumentExtractor.class, capture);
         Metadata container = new Metadata();
         SubtitleTracks out = new SubtitleTracks(container, context);
-        try (TikaInputStream tis = TikaInputStream.get(mp4);
-                FailingChannel ch = new FailingChannel(tis.getSeekableByteChannel())) {
-            // the moof scan after the tracks rereads the first box header
-            assertThrows(IOException.class, () -> Mp4SubtitleExtractor.extract(ch, out,
-                    new Mp4SubtitleExtractor.Captions(true, NONE)));
-        }
+        Mp4SubtitleExtractor.extract(IsoInput.of(new FailingReader(mp4, failFrom, failTo)), out,
+                new Mp4SubtitleExtractor.Captions(true, NONE));
         XHTMLContentHandler xhtml = new XHTMLContentHandler(new DefaultHandler(), container,
                 context);
         xhtml.startDocument();
         out.emit(xhtml);
         xhtml.endDocument();
         assertEquals(1, capture.docs.size());
-        assertEquals(HELLO_VTT, capture.docs.get(0).body());
+        assertEquals("WEBVTT\n\n00:00:07.000 --> 00:00:09.000\nHELLO\n", capture.docs.get(0).body());
+        assertTrue(String.valueOf(container.get(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING))
+                .contains("read failed"), container.toString());
     }
 
-    /** Fails the second read at position 0. */
-    private static final class FailingChannel implements SeekableByteChannel {
-        private final SeekableByteChannel delegate;
-        private int readsAtZero;
+    /** A file on which every read starting in {@code failFrom} to {@code failTo} fails. */
+    private static final class FailingReader extends CountingReader {
+        private final int failFrom;
+        private final int failTo;
 
-        FailingChannel(SeekableByteChannel delegate) {
-            this.delegate = delegate;
+        FailingReader(byte[] bytes, int failFrom, int failTo) {
+            super(bytes);
+            this.failFrom = failFrom;
+            this.failTo = failTo;
         }
 
         @Override
-        public int read(ByteBuffer dst) throws IOException {
-            if (delegate.position() == 0 && ++readsAtZero > 1) {
+        public byte getByte(int index) throws IOException {
+            if (index >= failFrom && index < failTo) {
                 throw new IOException("read failed");
             }
-            return delegate.read(dst);
+            return super.getByte(index);
         }
 
         @Override
-        public int write(ByteBuffer src) {
-            throw new UnsupportedOperationException();
+        public byte[] getBytes(int index, int count) throws IOException {
+            if (index >= failFrom && index < failTo) {
+                throw new IOException("read failed");
+            }
+            return super.getBytes(index, count);
+        }
+    }
+
+    /** Reads a byte array by position and remembers how far into it anything was read. */
+    private static class CountingReader extends RandomAccessReader {
+        private final ByteArrayReader bytes;
+        long furthest;
+
+        CountingReader(byte[] data) {
+            bytes = new ByteArrayReader(data);
         }
 
         @Override
-        public long position() throws IOException {
-            return delegate.position();
+        public int toUnshiftedOffset(int localOffset) {
+            return localOffset;
         }
 
         @Override
-        public SeekableByteChannel position(long p) throws IOException {
-            delegate.position(p);
-            return this;
+        public byte getByte(int index) throws IOException {
+            furthest = Math.max(furthest, index + 1);
+            return bytes.getByte(index);
         }
 
         @Override
-        public long size() throws IOException {
-            return delegate.size();
+        public byte[] getBytes(int index, int count) throws IOException {
+            furthest = Math.max(furthest, index + count);
+            return bytes.getBytes(index, count);
         }
 
         @Override
-        public SeekableByteChannel truncate(long size) {
-            throw new UnsupportedOperationException();
+        protected void validateIndex(int index, int bytesRequested) throws IOException {
+            if (!isValidIndex(index, bytesRequested)) {
+                throw new IOException("Beyond the end: " + index + " + " + bytesRequested);
+            }
         }
 
         @Override
-        public boolean isOpen() {
-            return delegate.isOpen();
+        protected boolean isValidIndex(int index, int bytesRequested) throws IOException {
+            return index >= 0 && bytesRequested >= 0 && index + bytesRequested <= bytes.getLength();
         }
 
         @Override
-        public void close() throws IOException {
-            delegate.close();
+        public long getLength() throws IOException {
+            return bytes.getLength();
         }
     }
 
@@ -1372,21 +1382,19 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
 
     @Test
     public void testFragmentedVideoIsNotWalkedUnlessAsked() throws Exception {
-        // with video captions off, a fragmented file without text tracks is read only to moov
+        // with video captions off, a fragmented file without text tracks has its boxes read
+        // but no sample data: nothing is charged to the captions
         byte[] mp4 = captionsInFragments(2000);
-        int moof = indexOf(mp4, ascii("moof"));
-        assertTrue(furthestRead(mp4, false) <= moof);
-        assertTrue(furthestRead(mp4, true) > moof);
+        assertEquals(0, captionBytesRead(mp4, false));
+        assertTrue(captionBytesRead(mp4, true) > 0);
     }
 
-    private static long furthestRead(byte[] mp4, boolean video) throws Exception {
-        try (TikaInputStream tis = TikaInputStream.get(mp4);
-                CountingChannel ch = new CountingChannel(tis.getSeekableByteChannel())) {
-            Mp4SubtitleExtractor.extract(ch, new SubtitleTracks(new Metadata(), new ParseContext()),
-                    new Mp4SubtitleExtractor.Captions(true,
-                            video ? PROBE : NONE));
-            return ch.furthest;
-        }
+    /** The bytes charged to the captions by a read of {@code mp4}. */
+    private static long captionBytesRead(byte[] mp4, boolean video) throws Exception {
+        SubtitleTracks out = new SubtitleTracks(new Metadata(), new ParseContext());
+        Mp4SubtitleExtractor.extract(IsoInput.of(new CountingReader(mp4)), out,
+                new Mp4SubtitleExtractor.Captions(true, video ? PROBE : NONE));
+        return out.captionBytesRead();
     }
 
     @Test
@@ -1400,9 +1408,10 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         List<Emitted> docs = extract(mp4, container, new Capture(), FULL);
         assertEquals(1, docs.size());
         assertEquals("track-2.vtt", docs.get(0).metadata().get(TikaCoreProperties.RESOURCE_NAME_KEY));
-        String[] warnings = container.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING);
-        assertEquals(1, warnings.length, container.toString());
-        assertTrue(warnings[0].contains("caption samples"), warnings[0]);
+        // the captions' budget is spent; metadata-extractor also caps the track; no text warning
+        String warnings = String.join("\n", container.getValues(TikaCoreProperties.TIKA_META_EXCEPTION_WARNING));
+        assertTrue(warnings.contains("caption samples"), warnings);
+        assertFalse(warnings.contains("subtitle samples"), warnings);
     }
 
     @Test
@@ -1672,41 +1681,4 @@ public class Mp4SubtitleExtractorTest extends TikaTest {
         return Integer.bitCount(c & 0x7F) % 2 == 0 ? (c & 0x7F) | 0x80 : c & 0x7F;
     }
 
-    private static int indexOf(byte[] haystack, byte[] needle) {
-        outer:
-        for (int i = 0; i + needle.length <= haystack.length; i++) {
-            for (int j = 0; j < needle.length; j++) {
-                if (haystack[i + j] != needle[j]) {
-                    continue outer;
-                }
-            }
-            return i;
-        }
-        throw new AssertionError("not found");
-    }
-
-    private static byte[] box(String type, byte[]... parts) {
-        byte[] body = cat(parts);
-        return cat(u32(8 + body.length), ascii(type), body);
-    }
-
-    private static byte[] cat(byte[]... parts) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        for (byte[] p : parts) {
-            out.writeBytes(p);
-        }
-        return out.toByteArray();
-    }
-
-    private static byte[] ascii(String s) {
-        return s.getBytes(StandardCharsets.US_ASCII);
-    }
-
-    private static byte[] u32(long v) {
-        return ByteBuffer.allocate(4).putInt((int) v).array();
-    }
-
-    private static byte[] u64(long v) {
-        return ByteBuffer.allocate(8).putLong(v).array();
-    }
 }
