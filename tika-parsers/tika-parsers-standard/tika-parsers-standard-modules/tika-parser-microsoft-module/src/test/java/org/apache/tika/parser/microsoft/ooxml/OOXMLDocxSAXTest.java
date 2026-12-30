@@ -294,6 +294,15 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testListNumberFormats() throws Exception {
+        // the text of each list paragraph is its number
+        String xml = getXML("testWORD_listNumberFormats.docx").xml;
+        for (String number : new String[]{"(bb)", "AAA.", "10.", "11th", "Section 1.01", "2.1"}) {
+            assertContains("<p>" + number + " " + number + "</p>", xml);
+        }
+    }
+
+    @Test
     public void testStyleNumbering() throws Exception {
         // numbering comes from the paragraph style, not from the paragraph
         String xml = getXML("testWORD_styleNumbering.docx").xml;
