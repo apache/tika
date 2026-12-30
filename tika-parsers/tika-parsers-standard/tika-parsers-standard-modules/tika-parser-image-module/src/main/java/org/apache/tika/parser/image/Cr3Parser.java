@@ -17,26 +17,19 @@
 package org.apache.tika.parser.image;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Set;
 
-import com.drew.imaging.tiff.TiffProcessingException;
-import com.drew.imaging.tiff.TiffReader;
-import com.drew.imaging.tiff.TiffStandard;
-import com.drew.lang.ByteArrayReader;
+import com.drew.imaging.cr3.Cr3MetadataReader;
+import com.drew.imaging.isobmff.IsoBoxContext;
+import com.drew.imaging.isobmff.IsoBoxReader;
+import com.drew.imaging.isobmff.IsoBoxReaders;
+import com.drew.lang.SequentialReader;
 import com.drew.metadata.Directory;
 import com.drew.metadata.MetadataException;
-import com.drew.metadata.exif.ExifIFD0Directory;
-import com.drew.metadata.exif.ExifSubIFDDirectory;
-import com.drew.metadata.exif.ExifTiffHandler;
-import com.drew.metadata.exif.GpsDirectory;
-import com.drew.metadata.exif.makernotes.CanonMakernoteDirectory;
+import com.drew.metadata.cr3.Cr3Directory;
 import org.xml.sax.ContentHandler;
 import org.xml.sax.SAXException;
 
@@ -55,7 +48,6 @@ import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
 import org.apache.tika.parser.ParseContext;
 import org.apache.tika.parser.Parser;
-import org.apache.tika.parser.xmp.XmpExtractor;
 import org.apache.tika.sax.XHTMLContentHandler;
 
 /**
@@ -86,20 +78,8 @@ public class Cr3Parser implements Parser {
     private static final Set<MediaType> SUPPORTED_TYPES =
             Collections.singleton(MediaType.image("x-canon-cr3"));
 
-    private static final byte[] METADATA_UUID = uuid("85c0b687820f11e08111f4ce462b6a48");
-    private static final byte[] PREVIEW_UUID = uuid("eaf42b5e1c984b88b9fbb7dc406e4d16");
-    private static final byte[] XMP_UUID = uuid("be7acfcb97a942e89c71999491e3afac");
-    private static final int UUID_LENGTH = 16;
-    /** The preview box's children start after eight bytes of its own. */
-    private static final int PREVIEW_CHILDREN_OFFSET = 8;
-    /** From the start of a PRVW or THMB box to its JPEG: size, type and sixteen header bytes. */
-    private static final int JPEG_OFFSET = 24;
-    /** An Exif block above this size is not read; real ones are a few KB to some tens of KB. */
-    private static final int MAX_TIFF_BLOCK = 4 * 1024 * 1024;
     /** A preview above this size is not read; real ones are some hundred KB. */
     private static final int MAX_PREVIEW = 64 * 1024 * 1024;
-    /** An XMP packet above this size is not read; Canon writes one of 64 KB, padding included. */
-    private static final int MAX_XMP = 1024 * 1024;
 
     private final ImageMetadataConfig defaultConfig;
 
@@ -120,159 +100,75 @@ public class Cr3Parser implements Parser {
         return SUPPORTED_TYPES;
     }
 
-    /** A JPEG record: where its JPEG starts, how long it is, and the size it declares. */
-    private record Jpeg(long offset, int length, int width, int height) {
-    }
-
     @Override
     public void parse(TikaInputStream tis, ContentHandler handler, Metadata metadata,
                       ParseContext context) throws IOException, SAXException, TikaException {
-        Path path = tis.getPath();
-        com.drew.metadata.Metadata exif = new com.drew.metadata.Metadata();
-        Jpeg thumbnail = null;
-        Jpeg preview = null;
-        byte[] xmp = null;
-        try (FileChannel channel = FileChannel.open(path, StandardOpenOption.READ)) {
-            long length = channel.size();
-            long offset = 0;
-            while (offset + 8 <= length) {
-                Box box = Box.read(channel, offset, length);
-                if (box == null) {
-                    break;
-                }
-                if (box.is("moov")) {
-                    thumbnail = readMoov(channel, box, exif);
-                } else if (box.is("uuid") && box.hasUuid(channel, PREVIEW_UUID)) {
-                    preview = readRecord(channel, box.payload + UUID_LENGTH + PREVIEW_CHILDREN_OFFSET,
-                            box.end, "PRVW", 10, 16);
-                } else if (box.is("uuid") && box.hasUuid(channel, XMP_UUID)) {
-                    long xmpLength = box.end - box.payload - UUID_LENGTH;
-                    if (xmpLength > 0 && xmpLength <= MAX_XMP) {
-                        xmp = readBytes(channel, box.payload + UUID_LENGTH, (int) xmpLength);
-                    }
-                }
-                offset = box.end;
-            }
+        com.drew.metadata.Metadata cr3Metadata = new com.drew.metadata.Metadata();
+        IsoBoxContext root = Cr3MetadataReader.newRoot(cr3Metadata, null);
+        Images images = new Images();
+        root.put(Images.class, images);
+        WALK.read(tis, root);
 
-            if (xmp != null) {
-                try {
-                    new XmpExtractor().extract(xmp, metadata, context);
-                } catch (SecurityException e) {
-                    throw e;
-                } catch (IOException | SAXException | TikaException | RuntimeException e) {
-                    EmbeddedDocumentUtil.recordException(e, metadata, context);
-                }
-            }
-            try {
-                new ImageMetadataExtractor(metadata,
-                        ImageMetadataConfig.resolve(context, "cr3-parser", defaultConfig))
-                        .handle(exif);
-            } catch (MetadataException e) {
-                throw new TikaException("Can't read the CR3 Exif data", e);
-            }
-
-            XHTMLContentHandler xhtml = new XHTMLContentHandler(handler, metadata, context);
-            xhtml.startDocument();
-            if (thumbnail != null) {
-                emit(channel, thumbnail, TikaCoreProperties.EmbeddedResourceType.INLINE, xhtml,
-                        context);
-            }
-            if (preview != null) {
-                emit(channel, preview, TikaCoreProperties.EmbeddedResourceType.THUMBNAIL, xhtml,
-                        context);
-            }
-            xhtml.endDocument();
+        if (images.xmp != null) {
+            ImageXmp.extractRaw(images.xmp, metadata, context);
         }
-    }
-
-    /** Reads the Exif blocks of the Canon box in {@code moov} and returns its THMB record. */
-    private static Jpeg readMoov(FileChannel channel, Box moov, com.drew.metadata.Metadata exif)
-            throws IOException {
-        long offset = moov.payload;
-        while (offset + 8 <= moov.end) {
-            Box box = Box.read(channel, offset, moov.end);
-            if (box == null) {
-                return null;
+        List<Directory> exif = new ArrayList<>();
+        for (Directory directory : cr3Metadata.getDirectories()) {
+            if (!(directory instanceof Cr3Directory)) {
+                exif.add(directory);
             }
-            if (box.is("uuid") && box.hasUuid(channel, METADATA_UUID)) {
-                Jpeg thumbnail = null;
-                long child = box.payload + UUID_LENGTH;
-                while (child + 8 <= box.end) {
-                    Box record = Box.read(channel, child, box.end);
-                    if (record == null) {
-                        break;
-                    }
-                    switch (record.type) {
-                        case "CMT1" -> readExif(channel, record, exif, ExifIFD0Directory.class);
-                        case "CMT2" -> readExif(channel, record, exif, ExifSubIFDDirectory.class);
-                        case "CMT3" -> readExif(channel, record, exif, CanonMakernoteDirectory.class);
-                        case "CMT4" -> readExif(channel, record, exif, GpsDirectory.class);
-                        case "THMB" -> thumbnail = readRecord(channel, record.offset, box.end,
-                                "THMB", 8, 12);
-                        default -> {
-                        }
-                    }
-                    child = record.end;
-                }
-                return thumbnail;
-            }
-            offset = box.end;
         }
-        return null;
-    }
-
-    private static void readExif(FileChannel channel, Box record, com.drew.metadata.Metadata exif,
-                                 Class<? extends Directory> firstDirectory) throws IOException {
-        long size = record.end - record.payload;
-        if (size <= 8 || size > MAX_TIFF_BLOCK) {
-            return;
-        }
-        byte[] tiff = readBytes(channel, record.payload, (int) size);
         try {
-            new TiffReader().processTiff(new ByteArrayReader(tiff),
-                    new StartingDirectoryHandler(exif, firstDirectory), 0);
-        } catch (TiffProcessingException | IOException e) {
-            //a block that cannot be read leaves the others; metadata-extractor records
-            //what it found up to there
+            new ImageMetadataExtractor(metadata,
+                    ImageMetadataConfig.resolve(context, "cr3-parser", defaultConfig))
+                    .handle(exif.iterator());
+        } catch (MetadataException e) {
+            throw new TikaException("Can't read the CR3 Exif data", e);
         }
+        XHTMLContentHandler xhtml = new XHTMLContentHandler(handler, metadata, context);
+        xhtml.startDocument();
+        Cr3Directory cr3 = cr3Metadata.getFirstDirectoryOfType(Cr3Directory.class);
+        emit(images.thumbnail, cr3, Cr3Directory.TAG_THUMBNAIL_WIDTH, Cr3Directory.TAG_THUMBNAIL_HEIGHT,
+                TikaCoreProperties.EmbeddedResourceType.INLINE, xhtml, context);
+        emit(images.preview, cr3, Cr3Directory.TAG_PREVIEW_WIDTH, Cr3Directory.TAG_PREVIEW_HEIGHT,
+                TikaCoreProperties.EmbeddedResourceType.THUMBNAIL, xhtml, context);
+        xhtml.endDocument();
     }
 
-    /**
-     * Finds the record of the given type from {@code start} on and returns where its
-     * JPEG is; {@code sizeOffset} and {@code lengthOffset} count from the record's type.
-     */
-    private static Jpeg readRecord(FileChannel channel, long start, long end, String type,
-                                   int sizeOffset, int lengthOffset) throws IOException {
-        long offset = start;
-        while (offset + 8 <= end) {
-            Box box = Box.read(channel, offset, end);
-            if (box == null) {
-                return null;
-            }
-            if (box.is(type)) {
-                if (box.end - box.offset < JPEG_OFFSET) {
-                    return null;
-                }
-                ByteBuffer header = ByteBuffer.wrap(readBytes(channel, box.offset + 4, JPEG_OFFSET - 4));
-                long jpegLength = header.getInt(lengthOffset) & 0xFFFFFFFFL;
-                long jpeg = box.offset + JPEG_OFFSET;
-                if (jpegLength < 2 || jpegLength > box.end - jpeg || jpegLength > MAX_PREVIEW) {
-                    return null;
-                }
-                return new Jpeg(jpeg, (int) jpegLength, header.getShort(sizeOffset) & 0xFFFF,
-                        header.getShort(sizeOffset + 2) & 0xFFFF);
-            }
-            offset = box.end;
-        }
-        return null;
+    /** The image data of one parse, collected during the walk and emitted after the metadata. */
+    private static final class Images {
+        byte[] thumbnail;
+        byte[] preview;
+        byte[] xmp;
     }
 
-    private static void emit(FileChannel channel, Jpeg jpeg,
+    //the default thumbnail, preview and XMP readers, replaced by ones that keep the bytes as stored
+    private static final IsoBoxReaders WALK = Cr3MetadataReader.compile(readers());
+
+    private static List<IsoBoxReader> readers() {
+        List<IsoBoxReader> readers = new ArrayList<>(Cr3MetadataReader.ALL_READERS);
+        readers.remove(Cr3MetadataReader.THUMBNAIL_READER);
+        readers.remove(Cr3MetadataReader.PREVIEW_READER);
+        readers.remove(Cr3MetadataReader.XMP_READER);
+        readers.add(IsoBoxReaders.on(box -> box.root().get(Images.class).xmp = box.payloadBytes(),
+                Cr3MetadataReader.XMP_PATH));
+        readers.add(Cr3MetadataReader.thumbnailReader(
+                (box, image, length) -> box.root().get(Images.class).thumbnail = read(image, length)));
+        readers.add(Cr3MetadataReader.previewReader(
+                (box, image, length) -> box.root().get(Images.class).preview = read(image, length)));
+        return readers;
+    }
+
+    /** Reads the image data, or returns null (and leaves it to be skipped) above the size limit. */
+    private static byte[] read(SequentialReader image, long length) throws IOException {
+        return length > MAX_PREVIEW ? null : image.getBytes((int) length);
+    }
+
+    private static void emit(byte[] bytes, Cr3Directory cr3, int widthTag, int heightTag,
                              TikaCoreProperties.EmbeddedResourceType type,
                              XHTMLContentHandler xhtml, ParseContext context)
             throws IOException, SAXException {
-        byte[] bytes = readBytes(channel, jpeg.offset(), jpeg.length());
-        if ((bytes[0] & 0xFF) != 0xFF || (bytes[1] & 0xFF) != 0xD8) {
+        if (bytes == null || bytes.length < 2 || (bytes[0] & 0xFF) != 0xFF || (bytes[1] & 0xFF) != 0xD8) {
             return;
         }
         Metadata metadata = Metadata.newInstance(context);
@@ -282,8 +178,12 @@ public class Cr3Parser implements Parser {
                 type == TikaCoreProperties.EmbeddedResourceType.THUMBNAIL
                         ? EmbeddedDocumentUtil.EmbeddedResourcePrefix.THUMBNAIL
                         : EmbeddedDocumentUtil.EmbeddedResourcePrefix.IMAGE, 0, "image/jpeg");
-        metadata.set(TIFF.IMAGE_WIDTH, jpeg.width());
-        metadata.set(TIFF.IMAGE_LENGTH, jpeg.height());
+        Integer width = cr3 == null ? null : cr3.getInteger(widthTag);
+        Integer height = cr3 == null ? null : cr3.getInteger(heightTag);
+        if (width != null && height != null) {
+            metadata.set(TIFF.IMAGE_WIDTH, width);
+            metadata.set(TIFF.IMAGE_LENGTH, height);
+        }
         EmbeddedDocumentExtractor extractor =
                 EmbeddedDocumentUtil.getEmbeddedDocumentExtractor(context);
         if (!extractor.shouldParseEmbedded(metadata, context)) {
@@ -291,89 +191,6 @@ public class Cr3Parser implements Parser {
         }
         try (TikaInputStream image = TikaInputStream.get(bytes)) {
             extractor.parseEmbedded(image, xhtml, metadata, context, true);
-        }
-    }
-
-    private static byte[] readBytes(FileChannel channel, long offset, int length) throws IOException {
-        ByteBuffer buffer = ByteBuffer.allocate(length);
-        while (buffer.hasRemaining()) {
-            if (channel.read(buffer, offset + buffer.position()) < 0) {
-                throw new IOException("unexpected end of the CR3 file");
-            }
-        }
-        return buffer.array();
-    }
-
-    private static byte[] uuid(String hex) {
-        byte[] bytes = new byte[UUID_LENGTH];
-        for (int i = 0; i < UUID_LENGTH; i++) {
-            bytes[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
-        }
-        return bytes;
-    }
-
-    /** An ISO base media box: where it starts, where its payload starts and where it ends. */
-    private static final class Box {
-        final long offset;
-        final long payload;
-        final long end;
-        final String type;
-
-        private Box(long offset, long payload, long end, String type) {
-            this.offset = offset;
-            this.payload = payload;
-            this.end = end;
-            this.type = type;
-        }
-
-        /** The box at {@code offset}, or null when its header does not fit before {@code limit}. */
-        static Box read(FileChannel channel, long offset, long limit) throws IOException {
-            if (offset + 8 > limit) {
-                return null;
-            }
-            ByteBuffer header = ByteBuffer.wrap(readBytes(channel, offset, 8));
-            long size = header.getInt(0) & 0xFFFFFFFFL;
-            String type = new String(header.array(), 4, 4, StandardCharsets.ISO_8859_1);
-            long payload = offset + 8;
-            if (size == 1) {
-                if (offset + 16 > limit) {
-                    return null;
-                }
-                size = ByteBuffer.wrap(readBytes(channel, offset + 8, 8)).getLong();
-                payload = offset + 16;
-            } else if (size == 0) {
-                size = limit - offset;
-            }
-            if (size < payload - offset || size > limit - offset) {
-                return null;
-            }
-            return new Box(offset, payload, offset + size, type);
-        }
-
-        boolean is(String boxType) {
-            return type.equals(boxType);
-        }
-
-        boolean hasUuid(FileChannel channel, byte[] uuid) throws IOException {
-            return end - payload >= UUID_LENGTH
-                    && Arrays.equals(readBytes(channel, payload, UUID_LENGTH), uuid);
-        }
-    }
-
-    /** Starts a TIFF block in the given directory instead of IFD0. */
-    private static final class StartingDirectoryHandler extends ExifTiffHandler {
-        private final Class<? extends Directory> firstDirectory;
-
-        StartingDirectoryHandler(com.drew.metadata.Metadata metadata,
-                                 Class<? extends Directory> firstDirectory) {
-            super(metadata, null, 0);
-            this.firstDirectory = firstDirectory;
-        }
-
-        @Override
-        public TiffStandard processTiffMarker(int marker) {
-            pushDirectory(firstDirectory);
-            return TiffStandard.TIFF;
         }
     }
 }
