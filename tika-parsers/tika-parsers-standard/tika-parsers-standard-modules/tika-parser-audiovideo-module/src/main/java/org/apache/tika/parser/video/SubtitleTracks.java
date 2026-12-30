@@ -210,6 +210,11 @@ public final class SubtitleTracks {
         captionPairs -= Math.min(n, captionPairs);
     }
 
+    /** The bytes read for captions so far. */
+    long captionBytesRead() {
+        return captionBytes;
+    }
+
     /** True once a caption budget is spent: no more caption data is read. */
     boolean captionsSpent() {
         return captionsSpent;
