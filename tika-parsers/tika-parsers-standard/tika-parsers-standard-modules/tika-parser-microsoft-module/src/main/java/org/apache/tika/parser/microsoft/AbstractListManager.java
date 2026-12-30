@@ -27,6 +27,8 @@ import org.apache.poi.hwpf.converter.NumberFormatter;
 
 public abstract class AbstractListManager {
     private final static String BULLET = "\u00b7";
+    // the start number comes from the file, so the repeat needs a limit; past it, write digits
+    private final static int MAX_REPEATED_LETTERS = 30;
 
     protected Map<Integer, ParagraphLevelCounter> listLevelMap =
             new HashMap<>();
@@ -178,13 +180,13 @@ public abstract class AbstractListManager {
                 count = 1;
             }
             if ("lowerLetter".equals(numFmt)) {
-                numFmtStyle = 4;
+                return repeatLetter(count, 'a');
             } else if ("lowerRoman".equals(numFmt)) {
                 numFmtStyle = 2;
             } else if ("decimal".equals(numFmt)) {
                 numFmtStyle = 0;
             } else if ("upperLetter".equals(numFmt)) {
-                numFmtStyle = 3;
+                return repeatLetter(count, 'A');
             } else if ("upperRoman".equals(numFmt)) {
                 numFmtStyle = 1;
             } else if ("bullet".equals(numFmt)) {
@@ -193,7 +195,7 @@ public abstract class AbstractListManager {
             } else if ("ordinal".equals(numFmt)) {
                 return ordinalize(count);
             } else if ("decimalZero".equals(numFmt)) {
-                return "0" + NumberFormatter.getNumber(count, 0);
+                return count < 10 ? "0" + count : Integer.toString(count);
             } else if ("none".equals(numFmt)) {
                 return "";
             }
@@ -204,10 +206,24 @@ public abstract class AbstractListManager {
             }
         }
 
+        // after z come aa, bb, cc; NumberFormatter counts aa, ab, ac
+        private String repeatLetter(int count, char first) {
+            if (count < 1) {
+                return "";
+            }
+            int times = (count - 1) / 26 + 1;
+            if (times > MAX_REPEATED_LETTERS) {
+                return Integer.toString(count);
+            }
+            return Character.toString(first + (count - 1) % 26).repeat(times);
+        }
+
         private String ordinalize(int count) {
             //this is only good for locale == English
             String countString = Integer.toString(count);
-            if (countString.endsWith("1")) {
+            if (count % 100 >= 11 && count % 100 <= 13) {
+                return countString + "th";
+            } else if (countString.endsWith("1")) {
                 return countString + "st";
             } else if (countString.endsWith("2")) {
                 return countString + "nd";
@@ -222,12 +238,14 @@ public abstract class AbstractListManager {
                 //log?
                 return "decimal";
             }
-            if (isLegal) {
-                //return decimal no matter the level if isLegal is true
+            String numFmt =
+                    (overrideLevelTuples == null || overrideLevelTuples[lvlNum].numFmt == null) ?
+                            levelTuples[lvlNum].numFmt : overrideLevelTuples[lvlNum].numFmt;
+            //isLegal makes every level decimal, but Word keeps the zero of decimalZero: Section 1.01
+            if (isLegal && !"decimalZero".equals(numFmt)) {
                 return "decimal";
             }
-            return (overrideLevelTuples == null || overrideLevelTuples[lvlNum].numFmt == null) ?
-                    levelTuples[lvlNum].numFmt : overrideLevelTuples[lvlNum].numFmt;
+            return numFmt;
         }
 
         private int getCount(int lvlNum) {

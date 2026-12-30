@@ -69,6 +69,11 @@ Release 4.4.0 - ???
      properties. A link within a slide no longer records an embedded-stream exception
      (TIKA-5139).
 
+   * doc and docx: list numbers in letters go on after z with aa, bb and cc (were aa, ab
+     and ac), 10 comes after 09 (was 010), and 11th, 12th and 13th are right (were 11st,
+     12nd and 13rd). Legal numbering keeps a leading zero, as in "Section 1.01" (was
+     "Section 1.1") (TIKA-5152).
+
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 

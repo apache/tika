@@ -518,6 +518,15 @@ public class WordParserTest extends TikaTest {
     }
 
     @Test
+    public void testListNumberFormats() throws Exception {
+        // the text of each list paragraph is its number
+        String xml = getXML("testWORD_listNumberFormats.doc").xml;
+        for (String number : new String[]{"(bb)", "AAA.", "10.", "11th", "Section 1.01", "2.1"}) {
+            assertContains(">" + number + " " + number, xml);
+        }
+    }
+
+    @Test
     public void testDOCOverrideParagraphNumbering() throws Exception {
         String xml = getXML("testWORD_override_list_numbering.doc").xml;
 
