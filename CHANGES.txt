@@ -76,6 +76,10 @@ Release 4.4.0 - ???
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
      (TIKA-5065).
+
+   * doc and docx: a list that overrides the format of some of its levels keeps its own
+     format at the others. In docx the others got a plain decimal number; in doc only the
+     first override was used, and for every level (TIKA-5153).
      
    * Markdown output writes a table as an HTML table when it holds a nested table, or a
      list, heading, blockquote or code block in a cell; these were flattened into the cell

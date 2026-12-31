@@ -527,6 +527,18 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testListPartialOverride() throws Exception {
+        // the text of each paragraph is its number; the fourth list shares the first
+        // one's abstractNum and overrides nothing, the fifth has a w:numStyleLink
+        String[] paragraphs =
+                getText("testWORD_listPartialOverride.docx").trim().split("\\s*\n\\s*");
+        assertEquals(31, paragraphs.length);
+        for (String paragraph : paragraphs) {
+            assertTrue(paragraph.matches("(.+) \\1"), paragraph);
+        }
+    }
+
+    @Test
     public void testDOCXOverrideParagraphNumbering() throws Exception {
         String xml = getXML("testWORD_override_list_numbering.docx").xml;
 
