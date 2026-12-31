@@ -25,6 +25,7 @@ import org.apache.poi.hwpf.model.ListData;
 import org.apache.poi.hwpf.model.ListFormatOverrideLevel;
 import org.apache.poi.hwpf.model.ListLevel;
 import org.apache.poi.hwpf.model.ListTables;
+import org.apache.poi.hwpf.model.SEPX;
 import org.apache.poi.hwpf.usermodel.Paragraph;
 
 /**
@@ -37,9 +38,12 @@ import org.apache.poi.hwpf.usermodel.Paragraph;
  * <p>Further, this class does not yet handle overrides</p>
  */
 public class ListManager extends AbstractListManager {
+    private final HWPFDocument document;
     private final ListTables listTables;
     // ilfo and ilvl of each start-at override already applied
     private final Set<Long> restarted = new HashSet<>();
+    // offsets where sections end; null until needed
+    private Set<Integer> sectionEnds;
 
     /**
      * Ordinary constructor for a new list reader
@@ -47,6 +51,7 @@ public class ListManager extends AbstractListManager {
      * @param document Document to process
      */
     public ListManager(final HWPFDocument document) {
+        this.document = document;
         this.listTables = document.getListTables();
     }
 
@@ -54,8 +59,8 @@ public class ListManager extends AbstractListManager {
      * Get the formatted number for a given paragraph
      * <p/>
      * <p><em>Note:</em> This only works correctly if called subsequently for <em>all</em>
-     * paragraphs in a valid selection (main document, text field, ...) which are part of a list
-     * .</p>
+     * paragraphs in a valid selection (main document, text field, ...) which are part of a list,
+     * or {@link #countBlankParagraph} for the blank ones.</p>
      *
      * @param paragraph list paragraph to process
      * @return String which represents the numbering of this list paragraph; never {@code null},
@@ -111,6 +116,45 @@ public class ListManager extends AbstractListManager {
         listLevelMap.put(currAbNumId, lc);
         overrideTupleMap.put(currNumId, overrideTuples);
         return formattedString;
+    }
+
+    /**
+     * Counts a blank paragraph, which is not written but has a number in Word.
+     * <p>POI ends a paragraph at every \f, which is a page break or the end of a section, so
+     * this can be a part of a paragraph. It counts if it is the last part and the others are
+     * blank too: if one has text, that part got the number.</p>
+     *
+     * @param blank list paragraph without text
+     */
+    void countBlankParagraph(final Paragraph blank) {
+        int end = blank.getEndOffset();
+        if (blank.text().endsWith("\f") && !endsSection(end)) {
+            // a page break: the next part most likely belongs to the same paragraph
+            return;
+        }
+        CharSequence text = document.getText();
+        int start = blank.getStartOffset();
+        while (start > 0 && " \t\n\u000b\f".indexOf(text.charAt(start - 1)) >= 0 &&
+                !endsSection(start)) {
+            start--;
+        }
+        if (start > 0 && "\r\u0007\f".indexOf(text.charAt(start - 1)) < 0) {
+            return;
+        }
+        // Word does not number a paragraph that holds only the end of a section
+        if (end - start > 1 || text.charAt(start) != '\f') {
+            getFormattedNumber(blank);
+        }
+    }
+
+    private boolean endsSection(int offset) {
+        if (sectionEnds == null) {
+            sectionEnds = new HashSet<>();
+            for (SEPX section : document.getSectionTable().getSections()) {
+                sectionEnds.add(section.getEnd());
+            }
+        }
+        return sectionEnds.contains(offset);
     }
 
     /**

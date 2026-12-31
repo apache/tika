@@ -77,6 +77,9 @@ Release 4.4.0 - ???
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0
      (TIKA-5065).
      
+   * doc: a blank paragraph in a numbered list is counted, as in Word and in .docx; it is
+     still not written. The numbers after it in that list were too low (TIKA-5155).
+
    * Markdown output writes a table as an HTML table when it holds a nested table, or a
      list, heading, blockquote or code block in a cell; these were flattened into the cell
      or written outside the table. A paragraph in a cell no longer moves the cell's text
