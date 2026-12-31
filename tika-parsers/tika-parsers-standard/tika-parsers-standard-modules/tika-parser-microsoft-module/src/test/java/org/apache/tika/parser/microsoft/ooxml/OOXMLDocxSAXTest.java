@@ -294,6 +294,20 @@ public class OOXMLDocxSAXTest extends TikaTest {
     }
 
     @Test
+    public void testSectionBreakNumbering() throws Exception {
+        String xml = getXML("testWORD_sectionBreakNumbering.docx").xml;
+        // a heading that holds only a bookmark and a section break
+        assertContains("<h1><a name=\"top\" /></h1>", xml);
+        assertContains("<h1>1. Introduction</h1>", xml);
+        // between 1 and 2: a heading with a section break and three runs that hold no content
+        assertContains("<h1>2. Scope</h1>", xml);
+        assertContains("<h1>3. <a href=\"#top\">Link</a></h1>", xml);
+        assertContains("<h1>4. <span class=\"omml\">(x)</span></h1>", xml);
+        // 2 to 5 end a section too; 5 holds only a tab, and 6 is an empty heading that ends none
+        assertContains("<h1>7. Terms</h1>", xml);
+    }
+
+    @Test
     public void testStyleNumbering() throws Exception {
         // numbering comes from the paragraph style, not from the paragraph
         String xml = getXML("testWORD_styleNumbering.docx").xml;

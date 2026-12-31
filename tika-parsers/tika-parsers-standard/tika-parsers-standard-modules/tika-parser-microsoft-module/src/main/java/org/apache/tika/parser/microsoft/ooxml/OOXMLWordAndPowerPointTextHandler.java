@@ -76,6 +76,8 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
     private final static String STRIKE = "strike";
     private final static String VERT_ALIGN = "vertAlign";
     private final static String NUM_PR = "numPr";
+    private final static String SECT_PR = "sectPr";
+    private final static String LAST_RENDERED_PAGE_BREAK = "lastRenderedPageBreak";
     private final static String BR = "br";
     private final static String NO_BREAK_HYPHEN = "noBreakHyphen";
     private final static String SOFT_HYPHEN = "softHyphen";
@@ -321,6 +323,10 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
         if (mathDepth > 0 && M_NS.equals(uri) && !O_MATH.equals(localName)) {
             startMathElement(localName, atts);
         }
+        if (inR && !inRPr && !RPR.equals(localName) && !T.equals(localName)
+                && !LAST_RENDERED_PAGE_BREAK.equals(localName)) {
+            bodyContentsHandler.runContent();
+        }
         if (RPR.equals(localName)) {
             inRPr = true;
             if (inR && DRAWING_MAIN_NS.equals(uri)) {
@@ -384,6 +390,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             bodyContentsHandler.startTableRow();
         } else if (NUM_PR.equals(localName)) {
             inNumPr = !inPPrChange;
+        } else if (SECT_PR.equals(localName)) {
+            // not the one that ends w:body or a w:docPartBody
+            currPProperties.setSectionEnd(inParagraphLevelPPr);
         } else if (ILVL.equals(localName)) {
             if (inNumPr) {
                 currPProperties.setIlvl(getIntVal(atts));
@@ -992,6 +1001,9 @@ public class OOXMLWordAndPowerPointTextHandler extends DefaultHandler {
             return;
         }
 
+        if (inT && length > 0) {
+            bodyContentsHandler.runContent();
+        }
         if (editType.equals(EditType.MOVE_FROM) && inT) {
             if (bodyContentsHandler.isIncludeMoveFromText()) {
                 appendToBuffer(ch, start, length);
