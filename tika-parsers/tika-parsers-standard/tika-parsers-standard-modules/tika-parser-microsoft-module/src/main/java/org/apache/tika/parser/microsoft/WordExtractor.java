@@ -421,7 +421,10 @@ public class WordExtractor extends AbstractPOIFSExtractor {
 
         String text = p.text();
         if (isBlankParagraph(text)) {
-            // Skip empty paragraphs
+            // Skip empty paragraphs, but count those in a list
+            if (p.isInList()) {
+                listManager.countBlankParagraph(p);
+            }
             return 0;
         }
 

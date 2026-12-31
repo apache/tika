@@ -518,6 +518,25 @@ public class WordParserTest extends TikaTest {
     }
 
     @Test
+    public void testBlankNumberedParagraphs() throws Exception {
+        String xml = getXML("testWORD_blankNumberedParagraphs.doc").xml;
+        assertContains("1. one", xml);
+        // 2 is blank, it is counted but not written
+        assertNotContained(">2. ", xml);
+        assertContains("3. three", xml);
+        // 4 is blank too; the numbered paragraph after it holds only the end of a section
+        assertContains("5. five", xml);
+        // 6 ends with a page break, 7 has one before its text, 8 holds only a page break
+        assertContains("6. six", xml);
+        assertContains("7. seven", xml);
+        // a section ends with 9, and 10 is blank
+        assertContains("9. nine", xml);
+        assertContains("11. eleven", xml);
+        // 12 holds only a page break and the end of a section
+        assertContains("13. thirteen", xml);
+    }
+
+    @Test
     public void testDOCOverrideParagraphNumbering() throws Exception {
         String xml = getXML("testWORD_override_list_numbering.doc").xml;
 
