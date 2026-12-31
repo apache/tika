@@ -33,6 +33,8 @@ import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.config.LoggerConfig;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xml.sax.ContentHandler;
 
 import org.apache.tika.TikaTest;
@@ -558,6 +560,19 @@ public class WordParserTest extends TikaTest {
         assertContains(">01. 01.", xml);
         assertContains(">01..1 01..1", xml);
         assertContains(">02 02", xml);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"testWORD_listPartialOverride.doc",
+            // the same lists, but the first also overrides a level that it does not have
+            "testWORD_listOverrideNoSuchLevel.doc"})
+    public void testListPartialOverride(String file) throws Exception {
+        // the text of each paragraph is its number
+        String[] paragraphs = getText(file).trim().split("\\s*\n\\s*");
+        assertEquals(23, paragraphs.length);
+        for (String paragraph : paragraphs) {
+            assertTrue(paragraph.matches("(.+) \\1"), paragraph);
+        }
     }
 
     @Test
