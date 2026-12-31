@@ -72,6 +72,9 @@ Release 4.4.0 - ???
    * xlsb: a cell comment is written in its cell, as in xlsx, instead of in a
      <p class="cell-comment"> after the sheet's table (TIKA-5136).
 
+   * docx: a paragraph that holds only a section break gets no number or bullet, as in Word.
+     The numbers after it in its list were too high (TIKA-5154).
+
    * Tesseract OCR: the parse fails if tesseract reports opening any file but the one it
      was given, or, for a TIFF with tessedit_page_number set, reports an error and writes
      no output (that case returned empty text). Follows CVE-2026-149058, fixed in 4.3.0

@@ -22,6 +22,7 @@ public class ParagraphProperties {
     private String styleId;
     private int ilvl = -1;
     private int numId = -1;
+    private boolean sectionEnd = false;
 
     public ParagraphProperties() {
     }
@@ -30,6 +31,7 @@ public class ParagraphProperties {
         this.styleId = other.styleId;
         this.ilvl = other.ilvl;
         this.numId = other.numId;
+        this.sectionEnd = other.sectionEnd;
     }
 
     public String getStyleID() {
@@ -44,6 +46,7 @@ public class ParagraphProperties {
         styleId = null;
         ilvl = -1;
         numId = -1;
+        sectionEnd = false;
     }
 
     public int getIlvl() {
@@ -60,5 +63,16 @@ public class ParagraphProperties {
 
     public void setNumId(int numId) {
         this.numId = numId;
+    }
+
+    /**
+     * @return whether the paragraph holds the w:sectPr of the section that it ends
+     */
+    public boolean isSectionEnd() {
+        return sectionEnd;
+    }
+
+    public void setSectionEnd(boolean sectionEnd) {
+        this.sectionEnd = sectionEnd;
     }
 }

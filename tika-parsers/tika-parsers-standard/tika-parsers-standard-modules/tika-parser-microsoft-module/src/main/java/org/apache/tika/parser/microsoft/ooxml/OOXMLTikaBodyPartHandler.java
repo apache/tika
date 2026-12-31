@@ -62,6 +62,8 @@ public class OOXMLTikaBodyPartHandler
     // per open paragraph: the paragraph style its runs take bold and italics from
     private final Deque<String> paragraphFontStyles = new ArrayDeque<>();
     private final Deque<TableState> tables = new ArrayDeque<>();
+    // a paragraph that ends a section, whose number waits until it turns out not to be empty
+    private ParagraphProperties unnumberedSectionEnd = null;
     private final Metadata metadata;
 
     private int pDepth = 0; //paragraph depth
@@ -209,6 +211,7 @@ public class OOXMLTikaBodyPartHandler
 
     @Override
     public void hyperlinkStart(String link) throws SAXException {
+        numberSectionEnd();
         formattingTags.openHyperlink(link);
     }
 
@@ -219,6 +222,7 @@ public class OOXMLTikaBodyPartHandler
 
     @Override
     public void startMath() throws SAXException {
+        numberSectionEnd();
         formattingTags.openMath();
     }
 
@@ -261,7 +265,12 @@ public class OOXMLTikaBodyPartHandler
             openStructuralTags.push(paragraphTag);
         }
 
-        writeParagraphNumber(paragraphProperties);
+        if (paragraphProperties.isSectionEnd()) {
+            // Word neither numbers nor counts an empty paragraph that only ends a section
+            unnumberedSectionEnd = new ParagraphProperties(paragraphProperties);
+        } else {
+            writeParagraphNumber(paragraphProperties);
+        }
         // a heading's tag carries its emphasis, as in .doc
         String fontStyleId = null;
         if (!heading && styles != null) {
@@ -274,7 +283,20 @@ public class OOXMLTikaBodyPartHandler
 
 
     @Override
+    public void runContent() throws SAXException {
+        numberSectionEnd();
+    }
+
+    private void numberSectionEnd() throws SAXException {
+        if (unnumberedSectionEnd != null) {
+            writeParagraphNumber(unnumberedSectionEnd);
+            unnumberedSectionEnd = null;
+        }
+    }
+
+    @Override
     public void endParagraph() throws SAXException {
+        unnumberedSectionEnd = null;
         formattingTags.closeAll();
         if (pDepth == 1 && tableDepth == 0) {
             xhtml.endElement(paragraphTag);

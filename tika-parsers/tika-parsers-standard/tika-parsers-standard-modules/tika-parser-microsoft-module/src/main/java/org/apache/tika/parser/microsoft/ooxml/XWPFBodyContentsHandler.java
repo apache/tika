@@ -57,6 +57,13 @@ public interface XWPFBodyContentsHandler {
 
     void startParagraph(ParagraphProperties paragraphProperties) throws SAXException;
 
+    /**
+     * Called for all content of a run: text, and elements other than w:rPr, w:t and
+     * w:lastRenderedPageBreak. For Word a run without any of this is empty.
+     */
+    default void runContent() throws SAXException {
+    }
+
     void endParagraph() throws SAXException;
 
     void startTable() throws SAXException;
