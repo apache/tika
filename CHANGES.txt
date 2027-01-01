@@ -44,6 +44,9 @@ Release 4.4.0 - ???
 
   EXTRACTION AND FORMATS
 
+   * Reject malformed MIME regular expressions without leaving the pattern registry
+     unusable for subsequent detections (TIKA-5146).
+
    * OOXML: Strict OOXML .xlsx files are parsed (they failed with "Strict OOXML isn't
      currently supported"); a date cell is in its cell's date format. .pptx comments
      written by PowerPoint 365 (modernComment parts) are extracted with their authors;
