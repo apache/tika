@@ -135,8 +135,10 @@ class Patterns implements Serializable {
     private void addGlob(String glob, MimeType type) throws MimeTypeException {
         MimeType previous = globs.get(glob);
         if (previous == null || registry.isSpecializationOf(previous.getType(), type.getType())) {
+            Pattern pattern = Pattern.compile(glob);
+            Map<String, Pattern> compiled = compiledGlobs();
             globs.put(glob, type);
-            compiledGlobs().put(glob, Pattern.compile(glob));
+            compiled.put(glob, pattern);
         } else if (previous == type ||
                 registry.isSpecializationOf(type.getType(), previous.getType())) {
             // do nothing

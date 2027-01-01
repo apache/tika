@@ -17,13 +17,20 @@
 package org.apache.tika.mime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.List;
+import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import org.apache.tika.metadata.Metadata;
+import org.apache.tika.metadata.TikaCoreProperties;
+import org.apache.tika.parser.ParseContext;
 
 public class PatternsTest {
     private final MimeTypes fullTypes = MimeTypes.getDefaultMimeTypes();
@@ -78,6 +85,21 @@ public class PatternsTest {
     }
 
     @Test
+    public void testRejectedMimeTypePatternDoesNotPoisonLookups() throws Exception {
+        types.addPattern(text, "file[0-9]+", true);
+        assertThrows(PatternSyntaxException.class, () -> types.addPattern(text, "invalid(", true));
+        ParseContext context = new ParseContext();
+        Metadata metadata = new Metadata();
+        metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, "file7");
+        assertEquals(text.getType(), types.detect(null, metadata, context));
+        metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, "unknown");
+        assertEquals(MediaType.OCTET_STREAM, types.detect(null, metadata, context));
+        types.addPattern(text, "other[0-9]+", true);
+        metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, "other2");
+        assertEquals(text.getType(), types.detect(null, metadata, context));
+    }
+
+    @Test
     public void testExtension() throws MimeTypeException {
         MimeType doc = types.forName("application/vnd.ms-word");
         patterns.add("*.doc", doc);
@@ -101,16 +123,28 @@ public class PatternsTest {
     @Test
     public void testSerializationRoundTrip() throws Exception {
         patterns.add("*ile*.txt", text);
+        Patterns copy = roundTrip(patterns);
+        // compiledGlobs is transient; the glob path must rebuild it lazily
+        assertEquals(text, copy.matches("file7.txt"));
+    }
+
+    @Test
+    public void testRejectedRegexAfterDeserialization() throws Exception {
+        patterns.add("file[0-9]+", true, text);
+        Patterns copy = roundTrip(patterns);
+        assertThrows(PatternSyntaxException.class, () -> copy.add("invalid(", true, text));
+        assertEquals(text, copy.matches("file7"));
+        assertNull(copy.matches("unknown"));
+    }
+
+    private static Patterns roundTrip(Patterns patterns) throws Exception {
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
         try (java.io.ObjectOutputStream oos = new java.io.ObjectOutputStream(bos)) {
             oos.writeObject(patterns);
         }
-        Patterns copy;
         try (java.io.ObjectInputStream ois = new java.io.ObjectInputStream(
                 new java.io.ByteArrayInputStream(bos.toByteArray()))) {
-            copy = (Patterns) ois.readObject();
+            return (Patterns) ois.readObject();
         }
-        // compiledGlobs is transient; the glob path must rebuild it lazily
-        assertEquals(text, copy.matches("file7.txt"));
     }
 }
